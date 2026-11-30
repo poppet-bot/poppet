@@ -1,18 +1,12 @@
 import { BunServices, BunTerminal } from "@effect/platform-bun";
-import { ApiKey } from "@poppet/credentials";
 import { promptSecret } from "@poppet/credentials/input";
 import type { CredentialInput } from "@poppet/provider";
 import { ProviderError } from "@poppet/provider";
 import type { ProviderId } from "@poppet/provider";
-import { Effect, Option, Queue, Schema, Terminal } from "effect";
+import { Effect, Option, Queue, Terminal } from "effect";
 
 const inputError = (provider: ProviderId, message: string) =>
   new ProviderError({ provider, reason: "authentication", message });
-
-export const decodeKey = (provider: ProviderId, value: string) =>
-  Schema.decodeUnknownEffect(ApiKey)(value).pipe(
-    Effect.mapError(() => inputError(provider, "Enter a nonempty API key without whitespace.")),
-  );
 
 export const readHiddenKey = (
   provider: ProviderId,
