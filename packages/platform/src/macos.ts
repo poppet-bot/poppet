@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir, open, unlink } from "node:fs/promises";
+import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect } from "effect";
 
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo, WorkerError } from "#src/index";
 import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/index";
+import { createServiceFile } from "#src/service-file";
 
 export const workerPaths = (launch: WorkerLaunch, home: string) => {
   const id = createHash("sha256").update(launch.dataDirectory).digest("hex").slice(0, 12);
@@ -155,17 +156,7 @@ export const manageWorker = (
         await mkdir(directory, { recursive: true });
         await prepareWorkerLog(paths.logs, paths.log);
 
-        const plist = await open(paths.plist, "wx", 0o600);
-
-        try {
-          await plist.writeFile(contents);
-          await plist.sync();
-          await plist.close();
-        } catch (cause) {
-          await plist.close().catch(() => {});
-          await unlink(paths.plist).catch(() => {});
-          throw cause;
-        }
+        await createServiceFile(paths.plist, contents);
       } else if (!installed) {
         throw new WorkerError({ message: "Install the worker first with worker install." });
       }

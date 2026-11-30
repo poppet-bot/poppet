@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, open, unlink } from "node:fs/promises";
+import { mkdir, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
 import { readBoundedText } from "@poppet/io";
@@ -7,6 +7,7 @@ import { Effect } from "effect";
 
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo, WorkerError } from "#src/index";
 import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/index";
+import { createServiceFile } from "#src/service-file";
 
 export interface SystemctlRun {
   readonly code: number;
@@ -223,17 +224,7 @@ export const manageWorker = (
         await mkdir(paths.units, { recursive: true });
         await prepareWorkerLog(paths.logs, paths.log);
 
-        const unit = await open(paths.file, "wx", 0o600);
-
-        try {
-          await unit.writeFile(contents);
-          await unit.sync();
-          await unit.close();
-        } catch (cause) {
-          await unit.close().catch(() => {});
-          await unlink(paths.file).catch(() => {});
-          throw cause;
-        }
+        await createServiceFile(paths.file, contents);
 
         await command(["daemon-reload"]);
         await command(["enable", "--now", paths.unit]);
