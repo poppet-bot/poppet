@@ -17,13 +17,7 @@ export { publicHttpURL, urlHostname, publicAddress, resolveAddresses } from "#sr
 
 export { clip, fitPrefix, fitText, longestFit, readableSize } from "#src/budget";
 
-export {
-  formatLogLine,
-  LogfmtLoggerLive,
-  logfmtLogger,
-  writeDiagnostic,
-  type LogValue,
-} from "#src/log";
+export { formatLogLine, LogfmtLoggerLive, writeDiagnostic, type LogValue } from "#src/log";
 
 export {
   LimitSettings,

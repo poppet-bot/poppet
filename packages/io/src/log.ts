@@ -37,7 +37,7 @@ export const formatLogLine = (
   ].join(" ");
 
 /** Writes Effect log entries as logfmt lines to the fiber's console error stream. */
-export const logfmtLogger = Logger.make(({ cause, date, fiber, logLevel, message }) => {
+const logfmtLogger = Logger.make(({ cause, date, fiber, logLevel, message }) => {
   const annotations = Object.entries(fiber.getRef(References.CurrentLogAnnotations)).map(
     ([key, value]) => [key, value === undefined || value === null ? null : String(value)] as const,
   );
