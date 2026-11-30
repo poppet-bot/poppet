@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 export const ProviderId = Schema.NonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/));
 
-export const GenerationSetting = Schema.Literals(["temperature", "maxOutputTokens"]);
+const GenerationSetting = Schema.Literals(["temperature", "maxOutputTokens"]);
 
 const Name = Schema.NonEmptyString.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/));
 

@@ -1,6 +1,5 @@
 export {
   ProviderId,
-  GenerationSetting,
   Tool,
   toolParameters,
   decodeToolArguments,
