@@ -133,7 +133,6 @@ export interface StoreOperations {
   readonly matchApprovalRule: (
     matcher: ApprovalRuleMatcher,
   ) => Effect.Effect<ApprovalRule | null, StoreError>;
-  readonly approvalRule: (id: string) => Effect.Effect<ApprovalRule | null, StoreError>;
   readonly approvalRules: Effect.Effect<ReadonlyArray<ApprovalRule>, StoreError>;
   readonly revokeApprovalRule: (id: string) => Effect.Effect<ApprovalRule | null, StoreError>;
   readonly revokeAllApprovalRules: Effect.Effect<ReadonlyArray<ApprovalRule>, StoreError>;

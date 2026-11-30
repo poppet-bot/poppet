@@ -317,8 +317,6 @@ export const approvalOperations = (sql: SqlClient.SqlClient, records: StoreRecor
       ORDER BY created_at, id`.pipe(decodeRows(ApprovalRow), reportAs(storeFailure)),
     createApprovalRule,
     matchApprovalRule,
-    approvalRule: (id) =>
-      decodeInput(Id, id).pipe(Effect.flatMap(findApprovalRule), reportAs(storeFailure)),
     approvalRules: Effect.gen(function* () {
       const at = yield* Clock.currentTimeMillis;
 
@@ -338,7 +336,6 @@ export const approvalOperations = (sql: SqlClient.SqlClient, records: StoreRecor
     | "pendingApprovals"
     | "createApprovalRule"
     | "matchApprovalRule"
-    | "approvalRule"
     | "approvalRules"
     | "revokeApprovalRule"
     | "revokeAllApprovalRules"

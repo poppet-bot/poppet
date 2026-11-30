@@ -1583,7 +1583,9 @@ describe("approval rules", () => {
           });
 
           expect(recreated.id).not.toBe(first.id);
-          expect((yield* store.approvalRule(first.id))?.revokedAt).not.toBeNull();
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`SELECT revoked_at FROM approval_rules WHERE id = ${first.id}`;
+          expect(rows).toEqual([{ revokedAt: recreated.createdAt }]);
 
           const revoked = yield* store.revokeApprovalRule(recreated.id);
           expect(revoked?.revokedAt).not.toBeNull();

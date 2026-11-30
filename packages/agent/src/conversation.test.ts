@@ -2177,7 +2177,9 @@ describe("saved approval rules", () => {
             senderId: "owner",
             ruleId: rule.id,
           });
-          expect((yield* store.approvalRule(rule.id))?.useCount).toBe(1);
+          expect(yield* store.approvalRules).toContainEqual(
+            expect.objectContaining({ id: rule.id, useCount: 1 }),
+          );
         }),
       );
     } finally {
