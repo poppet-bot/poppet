@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Agent } from "@poppet/agent";
+import { ActionApproval, Agent } from "@poppet/agent";
 import { AppConfig } from "@poppet/config";
 import { formatApprovalPrompt, gatewaySchema } from "@poppet/gateway";
 import { outputText } from "@poppet/provider";
@@ -31,11 +31,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 
-import {
-  ActionRequest,
-  formatConversation,
-  summarizeRequest,
-} from "#src/commands/approvals/approvals";
+import { formatConversation, summarizeRequest } from "#src/commands/approvals/approvals";
 import { removeSessions } from "#src/commands/chat/chat";
 
 export class WebChatError extends Data.TaggedError("WebChatError")<{
@@ -105,7 +101,7 @@ const summary = (session: ChatSession): ChatSession => ({
 
 const approvalCard = (approval: Approval) =>
   Effect.gen(function* () {
-    const request = yield* Schema.decodeUnknownEffect(ActionRequest)(approval.request);
+    const request = yield* Schema.decodeUnknownEffect(ActionApproval)(approval.request);
 
     const prompt = formatApprovalPrompt({
       requestId: approval.id,

@@ -1,18 +1,25 @@
-import { Data } from "effect";
-import type { Schema } from "effect";
+import { Data, Schema } from "effect";
 
 import { AgentError } from "#src/errors";
-import type { BashArguments } from "#src/tools/bash";
 
-export type ActionApproval =
-  | (BashArguments & { readonly kind: "bash"; readonly reason: string })
-  | {
-      readonly kind: "mcp";
-      readonly invocation: string;
-      readonly target: string;
-      readonly effects: string;
-      readonly reason: string;
-    };
+export const ActionApproval = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("bash"),
+    command: Schema.String,
+    cwd: Schema.String,
+    timeoutSeconds: Schema.Number,
+    reason: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("mcp"),
+    invocation: Schema.String,
+    target: Schema.String,
+    effects: Schema.String,
+    reason: Schema.String,
+  }),
+]);
+
+export type ActionApproval = typeof ActionApproval.Type;
 
 // Keep data on one line and prevent code-span breaks or invisible directional changes.
 export const escapedApprovalJSON = (value: Schema.Json) =>

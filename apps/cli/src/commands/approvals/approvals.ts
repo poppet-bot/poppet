@@ -1,4 +1,4 @@
-import { deriveApprovalRule, describeApprovalRule } from "@poppet/agent";
+import { ActionApproval, deriveApprovalRule, describeApprovalRule } from "@poppet/agent";
 import { Session, Store } from "@poppet/store";
 import type { Approval, ApprovalRule } from "@poppet/store";
 import { Clock, Data, Effect, Option, Schema } from "effect";
@@ -65,23 +65,6 @@ export const RevokedApprovalRules = Schema.Struct({
 });
 
 export type RevokedApprovalRules = typeof RevokedApprovalRules.Type;
-
-export const ActionRequest = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("bash"),
-    command: Schema.String,
-    cwd: Schema.String,
-    timeoutSeconds: Schema.Number,
-    reason: Schema.String,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("mcp"),
-    invocation: Schema.String,
-    target: Schema.String,
-    effects: Schema.String,
-    reason: Schema.String,
-  }),
-]);
 
 const stringField = (value: Schema.JsonObject, key: string) => {
   const entry = value[key];
@@ -203,7 +186,7 @@ export const manageApprovals = (command: ApprovalCommand) =>
         );
       }
 
-      const decoded = Schema.decodeUnknownOption(ActionRequest)(current.request);
+      const decoded = Schema.decodeUnknownOption(ActionApproval)(current.request);
       const derived = Option.isSome(decoded) ? deriveApprovalRule(decoded.value) : null;
 
       if (derived === null) {

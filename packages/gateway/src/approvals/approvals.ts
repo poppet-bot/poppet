@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { deriveApprovalRule, describeApprovalRule } from "@poppet/agent";
-import type { ActionApproval } from "@poppet/agent";
+import { ActionApproval, deriveApprovalRule, describeApprovalRule } from "@poppet/agent";
 import type { Approval } from "@poppet/store";
 import { Effect, Option, Schema } from "effect";
 
@@ -21,23 +20,6 @@ const missing =
 
 const expiredReply =
   "The approval expired. Nothing was executed; send the request again if it is still needed.";
-
-const ActionRequest = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("bash"),
-    command: Schema.String,
-    cwd: Schema.String,
-    timeoutSeconds: Schema.Number,
-    reason: Schema.String,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("mcp"),
-    invocation: Schema.String,
-    target: Schema.String,
-    effects: Schema.String,
-    reason: Schema.String,
-  }),
-]);
 
 const ScheduledRequester = Schema.Struct({
   surface: Schema.Literal("scheduled"),
@@ -76,9 +58,9 @@ export const actionApprovals = (context: GatewayContext) => {
     approval: Approval,
   ) =>
     Effect.gen(function* () {
-      const request: ActionApproval = yield* Schema.decodeUnknownEffect(ActionRequest)(
-        approval.request,
-      ).pipe(Effect.orDie);
+      const request = yield* Schema.decodeUnknownEffect(ActionApproval)(approval.request).pipe(
+        Effect.orDie,
+      );
 
       yield* repo.openApproval({
         id: approval.id,
@@ -313,7 +295,7 @@ export const actionApprovals = (context: GatewayContext) => {
           return ended(current.state);
         }
 
-        const decoded = Schema.decodeUnknownOption(ActionRequest)(current.request);
+        const decoded = Schema.decodeUnknownOption(ActionApproval)(current.request);
         const derived = Option.isSome(decoded) ? deriveApprovalRule(decoded.value) : null;
 
         if (derived === null) {
