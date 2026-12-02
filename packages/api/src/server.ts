@@ -2,13 +2,12 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { isIP } from "node:net";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { AppConfig } from "@poppet/config";
 import { limit, limitSettings, readBoundedText, readProtectedFile } from "@poppet/io";
 import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
 
-import { WebChatLive, SubmissionBody, WebChatError, WebChat } from "#src/commands/web-chat/chat";
+import { WebChatLive, SubmissionBody, WebChatError, WebChat } from "#src/chat";
 
 export const WebSettings = Schema.Struct({
   origin: Schema.String.check(
@@ -520,87 +519,86 @@ class WebChatStartError extends Data.TaggedError("WebChatStartError")<{
   readonly message: string;
 }> {}
 
-export const serveWebChat = Effect.gen(function* () {
-  const config = yield* AppConfig;
+export const serveWebChat = (assetDirectory: string) =>
+  Effect.gen(function* () {
+    const config = yield* AppConfig;
 
-  const text = yield* Effect.tryPromise({
-    try: () =>
-      readProtectedFile(join(config.dataDirectory, "web.json"), {
-        maxBytes: 4096,
-        privateOnly: true,
-      }),
-    catch: () =>
-      new WebChatStartError({
-        message: "Cannot read web.json. Use an owner-only regular file with mode 600.",
-      }),
-  });
-
-  if (text === null) {
-    return;
-  }
-
-  const settings = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(WebSettings), {
-    onExcessProperty: "error",
-  })(text).pipe(
-    Effect.mapError(
-      () =>
-        new WebChatStartError({
-          message: "Invalid web.json. Set origin, hostname, port and accessKeyHash.",
-        }),
-    ),
-  );
-
-  const assets = yield* Effect.tryPromise({
-    try: async () => {
-      const files = await loadWebAssets(
-        fileURLToPath(new URL("../../../../web/dist/", import.meta.url)),
-      );
-
-      if (!files.has("/index.html")) {
-        throw new Error("Missing index.html");
-      }
-
-      return files;
-    },
-    catch: () =>
-      new WebChatStartError({
-        message: "Build the web app first with bun run --cwd apps/web build.",
-      }),
-  });
-
-  const services = yield* Layer.build(WebChatLive);
-  const chat = Context.get(services, WebChat);
-
-  const limits = {
-    bodyBytes: yield* limit("webChatBodyBytes"),
-    streams: yield* limit("webChatStreams"),
-  };
-
-  const handler = webHandler(settings, chat, assets, limits);
-  yield* Effect.acquireRelease(
-    Effect.try({
+    const text = yield* Effect.tryPromise({
       try: () =>
-        Bun.serve({
-          hostname: settings.hostname,
-          port: settings.port,
-          maxRequestBodySize: limits.bodyBytes,
-          idleTimeout: requestTimeoutSeconds,
-          fetch: async (request, server) => {
-            const response = await handler(
-              request,
-              server.requestIP(request)?.address ?? "unknown",
-            );
-
-            if (response.headers.get("content-type") === "text/event-stream") {
-              server.timeout(request, 0);
-            }
-
-            return response;
-          },
+        readProtectedFile(join(config.dataDirectory, "web.json"), {
+          maxBytes: 4096,
+          privateOnly: true,
         }),
-      catch: () => new WebChatStartError({ message: "Could not start the web chat listener." }),
-    }),
-    (server) => Effect.promise(() => server.stop(true)),
-  );
-  yield* Effect.logInfo("web chat started").pipe(Effect.annotateLogs({ url: settings.origin }));
-});
+      catch: () =>
+        new WebChatStartError({
+          message: "Cannot read web.json. Use an owner-only regular file with mode 600.",
+        }),
+    });
+
+    if (text === null) {
+      return;
+    }
+
+    const settings = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(WebSettings), {
+      onExcessProperty: "error",
+    })(text).pipe(
+      Effect.mapError(
+        () =>
+          new WebChatStartError({
+            message: "Invalid web.json. Set origin, hostname, port and accessKeyHash.",
+          }),
+      ),
+    );
+
+    const assets = yield* Effect.tryPromise({
+      try: async () => {
+        const files = await loadWebAssets(assetDirectory);
+
+        if (!files.has("/index.html")) {
+          throw new Error("Missing index.html");
+        }
+
+        return files;
+      },
+      catch: () =>
+        new WebChatStartError({
+          message: "Build the web app first with bun run --cwd apps/web build.",
+        }),
+    });
+
+    const services = yield* Layer.build(WebChatLive);
+    const chat = Context.get(services, WebChat);
+
+    const limits = {
+      bodyBytes: yield* limit("webChatBodyBytes"),
+      streams: yield* limit("webChatStreams"),
+    };
+
+    const handler = webHandler(settings, chat, assets, limits);
+    yield* Effect.acquireRelease(
+      Effect.try({
+        try: () =>
+          Bun.serve({
+            hostname: settings.hostname,
+            port: settings.port,
+            maxRequestBodySize: limits.bodyBytes,
+            idleTimeout: requestTimeoutSeconds,
+            fetch: async (request, server) => {
+              const response = await handler(
+                request,
+                server.requestIP(request)?.address ?? "unknown",
+              );
+
+              if (response.headers.get("content-type") === "text/event-stream") {
+                server.timeout(request, 0);
+              }
+
+              return response;
+            },
+          }),
+        catch: () => new WebChatStartError({ message: "Could not start the web chat listener." }),
+      }),
+      (server) => Effect.promise(() => server.stop(true)),
+    );
+    yield* Effect.logInfo("web chat started").pipe(Effect.annotateLogs({ url: settings.origin }));
+  });

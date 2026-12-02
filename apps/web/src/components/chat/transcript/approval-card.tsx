@@ -1,8 +1,8 @@
+import type { ChatApproval } from "@poppet/api/protocol";
 /** @jsxImportSource preact */
 import { useState } from "preact/hooks";
 
 import { api } from "../../../api/client";
-import type { ChatApproval } from "../../../api/protocol";
 
 export const ApprovalCard = ({
   approval,

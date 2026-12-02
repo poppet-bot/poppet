@@ -1,7 +1,7 @@
+import type { ChatSession, ChatSnapshot, Receipt, Submission } from "@poppet/api/protocol";
 import { map } from "nanostores";
 
 import { api, ApiError } from "../api/client";
-import type { ChatSession, ChatSnapshot, Receipt, Submission } from "../api/protocol";
 
 const sessionFromUrl = () => /^\/chat\/([A-Za-z0-9_-]+)$/.exec(location.pathname)?.[1] ?? null;
 

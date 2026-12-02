@@ -1,5 +1,5 @@
 /** @jsxImportSource preact */
-import type { ChatSession } from "../../../api/protocol";
+import type { ChatSession } from "@poppet/api/protocol";
 
 interface ConversationLinkProps {
   readonly session: ChatSession;

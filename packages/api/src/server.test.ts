@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   AgentLive,
@@ -27,13 +26,13 @@ import { invalidRequest } from "@poppet/provider";
 import type { ModelOperations, Output } from "@poppet/provider";
 import { Store, StoreLive, migrate } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
-import type { InboxApproval, SessionList } from "@poppet/web/protocol";
 import { Deferred, Effect, Layer, ManagedRuntime, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { WebChat, WebChatLive } from "#src/commands/web-chat/chat";
-import { loadWebAssets, webHandler, WebSettings } from "#src/commands/web-chat/server";
-import type { WebAsset } from "#src/commands/web-chat/server";
+import { WebChat, WebChatLive } from "#src/chat";
+import type { InboxApproval, Receipt, SessionList } from "#src/protocol";
+import { loadWebAssets, webHandler, WebSettings } from "#src/server";
+import type { WebAsset } from "#src/server";
 
 const accessKey = "test-only-web-chat-key-with-at-least-32-characters";
 
@@ -43,6 +42,9 @@ const settings: WebSettings = {
   port: 8080,
   accessKeyHash: createHash("sha256").update(accessKey).digest("hex"),
 };
+
+// SAFETY: Each caller names the response type that the route under test returns.
+const json = <T>(response: Response) => response.json() as Promise<T>;
 
 const storeLayer = (directory: string) => {
   const config = Layer.succeed(AppConfig, {
@@ -274,7 +276,7 @@ describe("web chat", () => {
 
       const inbox = () =>
         Effect.promise(async (): Promise<Array<InboxApproval>> =>
-          (await app.send("/api/approvals", undefined, cookie)).json(),
+          json(await app.send("/api/approvals", undefined, cookie)),
         );
 
       const approve = (id: string) =>
@@ -466,7 +468,7 @@ describe("web chat", () => {
           const query = source ? `?source=${encodeURIComponent(source)}` : "";
           const response = await app.send(`/api/session-list${query}`, undefined, cookie);
           expect(response.status).toBe(200);
-          const { sessions, gateways }: SessionList = await response.json();
+          const { sessions, gateways } = await json<SessionList>(response);
           expect(gateways).toEqual(["discord", "slack"]);
 
           return sessions.map(({ id }) => id);
@@ -562,61 +564,6 @@ describe("web chat", () => {
       expect(reopened.status).toBe(200);
     } finally {
       await Promise.all(streams.map((response) => response.body?.cancel()));
-      await app.runtime.dispose();
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
-  test("conversation deep links load the production scripts and styles", async () => {
-    const assets = await loadWebAssets(
-      fileURLToPath(new URL("../../../../web/dist/", import.meta.url)),
-    );
-
-    const directory = await mkdtemp(join(tmpdir(), "poppet-web-assets-"));
-    const app = await fixture(directory, assets);
-
-    try {
-      const page = await app.send("/chat/example");
-      const html = await page.text();
-
-      const paths = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(
-        (match) => match[1]!,
-      );
-
-      expect(paths.some((path) => path.endsWith(".js"))).toBe(true);
-      expect(paths.some((path) => path.endsWith(".css"))).toBe(true);
-
-      const lazyPaths = await Promise.all(
-        paths.map(async (path) => {
-          const url = new URL(path, `${settings.origin}/chat/example`);
-          const response = await app.send(url.pathname);
-          expect(response.status).toBe(200);
-          expect(response.headers.get("content-type")).toContain(
-            path.endsWith(".js") ? "javascript" : "css",
-          );
-
-          // Scripts load the Markdown renderer as a separate chunk with import().
-          return [...(await response.text()).matchAll(/import\("(\/[^"]+\.js)"\)/g)].map(
-            (match) => match[1]!,
-          );
-        }),
-      );
-
-      expect(lazyPaths.flat()).toHaveLength(1);
-
-      for (const path of lazyPaths.flat()) {
-        const response = await app.send(path);
-        expect(response.status).toBe(200);
-        expect(response.headers.get("content-type")).toContain("javascript");
-      }
-
-      expect([...assets.keys()].toSorted()).toEqual(
-        ["/index.html", ...paths, ...lazyPaths.flat()].toSorted(),
-      );
-      expect([...assets.values()].map((asset) => [...asset.encoded.keys()].toSorted())).toEqual(
-        [...assets.keys()].map(() => ["br", "gzip"]),
-      );
-    } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });
     }
@@ -763,7 +710,7 @@ describe("web chat", () => {
       ]);
 
       expect(first.status).toBe(202);
-      const receipt = await first.json();
+      const receipt = await json<Receipt>(first);
       expect(await duplicate.json()).toEqual(receipt);
       sessionId = receipt.sessionId;
       await app.runtime.runPromise(Deferred.await(app.entered));

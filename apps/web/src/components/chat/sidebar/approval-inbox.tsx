@@ -1,8 +1,8 @@
+import type { InboxApproval } from "@poppet/api/protocol";
 /** @jsxImportSource preact */
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { api } from "../../../api/client";
-import type { InboxApproval } from "../../../api/protocol";
 import { ApprovalCard } from "../transcript/approval-card";
 
 export const ApprovalInbox = ({ onClose }: { onClose: () => void }) => {

@@ -1,11 +1,10 @@
 /** @jsxImportSource preact */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
+import type { ChatSession, ChatSnapshot, Submission } from "@poppet/api/protocol";
 import { JSDOM } from "jsdom";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-
-import type { ChatSession, ChatSnapshot, Submission } from "../api/protocol";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost:8080",

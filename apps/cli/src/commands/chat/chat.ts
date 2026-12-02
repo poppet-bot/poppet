@@ -5,6 +5,7 @@ import { styleText } from "node:util";
 
 import { Agent, AgentError, logChatDiagnostic, Skills, sessionTitle } from "@poppet/agent";
 import type { ChatEvent, SendOptions } from "@poppet/agent";
+import { webSchema } from "@poppet/api";
 import { AppConfig } from "@poppet/config";
 import { gatewaySchema } from "@poppet/gateway";
 import { limit, limitSettings, readableSize, readFileBounded } from "@poppet/io";
@@ -13,8 +14,6 @@ import { migrate, Session, SessionSearchQuery, SkillName, Store } from "@poppet/
 import type { StoredMessage, Run } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
 import { Clock, Effect, Schema, Stream } from "effect";
-
-import { webSchema } from "#src/commands/web-chat/chat";
 
 export const MessageText = Schema.NonEmptyString.check(
   Schema.makeFilter((text) => text.trim().length > 0 || "Enter a nonempty message."),

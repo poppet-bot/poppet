@@ -8,15 +8,6 @@ import { outputText } from "@poppet/provider";
 import { Store, decodeRow, decodeRows, migrate, packageSchema } from "@poppet/store";
 import type { Approval } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
-import type {
-  SessionList,
-  ChatApproval,
-  InboxApproval,
-  ChatSession,
-  ChatSnapshot,
-  Receipt,
-  Submission,
-} from "@poppet/web/protocol";
 import {
   Clock,
   Cause,
@@ -31,6 +22,16 @@ import {
   Stream,
 } from "effect";
 import { SqlClient } from "effect/sql";
+
+import type {
+  SessionList,
+  ChatApproval,
+  InboxApproval,
+  ChatSession,
+  ChatSnapshot,
+  Receipt,
+  Submission,
+} from "#src/protocol";
 
 export class WebChatError extends Data.TaggedError("WebChatError")<{
   readonly status: number;

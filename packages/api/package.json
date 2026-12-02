@@ -1,0 +1,29 @@
+{
+  "name": "@poppet/api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsc",
+    "test": "bun --no-env-file ../../tools/testing/run.ts"
+  },
+  "dependencies": {
+    "@poppet/agent": "workspace:*",
+    "@poppet/config": "workspace:*",
+    "@poppet/gateway": "workspace:*",
+    "@poppet/io": "workspace:*",
+    "@poppet/memory": "workspace:*",
+    "@poppet/provider": "workspace:*",
+    "@poppet/store": "workspace:*",
+    "@poppet/tasks": "workspace:*",
+    "effect": "4.1.6"
+  }
+}
