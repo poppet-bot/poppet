@@ -32,13 +32,16 @@ import { SqlClient } from "effect/sql";
 import { WebChat, WebChatLive } from "#src/chat";
 import { ApiError, createClient } from "#src/client";
 import type {
+  ActiveReply,
   ChatMessage,
+  ChatSession,
   ChatSnapshot,
   InboxApproval,
   MessagePage,
   Receipt,
   SessionList,
   SessionSummary,
+  StreamEvent,
 } from "#src/protocol";
 import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
@@ -60,6 +63,115 @@ const failureOf = async (response: Response) => [
   response.status,
   (await json<{ code: string; message: string }>(response)).code,
 ];
+
+interface StreamFrame {
+  readonly event: string | null;
+  readonly id: string | null;
+  readonly data: StreamEvent;
+}
+
+// Reads server-sent events in the background, skipping comment frames.
+const listen = (response: Response) => {
+  const frames: Array<StreamFrame> = [];
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let ended = false;
+
+  const pump = (async () => {
+    let buffer = "";
+
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+
+      if (done) {
+        ended = true;
+
+        return;
+      }
+
+      buffer += value;
+      let boundary = buffer.indexOf("\n\n");
+
+      while (boundary !== -1) {
+        const lines = buffer.slice(0, boundary).split("\n");
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+
+        const field = (name: string) =>
+          lines.find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2) ?? null;
+
+        const data = field("data");
+
+        if (data !== null) {
+          frames.push({ event: field("event"), id: field("id"), data: JSON.parse(data) });
+        }
+      }
+    }
+  })();
+
+  return {
+    frames,
+    ended: () => ended,
+    lastId: () => frames.findLast((frame) => frame.id !== null)?.id ?? null,
+    close: async () => {
+      await reader.cancel();
+      await pump;
+    },
+  };
+};
+
+interface StreamView {
+  readonly session: ChatSession | null;
+  readonly messages: ReadonlyArray<ChatMessage>;
+  readonly receipts: ReadonlyArray<Receipt>;
+  readonly active: ActiveReply;
+}
+
+// What a client following the stream would show after applying its events in order.
+const applyEvents = (events: ReadonlyArray<StreamEvent>, start?: StreamView) => {
+  const messages = new Map(start?.messages.map((message) => [message.id, message]));
+  const receipts = new Map(start?.receipts.map((receipt) => [receipt.id, receipt]));
+  let session = start?.session ?? null;
+  let active = start?.active ?? null;
+
+  for (const event of events) {
+    if (event.type === "snapshot") {
+      messages.clear();
+      receipts.clear();
+      event.page.messages.forEach((message) => messages.set(message.id, message));
+      event.receipts.forEach((receipt) => receipts.set(receipt.id, receipt));
+      session = event.session;
+      active = event.active;
+    } else if (event.type === "message") {
+      messages.set(event.message.id, event.message);
+    } else if (event.type === "approval") {
+      const message = messages.get(event.messageId);
+
+      if (message) {
+        messages.set(message.id, {
+          ...message,
+          approvals: (message.approvals ?? []).some((card) => card.id === event.card.id)
+            ? (message.approvals ?? []).map((card) =>
+                card.id === event.card.id ? event.card : card,
+              )
+            : [...(message.approvals ?? []), event.card],
+        });
+      }
+    } else if (event.type === "receipt") {
+      receipts.set(event.receipt.id, event.receipt);
+    } else if (event.type === "active") {
+      active = event.active;
+    } else {
+      session = event.session;
+    }
+  }
+
+  return {
+    session,
+    messages: [...messages.values()].toSorted((a, b) => a.id - b.id),
+    receipts: [...receipts.values()].toSorted((a, b) => a.id.localeCompare(b.id)),
+    active,
+  } satisfies StreamView;
+};
 
 const storeLayer = (directory: string) => {
   const config = Layer.succeed(AppConfig, {
@@ -1049,6 +1161,185 @@ describe("web chat", () => {
         latestReply: { text: "Finished", truncated: false },
         latestReceipt: { id, status: "completed" },
       });
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when following changes through approvals and a resumed connection, matches a fresh snapshot at every step", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-changes-"));
+    const executed: Array<string> = [];
+    const app = await fixture(directory, undefined, executed);
+
+    try {
+      const cookie = await app.login();
+      const id = randomUUID();
+
+      const receipt = await app.runtime.runPromise(
+        app.chat.submit({ id, sessionId: null, text: "Run both commands" }),
+      );
+
+      const open = (lastEventId?: string) =>
+        app.handler(
+          new Request(
+            `${settings.origin}/api/v1/sessions/${receipt.sessionId}/events?mode=changes`,
+            {
+              headers: {
+                host: new URL(settings.origin).host,
+                cookie,
+                ...(lastEventId !== undefined && { "last-event-id": lastEventId }),
+              },
+            },
+          ),
+        );
+
+      const fresh = async () =>
+        applyEvents(
+          (await app.runtime.runPromise(app.chat.advanceStream(receipt.sessionId, null))).events,
+        );
+
+      // Waits until the followed view equals a fresh snapshot, and returns it.
+      const converge = (view: () => StreamView) =>
+        app.runtime.runPromise(
+          Effect.gen(function* () {
+            for (;;) {
+              const expected = yield* Effect.promise(fresh);
+
+              if (JSON.stringify(view()) === JSON.stringify(expected)) {
+                return expected;
+              }
+
+              yield* Effect.sleep("50 millis");
+            }
+          }).pipe(Effect.timeout("4 seconds")),
+        );
+
+      const first = listen(await open());
+      const view = () => applyEvents(first.frames.map((frame) => frame.data));
+
+      const pendingCard = (state: StreamView) =>
+        state.messages
+          .flatMap((message) => message.approvals ?? [])
+          .find((card) => card.state === "pending");
+
+      let state = await converge(view);
+
+      while (!pendingCard(state)) {
+        state = await converge(view);
+      }
+
+      expect(first.frames[0]?.data.type).toBe("snapshot");
+      const card = pendingCard(state)!;
+      await app.send(`/api/v1/approvals/${card.id}`, { decision: "approved" }, cookie);
+      state = await converge(view);
+
+      while (pendingCard(state)?.id === card.id || !pendingCard(state)) {
+        state = await converge(view);
+      }
+
+      expect(first.frames.some((frame) => frame.data.type === "approval")).toBe(true);
+      expect(first.frames.slice(1).every((frame) => frame.data.type !== "snapshot")).toBe(true);
+      const resumeFrom = first.lastId()!;
+      const seen = view();
+      await first.close();
+
+      const second = pendingCard(state)!;
+      await app.send(`/api/v1/approvals/${second.id}`, { decision: "approved" }, cookie);
+      expect((await app.settled(id))?.status).toBe("completed");
+
+      const resumed = listen(await open(resumeFrom));
+
+      const resumedView = () =>
+        applyEvents(
+          resumed.frames.map((frame) => frame.data),
+          seen,
+        );
+
+      state = await converge(resumedView);
+      expect(resumed.frames.map((frame) => frame.data.type)).not.toContain("snapshot");
+      expect(state.messages.at(-1)?.text).toBe("Finished");
+      expect(state.receipts).toEqual([
+        { id, sessionId: receipt.sessionId, status: "completed", error: null },
+      ]);
+      await resumed.close();
+
+      const unknown = listen(await open("unknown-event-id"));
+      await converge(() => applyEvents(unknown.frames.map((frame) => frame.data)));
+      expect(unknown.frames[0]?.data.type).toBe("snapshot");
+      await unknown.close();
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when following changes through a live reply, a stop, and a delete, matches a fresh snapshot and then ends", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-changes-"));
+    const app = await fixture(directory);
+
+    try {
+      const cookie = await app.login();
+      const id = randomUUID();
+
+      const receipt = await app.runtime.runPromise(
+        app.chat.submit({ id, sessionId: null, text: "Hello" }),
+      );
+
+      await app.runtime.runPromise(Deferred.await(app.entered));
+
+      const stream = listen(
+        await app.send(
+          `/api/v1/sessions/${receipt.sessionId}/events?mode=changes`,
+          undefined,
+          cookie,
+        ),
+      );
+
+      const view = () => applyEvents(stream.frames.map((frame) => frame.data));
+
+      const converge = () =>
+        app.runtime.runPromise(
+          Effect.gen(function* () {
+            for (;;) {
+              const expected = applyEvents(
+                (yield* app.chat.advanceStream(receipt.sessionId, null)).events,
+              );
+
+              if (JSON.stringify(view()) === JSON.stringify(expected)) {
+                return expected;
+              }
+
+              yield* Effect.sleep("50 millis");
+            }
+          }).pipe(Effect.timeout("4 seconds")),
+        );
+
+      expect((await converge()).active?.text).toBe("Hello");
+      await app.send(`/api/v1/sessions/${receipt.sessionId}/stop`, {}, cookie);
+      expect((await app.settled(id))?.status).toBe("interrupted");
+      const stopped = await converge();
+      expect(stopped.active).toBeNull();
+      expect(stopped.receipts.map((saved) => saved.status)).toEqual(["interrupted"]);
+
+      expect(
+        (
+          await app.handler(
+            new Request(`${settings.origin}/api/v1/sessions/${receipt.sessionId}`, {
+              method: "DELETE",
+              headers: { host: new URL(settings.origin).host, origin: settings.origin, cookie },
+            }),
+          )
+        ).status,
+      ).toBe(200);
+
+      await app.runtime.runPromise(
+        Effect.gen(function* () {
+          while (!stream.ended()) {
+            yield* Effect.sleep("50 millis");
+          }
+        }).pipe(Effect.timeout("3 seconds")),
+      );
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });

@@ -14,7 +14,7 @@ import type { Caller } from "#src/chat";
 import { Api, failureStatusOf, Internal, isApiFailure, NotFound, ServedApi } from "#src/contract";
 import type { ApiFailure } from "#src/contract";
 import { Login, SessionId } from "#src/protocol";
-import type { ErrorCode, Failure } from "#src/protocol";
+import type { ErrorCode, Failure, StreamEvent } from "#src/protocol";
 import { ApiTokens, ApiTokensLive } from "#src/tokens";
 
 export const WebSettings = Schema.Struct({
@@ -298,6 +298,75 @@ const assetResponse = (asset: WebAsset, acceptEncoding: string | null) => {
   return new Response(asset.encoded.get(encoding), { headers });
 };
 
+const connected = ": connected\n\n";
+
+// Full-snapshot mode: each change resends the whole conversation.
+const snapshotSource = async (chat: WebChat["Service"], id: string) => {
+  let marker = await run(chat.marker(id));
+  let previous = JSON.stringify(await run(chat.snapshot(id)));
+  let first = true;
+
+  return async () => {
+    if (first) {
+      first = false;
+
+      return `data: ${previous}\n\n`;
+    }
+
+    const latest = await run(chat.marker(id));
+    const current = latest === marker ? previous : JSON.stringify(await run(chat.snapshot(id)));
+    const frame = current === previous ? connected : `data: ${current}\n\n`;
+    previous = current;
+    marker = latest;
+
+    return frame;
+  };
+};
+
+// Each batch of changes shares one event ID, sent on its last event. A client that resumes
+// from an earlier ID receives the whole batch again and applies it again without effect.
+const changeFrames = (batch: {
+  readonly events: ReadonlyArray<StreamEvent>;
+  readonly eventId: string;
+}) =>
+  batch.events.length === 0
+    ? connected
+    : batch.events
+        .map(
+          (event, index) =>
+            `event: ${event.type}\n${index === batch.events.length - 1 ? `id: ${batch.eventId}\n` : ""}data: ${JSON.stringify(event)}\n\n`,
+        )
+        .join("");
+
+// Changes mode: a snapshot, or the changes since `Last-Event-ID`, then typed changes.
+const changesSource = async (chat: WebChat["Service"], id: string, lastEventId: string | null) => {
+  let marker = await run(chat.marker(id));
+  const opened = await run(chat.advanceStream(id, lastEventId));
+  let eventId = opened.eventId;
+  let pending: string | null = changeFrames(opened);
+
+  return async () => {
+    if (pending !== null) {
+      const frame = pending;
+      pending = null;
+
+      return frame;
+    }
+
+    const latest = await run(chat.marker(id));
+
+    if (latest === marker) {
+      return connected;
+    }
+
+    marker = latest;
+    const next = await run(chat.advanceStream(id, eventId));
+    eventId = next.eventId;
+
+    return changeFrames(next);
+  };
+};
+
 const throttled = () => failure(429, "rate_limited", "Too many sign-in attempts. Wait a minute.");
 
 export const webHandler = (
@@ -478,13 +547,20 @@ export const webHandler = (
         return failure(429, "rate_limited", "Too many open event streams.");
       }
 
+      const mode = url.searchParams.get("mode") ?? "snapshots";
+
+      if (mode !== "snapshots" && mode !== "changes") {
+        return failure(400, "invalid_request", "Invalid request.");
+      }
+
       streams++;
-      let marker: string;
-      let previous: string;
+      let poll: () => Promise<string>;
 
       try {
-        marker = await run(chat.marker(id));
-        previous = JSON.stringify(await run(chat.snapshot(id)));
+        poll =
+          mode === "changes"
+            ? await changesSource(chat, id, request.headers.get("last-event-id"))
+            : await snapshotSource(chat, id);
       } catch (cause) {
         streams--;
         throw cause;
@@ -540,10 +616,7 @@ export const webHandler = (
               return;
             }
 
-            const latest = first ? marker : await run(chat.marker(id));
-
-            const current =
-              first || latest === marker ? previous : JSON.stringify(await run(chat.snapshot(id)));
+            const frame = await poll();
 
             if (closed) {
               end();
@@ -551,13 +624,7 @@ export const webHandler = (
               return;
             }
 
-            controller.enqueue(
-              encoder.encode(
-                first || current !== previous ? `data: ${current}\n\n` : ": connected\n\n",
-              ),
-            );
-            previous = current;
-            marker = latest;
+            controller.enqueue(encoder.encode(frame));
             first = false;
           } catch {
             end();

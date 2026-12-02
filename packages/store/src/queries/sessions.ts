@@ -172,6 +172,25 @@ export const sessionOperations = (sql: SqlClient.SqlClient, records: StoreRecord
             ${cursor === null ? sql`` : sql`AND position < ${cursor.position}`}
             ORDER BY position DESC LIMIT ${limit}`.pipe(decodeRows(MessageRow));
       }).pipe(reportAs(storeFailure)),
+    messagesAfter: (sessionId, after, limit) =>
+      Effect.gen(function* () {
+        yield* requireSession(yield* decodeInput(Id, sessionId));
+
+        const [cursor] =
+          after === 0
+            ? [{ position: -1 }]
+            : yield* sql<{
+                readonly position: number;
+              }>`SELECT position FROM messages WHERE id = ${after} AND session_id = ${sessionId}`;
+
+        if (cursor === undefined) {
+          return yield* notFound("The message does not exist.");
+        }
+
+        return yield* sql`SELECT id, session_id, run_id, position, created_at, payload AS message
+            FROM messages WHERE session_id = ${sessionId} AND position > ${cursor.position}
+            ORDER BY position LIMIT ${limit}`.pipe(decodeRows(MessageRow));
+      }).pipe(reportAs(storeFailure)),
   } satisfies Pick<
     StoreOperations,
     | "createSession"
@@ -184,5 +203,6 @@ export const sessionOperations = (sql: SqlClient.SqlClient, records: StoreRecord
     | "sessions"
     | "messages"
     | "messagesBefore"
+    | "messagesAfter"
   >;
 };

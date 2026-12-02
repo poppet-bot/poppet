@@ -83,6 +83,12 @@ export interface StoreOperations {
     before: number | null,
     limit: number,
   ) => Effect.Effect<ReadonlyArray<StoredMessage>, StoreError>;
+  /** Up to `limit` messages, oldest first, after the message `after`, or from the start when 0. */
+  readonly messagesAfter: (
+    sessionId: string,
+    after: number,
+    limit: number,
+  ) => Effect.Effect<ReadonlyArray<StoredMessage>, StoreError>;
   readonly queueRun: (
     sessionId: string,
     input: ReadonlyArray<ModelMessage>,
