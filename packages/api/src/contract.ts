@@ -8,11 +8,14 @@ import {
   DecisionResult,
   InboxApproval,
   Login,
+  MessagePage,
+  MessagePageQuery,
   Ok,
   Receipt,
   RequestId,
   SessionId,
   SessionList,
+  SessionSummary,
   Submission,
 } from "#src/protocol";
 
@@ -159,6 +162,17 @@ export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
     HttpApiEndpoint.get("snapshot", "/api/v1/sessions/:id", {
       params: sessionParams,
       success: ChatSnapshot,
+      error: [...listenerErrors, NotFound],
+    }),
+    HttpApiEndpoint.get("messages", "/api/v1/sessions/:id/messages", {
+      params: sessionParams,
+      query: MessagePageQuery,
+      success: MessagePage,
+      error: [...listenerErrors, NotFound],
+    }),
+    HttpApiEndpoint.get("summary", "/api/v1/sessions/:id/summary", {
+      params: sessionParams,
+      success: SessionSummary,
       error: [...listenerErrors, NotFound],
     }),
     HttpApiEndpoint.post("stop", "/api/v1/sessions/:id/stop", {

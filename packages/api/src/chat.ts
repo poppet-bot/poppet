@@ -6,7 +6,7 @@ import { formatApprovalPrompt, gatewaySchema } from "@poppet/gateway";
 import { memorySchema } from "@poppet/memory";
 import { outputText } from "@poppet/provider";
 import { Store, decodeRow, decodeRows, migrate, packageSchema } from "@poppet/store";
-import type { Approval } from "@poppet/store";
+import type { Approval, StoredMessage } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
 import {
   Clock,
@@ -23,8 +23,13 @@ import {
 import { SqlClient } from "effect/sql";
 
 import { Conflict, NotFound, RateLimited } from "#src/contract";
+import { pageLimit, summaryTextLength } from "#src/protocol";
 import type {
   DecisionResult,
+  ChatMessage,
+  MessagePage,
+  MessagePageQuery,
+  SessionSummary,
   SessionList,
   ChatApproval,
   InboxApproval,
@@ -151,14 +156,90 @@ const makeWebChat = Effect.gen(function* () {
   const receipt = (id: string) =>
     sql`SELECT * FROM web_chat_submissions WHERE id = ${id}`.pipe(decodeRow(ReceiptRow));
 
-  const snapshot = (id: string) =>
-    Effect.gen(function* () {
-      const session = yield* store.session(id);
+  const requireSession = (id: string) =>
+    Effect.flatMap(store.session(id), (session) =>
+      session
+        ? Effect.succeed(session)
+        : Effect.fail(new NotFound({ code: "not_found", message: "Conversation not found." })),
+    );
 
-      if (!session) {
-        return yield* new NotFound({ code: "not_found", message: "Conversation not found." });
+  // Approval cards for web-started runs in a session, keyed by run and tool call.
+  const approvalCards = (id: string, runIds?: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const cards = new Map<string, ChatApproval>();
+
+      if (runIds?.length === 0) {
+        return cards;
       }
 
+      const ids = yield* sql<{
+        id: string;
+      }>`SELECT a.id FROM approvals a JOIN web_chat_submissions w ON a.run_id = w.id
+        WHERE w.session_id = ${id} ${runIds === undefined ? sql`` : sql`AND ${sql.in("a.run_id", runIds)}`}`;
+
+      for (const row of ids) {
+        const approval = yield* store.approval(row.id);
+
+        if (approval) {
+          cards.set(
+            JSON.stringify([approval.runId, approval.callId]),
+            yield* approvalCard(approval),
+          );
+        }
+      }
+
+      return cards;
+    });
+
+  // The messages a person sees: user input and assistant replies with text or approval cards.
+  // A running reply's saved steps stay hidden, because its live text is shown separately.
+  const visibleMessages = (
+    id: string,
+    entries: ReadonlyArray<StoredMessage>,
+    cards: ReadonlyMap<string, ChatApproval>,
+  ) => {
+    const running = active.get(id);
+
+    return entries.flatMap<ChatMessage>((entry) => {
+      if (entry.message.role === "user") {
+        return [{ id: entry.id, runId: entry.runId, role: "user", text: entry.message.text }];
+      }
+
+      if (entry.message.role !== "assistant") {
+        return [];
+      }
+
+      if (running && entry.runId === running.id && entry.id > running.previousMessageId) {
+        return [];
+      }
+
+      const text = outputText(entry.message.output);
+
+      const approvals = entry.message.output.flatMap((part) =>
+        part.type === "tool-call"
+          ? (cards.get(JSON.stringify([entry.runId, part.callId])) ?? [])
+          : [],
+      );
+
+      if (!text.trim() && !approvals.length) {
+        return [];
+      }
+
+      return [
+        {
+          id: entry.id,
+          runId: entry.runId,
+          role: "assistant",
+          text,
+          ...(approvals.length && { approvals }),
+        },
+      ];
+    });
+  };
+
+  const snapshot = (id: string) =>
+    Effect.gen(function* () {
+      const session = yield* requireSession(id);
       const messages = yield* store.messages(id);
 
       const receipts =
@@ -168,64 +249,92 @@ const makeWebChat = Effect.gen(function* () {
 
       const running = active.get(id);
 
-      const cards = new Map<string, ChatApproval>();
-
-      const ids = yield* sql<{
-        id: string;
-      }>`SELECT a.id FROM approvals a JOIN web_chat_submissions w ON a.run_id = w.id WHERE w.session_id = ${id}`;
-
-      for (const row of ids) {
-        const approval = yield* store.approval(row.id);
-
-        if (!approval) {
-          continue;
-        }
-
-        cards.set(JSON.stringify([approval.runId, approval.callId]), yield* approvalCard(approval));
-      }
-
       return {
         session: summary(session),
-        messages: messages.flatMap<ChatSnapshot["messages"][number]>((entry) => {
-          if (entry.message.role === "user") {
-            return [
-              { id: entry.id, runId: entry.runId, role: "user" as const, text: entry.message.text },
-            ];
-          }
-
-          if (entry.message.role === "assistant") {
-            if (running && entry.runId === running.id && entry.id > running.previousMessageId) {
-              return [];
-            }
-
-            const text = outputText(entry.message.output);
-
-            const approvals = entry.message.output.flatMap((part) =>
-              part.type === "tool-call"
-                ? (cards.get(JSON.stringify([entry.runId, part.callId])) ?? [])
-                : [],
-            );
-
-            if (!text.trim() && !approvals.length) {
-              return [];
-            }
-
-            return [
-              {
-                id: entry.id,
-                runId: entry.runId,
-                role: "assistant",
-                text,
-                ...(approvals.length && { approvals }),
-              },
-            ];
-          }
-
-          return [];
-        }),
+        messages: visibleMessages(id, messages, yield* approvalCards(id)),
         receipts: receipts.map(toReceipt),
         active: running ? { id: running.id, input: running.input, text: running.text } : null,
       } satisfies ChatSnapshot;
+    });
+
+  // Reads a bounded window of stored messages. Hidden steps such as tool results count toward
+  // the window, so a long tool sequence returns a short page and a cursor rather than scanning on.
+  const recentMessages = (id: string, before: number | null, rows: number) =>
+    Effect.gen(function* () {
+      const entries = yield* store.messagesBefore(id, before, rows).pipe(
+        Effect.catchIf(
+          (error) => error.reason === "not-found",
+          () => Effect.fail(new NotFound({ code: "not_found", message: "Message not found." })),
+        ),
+      );
+
+      const runIds = [
+        ...new Set(entries.flatMap((entry) => (entry.runId === null ? [] : [entry.runId]))),
+      ];
+
+      return {
+        entries,
+        visible: visibleMessages(id, entries, yield* approvalCards(id, runIds)),
+      };
+    });
+
+  const page = (id: string, query: MessagePageQuery) =>
+    Effect.gen(function* () {
+      yield* requireSession(id);
+      const limit = query.limit ?? pageLimit.fallback;
+      const rows = limit * 4;
+      const { entries, visible } = yield* recentMessages(id, query.before ?? null, rows);
+      const messages = visible.slice(0, limit);
+
+      // More visible messages than fit: continue after the last one returned. A full window with
+      // room left: older rows remain, so continue after the oldest row read.
+      const nextBefore =
+        visible.length > limit
+          ? (messages.at(-1)?.id ?? null)
+          : entries.length === rows
+            ? (entries.at(-1)?.id ?? null)
+            : null;
+
+      return { messages, nextBefore } satisfies MessagePage;
+    });
+
+  const summarize = (id: string) =>
+    Effect.gen(function* () {
+      const session = yield* requireSession(id);
+      const { visible } = yield* recentMessages(id, null, 50);
+      const reply = visible.find((message) => message.role === "assistant" && message.text.trim());
+      yield* store.expireApprovals;
+
+      const [pending] = yield* sql<{
+        readonly id: string;
+      }>`SELECT a.id FROM approvals a JOIN runs r ON r.id = a.run_id
+        WHERE r.session_id = ${id} AND a.state = 'pending' ORDER BY a.created_at LIMIT 1`;
+
+      const approval = pending ? yield* store.approval(pending.id) : null;
+
+      const [inProgress] = yield* sql<{
+        readonly found: number;
+      }>`SELECT 1 AS found FROM runs WHERE session_id = ${id} AND status IN ('pending', 'running')
+        LIMIT 1`;
+
+      const [latest] =
+        yield* sql`SELECT * FROM web_chat_submissions WHERE session_id = ${id} ORDER BY rowid DESC LIMIT 1`.pipe(
+          decodeRows(ReceiptRow),
+        );
+
+      return {
+        session: summary(session),
+        latestReply: reply
+          ? {
+              id: reply.id,
+              text: reply.text.slice(0, summaryTextLength),
+              truncated: reply.text.length > summaryTextLength,
+            }
+          : null,
+        pendingApproval: approval ? yield* approvalCard(approval) : null,
+        reply: approval ? "waiting" : active.has(id) || inProgress ? "running" : "idle",
+        latestReceipt: latest ? toReceipt(latest) : null,
+      } satisfies SessionSummary;
     });
 
   const marker = (id: string) =>
@@ -521,6 +630,8 @@ const makeWebChat = Effect.gen(function* () {
   return {
     decide,
     inbox,
+    page,
+    summarize,
     remove,
     sessions: sessions("all"),
     sessionList,

@@ -188,6 +188,8 @@ const chatRoutes = (chat: WebChat["Service"], callers: WeakMap<object, Caller>) 
         ),
       )
       .handle("snapshot", ({ params }) => contain(chat.snapshot(params.id)))
+      .handle("messages", ({ params, query }) => contain(chat.page(params.id, query)))
+      .handle("summary", ({ params }) => contain(chat.summarize(params.id)))
       .handle("stop", ({ params }) => contain(chat.stop(params.id)).pipe(Effect.as(ok)))
       .handle("remove", ({ params }) => contain(chat.remove(params.id)).pipe(Effect.as(ok))),
   );

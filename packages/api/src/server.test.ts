@@ -31,7 +31,15 @@ import { SqlClient } from "effect/sql";
 
 import { WebChat, WebChatLive } from "#src/chat";
 import { ApiError, createClient } from "#src/client";
-import type { ChatSnapshot, InboxApproval, Receipt, SessionList } from "#src/protocol";
+import type {
+  ChatMessage,
+  ChatSnapshot,
+  InboxApproval,
+  MessagePage,
+  Receipt,
+  SessionList,
+  SessionSummary,
+} from "#src/protocol";
 import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
 import { ApiTokens, ApiTokensLive, createToken, listTokens, revokeToken } from "#src/tokens";
@@ -855,6 +863,192 @@ describe("web chat", () => {
       }
 
       expect(await failureOf(await bearer(token))).toEqual([429, "rate_limited"]);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when paging a long conversation while new messages arrive, returns every visible message once, newest first", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-pages-"));
+    const app = await fixture(directory);
+
+    try {
+      const sessionId = await app.runtime.runPromise(
+        Effect.gen(function* () {
+          const store = yield* Store;
+          const sql = yield* SqlClient.SqlClient;
+          const session = yield* store.createSession("test-provider", "test-model");
+
+          // Each exchange saves a user message, a tool-only step, a tool result, and a reply.
+          const exchange = (turn: number) =>
+            Effect.forEach(
+              [
+                { role: "user", text: `question ${turn}` },
+                {
+                  role: "assistant",
+                  output: [
+                    {
+                      type: "tool-call",
+                      name: "bash",
+                      namespace: "poppet_system",
+                      callId: `c${turn}`,
+                      arguments: "{}",
+                    },
+                  ],
+                  continuation: null,
+                },
+                { role: "tool", callId: `c${turn}`, output: "ok" },
+                {
+                  role: "assistant",
+                  output: [{ type: "text", text: `answer ${turn}` }],
+                  continuation: null,
+                },
+              ],
+              (message) =>
+                sql`INSERT INTO messages (session_id, run_id, position, created_at, payload)
+                  SELECT ${session.id}, NULL, COALESCE(MAX(position), -1) + 1, 0,
+                    ${JSON.stringify(message)}
+                  FROM messages WHERE session_id = ${session.id}`,
+              { discard: true },
+            );
+
+          yield* Effect.forEach(
+            Array.from({ length: 30 }, (_, turn) => turn),
+            exchange,
+            {
+              discard: true,
+            },
+          );
+
+          return { id: session.id, exchange };
+        }),
+      );
+
+      const cookie = await app.login();
+      const expected = (await app.runtime.runPromise(app.chat.snapshot(sessionId.id))).messages;
+      expect(expected).toHaveLength(60);
+
+      const page = async (before: number | null, limit: number) =>
+        json<MessagePage>(
+          await app.send(
+            `/api/v1/sessions/${sessionId.id}/messages?limit=${limit}${before === null ? "" : `&before=${before}`}`,
+            undefined,
+            cookie,
+          ),
+        );
+
+      const seen: Array<ChatMessage> = [];
+      let before: number | null = null;
+
+      for (let request = 0; request < 100; request++) {
+        const result: MessagePage = await page(before, 7);
+        seen.push(...result.messages);
+
+        if (request === 0) {
+          await app.runtime.runPromise(sessionId.exchange(30));
+        }
+
+        before = result.nextBefore;
+
+        if (before === null) {
+          break;
+        }
+      }
+
+      expect(seen).toEqual(expected.toReversed());
+      expect((await page(null, 2)).messages.map((message) => message.text)).toEqual([
+        "answer 30",
+        "question 30",
+      ]);
+      expect(
+        await failureOf(
+          await app.send(`/api/v1/sessions/${sessionId.id}/messages?limit=201`, undefined, cookie),
+        ),
+      ).toEqual([400, "invalid_request"]);
+      expect(
+        await failureOf(
+          await app.send(
+            `/api/v1/sessions/${sessionId.id}/messages?before=999999`,
+            undefined,
+            cookie,
+          ),
+        ),
+      ).toEqual([404, "not_found"]);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when a reply is parked for approval, summarizes the session with its pending card and latest reply", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-summary-"));
+    const executed: Array<string> = [];
+    const app = await fixture(directory, undefined, executed);
+
+    try {
+      const cookie = await app.login();
+      const id = randomUUID();
+
+      const receipt = await app.runtime.runPromise(
+        app.chat.submit({ id, sessionId: null, text: "Run both commands" }),
+      );
+
+      const summarize = async () =>
+        json<SessionSummary>(
+          await app.send(`/api/v1/sessions/${receipt.sessionId}/summary`, undefined, cookie),
+        );
+
+      // Waits for a pending approval other than the one already decided.
+      const pendingAfter = (decided: string) =>
+        app.runtime.runPromise(
+          Effect.gen(function* () {
+            for (;;) {
+              const card = (yield* Effect.promise(summarize)).pendingApproval;
+
+              if (card && card.id !== decided) {
+                return card;
+              }
+
+              yield* Effect.sleep("10 millis");
+            }
+          }).pipe(Effect.timeout("3 seconds")),
+        );
+
+      const parked = await app.runtime.runPromise(
+        Effect.gen(function* () {
+          for (;;) {
+            const summary = yield* Effect.promise(summarize);
+
+            if (summary.pendingApproval) {
+              return summary;
+            }
+
+            yield* Effect.sleep("10 millis");
+          }
+        }).pipe(Effect.timeout("3 seconds")),
+      );
+
+      expect(parked).toMatchObject({
+        session: { id: receipt.sessionId },
+        reply: "waiting",
+        pendingApproval: { state: "pending", codeBlock: { content: "first" } },
+        latestReply: null,
+        latestReceipt: { id, status: "accepted" },
+      });
+
+      const first = parked.pendingApproval!;
+      await app.send(`/api/v1/approvals/${first.id}`, { decision: "approved" }, cookie);
+      const second = await pendingAfter(first.id);
+      await app.send(`/api/v1/approvals/${second.id}`, { decision: "approved" }, cookie);
+
+      expect((await app.settled(id))?.status).toBe("completed");
+      expect(await summarize()).toMatchObject({
+        reply: "idle",
+        pendingApproval: null,
+        latestReply: { text: "Finished", truncated: false },
+        latestReceipt: { id, status: "completed" },
+      });
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });
