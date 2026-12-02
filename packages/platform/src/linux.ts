@@ -25,7 +25,7 @@ export const userConfigHome = (home: string, configured: string | undefined) =>
 
 export const workerPaths = (launch: WorkerLaunch, configHome: string) => {
   const id = createHash("sha256").update(launch.dataDirectory).digest("hex").slice(0, 12);
-  const unit = `run.poppet.worker.${id}.service`;
+  const unit = `bot.poppet.worker.${id}.service`;
 
   return {
     unit,

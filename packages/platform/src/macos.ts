@@ -10,7 +10,7 @@ import { createServiceFile } from "#src/service-file";
 
 export const workerPaths = (launch: WorkerLaunch, home: string) => {
   const id = createHash("sha256").update(launch.dataDirectory).digest("hex").slice(0, 12);
-  const label = `run.poppet.worker.${id}`;
+  const label = `bot.poppet.worker.${id}`;
 
   return {
     label,
