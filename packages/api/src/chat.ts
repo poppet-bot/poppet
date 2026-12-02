@@ -66,7 +66,23 @@ export const webSchema = packageSchema("web_chat_migrations", {
       DELETE FROM web_chat_submissions WHERE session_id = OLD.id;
     END`,
   ],
+  "3_api_tokens": [
+    `CREATE TABLE api_tokens (
+      name TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      last_used_at INTEGER
+    ) STRICT`,
+  ],
 });
+
+/** Who made a request: the web access-key holder or a named API token. */
+export interface Caller {
+  readonly adapter: "web" | "api";
+  readonly senderId: string;
+}
+
+export const webCaller: Caller = { adapter: "web", senderId: "access-key holder" };
 
 interface ActiveReply {
   id: string;
@@ -358,7 +374,7 @@ const makeWebChat = Effect.gen(function* () {
     );
   });
 
-  const decide = (id: string, decision: "approved" | "denied") =>
+  const decide = (id: string, decision: "approved" | "denied", caller: Caller) =>
     Effect.gen(function* () {
       const approval = yield* store.approval(id);
 
@@ -368,8 +384,8 @@ const makeWebChat = Effect.gen(function* () {
 
       yield* store.decideApproval(id, {
         decision,
-        adapter: "web",
-        senderId: "access-key holder",
+        adapter: caller.adapter,
+        senderId: caller.senderId,
         at: yield* Clock.currentTimeMillis,
       });
       yield* store.expireApprovals;

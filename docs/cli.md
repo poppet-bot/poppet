@@ -32,8 +32,8 @@ On a terminal, the last table column is cut to the window width. Redirected
 output keeps full values. `NO_COLOR` turns off styling.
 
 Commands that report data take `--json` and print the full result with
-Unix-millisecond timestamps: `approvals` (`list`, `approve`, `deny`, and
-`rules list|revoke`),
+Unix-millisecond timestamps: `api token` (`create`, `list`, and `revoke`),
+`approvals` (`list`, `approve`, `deny`, and `rules list|revoke`),
 `config`, `doctor`, `provider status` and
 `models`, `chat rename`, `delete`, `prune`, `search`, `sessions`, and `show`,
 `skills list` and `show`, every `memory` and `tasks` command, `mcp servers` and
@@ -53,7 +53,7 @@ connection. See [socket transport](worker.md#socket-transport).
 | `--help`, `config`, `skills`, `provider`, `gateway <id> setup` | No            | No              | No              |
 | `chat new`, `chat send`, `chat`                                | Yes           | Yes             | Yes             |
 | `chat sessions`, `show`, `search`, `rename`, `delete`, `prune` | No            | Yes             | Yes             |
-| `memory`, `store status`, `approvals`                          | No            | Yes             | Yes             |
+| `memory`, `store status`, `approvals`, `api token`             | No            | Yes             | Yes             |
 | `tasks`                                                        | No            | Yes             | Yes             |
 | `mcp servers`, `mcp tools`                                     | No            | No              | Yes             |
 | `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`        | No            | No              | No              |

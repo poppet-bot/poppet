@@ -3,7 +3,7 @@
   "info": {
     "title": "Poppet API",
     "version": "0.0.1",
-    "description": "Chat with Poppet, follow replies, and decide approvals. Sign in with POST /api/v1/login to receive an HttpOnly session cookie, then send it with every request. Non-GET requests must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message."
+    "description": "Chat with Poppet, follow replies, and decide approvals. Apps and integrations send Authorization: Bearer <token> with a token from `poppet api token create`. The bundled web app signs in with POST /api/v1/login instead, which sets an HttpOnly session cookie; cookie requests that are not GET must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message."
   },
   "paths": {
     "/api/v1/login": {

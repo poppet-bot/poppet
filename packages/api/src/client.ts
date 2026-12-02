@@ -29,6 +29,8 @@ export interface ClientOptions {
   readonly baseUrl?: string;
   /** Defaults to `same-origin`, which sends the sign-in cookie to the current origin. */
   readonly credentials?: "include" | "omit" | "same-origin";
+  /** An API token from `poppet api token create`, sent as a bearer token. */
+  readonly token?: string;
   /** Defaults to the global `fetch` at the time of each request. */
   readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
 }
@@ -48,17 +50,17 @@ export const createClient = (options: ClientOptions = {}) => {
     const send = options.fetch ?? globalThis.fetch;
     const method = init.method ?? (init.body === undefined ? "GET" : "POST");
 
-    const response = await send(
-      `${baseUrl}${path}`,
-      init.body === undefined
-        ? { method, credentials }
-        : {
-            method,
-            credentials,
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(init.body),
-          },
-    );
+    const headers = {
+      ...(options.token !== undefined && { authorization: `Bearer ${options.token}` }),
+      ...(init.body !== undefined && { "content-type": "application/json" }),
+    };
+
+    const response = await send(`${baseUrl}${path}`, {
+      method,
+      credentials,
+      headers,
+      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+    });
 
     if (!response.ok) {
       // The API answers every failure with a Failure body, but a proxy in front of it may not.

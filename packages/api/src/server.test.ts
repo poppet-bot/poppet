@@ -31,9 +31,10 @@ import { SqlClient } from "effect/sql";
 
 import { WebChat, WebChatLive } from "#src/chat";
 import { ApiError, createClient } from "#src/client";
-import type { InboxApproval, Receipt, SessionList } from "#src/protocol";
+import type { ChatSnapshot, InboxApproval, Receipt, SessionList } from "#src/protocol";
 import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
+import { ApiTokens, ApiTokensLive, createToken, listTokens, revokeToken } from "#src/tokens";
 
 const accessKey = "test-only-web-chat-key-with-at-least-32-characters";
 
@@ -184,10 +185,14 @@ const fixture = async (
     ]),
   );
 
-  const runtime = ManagedRuntime.make(WebChatLive.pipe(Layer.provideMerge(agent)));
-  const chat = await runtime.runPromise(WebChat);
+  const runtime = ManagedRuntime.make(
+    Layer.mergeAll(WebChatLive, ApiTokensLive).pipe(Layer.provideMerge(agent)),
+  );
 
-  const handler = webHandler(settings, chat, assets);
+  const chat = await runtime.runPromise(WebChat);
+  const tokens = await runtime.runPromise(ApiTokens);
+
+  const handler = webHandler(settings, chat, tokens, assets);
 
   const send = (path: string, body?: Schema.Json, cookie = "", origin = settings.origin) =>
     handler(
@@ -225,7 +230,7 @@ const fixture = async (
       }).pipe(Effect.timeout("3 seconds")),
     );
 
-  return { runtime, chat, state, send, handler, login, release, entered, settled };
+  return { runtime, chat, tokens, state, send, handler, login, release, entered, settled };
 };
 
 describe("web chat", () => {
@@ -521,7 +526,7 @@ describe("web chat", () => {
     async (trustProxy) => {
       const directory = await mkdtemp(join(tmpdir(), "poppet-web-throttle-"));
       const app = await fixture(directory);
-      const handler = webHandler({ ...settings, trustProxy }, app.chat, new Map());
+      const handler = webHandler({ ...settings, trustProxy }, app.chat, app.tokens, new Map());
 
       try {
         const limit = trustProxy ? 60 : 10;
@@ -746,6 +751,110 @@ describe("web chat", () => {
       ).toEqual([409, "submission_conflict"]);
       await app.runtime.runPromise(Deferred.succeed(app.release, undefined));
       await app.settled(submission.id);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when a client sends an API token, needs no Origin, attributes its approvals, and loses access once the token is revoked", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-token-"));
+    const executed: Array<string> = [];
+    const app = await fixture(directory, undefined, executed);
+
+    try {
+      const { token } = await app.runtime.runPromise(createToken("phone"));
+
+      const bearer = (path: string, body?: Schema.Json, credential = token) =>
+        app.handler(
+          new Request(`${settings.origin}${path}`, {
+            method: body === undefined ? "GET" : "POST",
+            headers: {
+              host: new URL(settings.origin).host,
+              authorization: `Bearer ${credential}`,
+              "content-type": "application/json",
+            },
+            ...(body !== undefined && { body: JSON.stringify(body) }),
+          }),
+        );
+
+      const submitted = await bearer("/api/v1/submissions", {
+        id: randomUUID(),
+        sessionId: null,
+        text: "Run both commands",
+      });
+
+      expect(submitted.status).toBe(202);
+      const { sessionId } = await json<Receipt>(submitted);
+
+      const events = await bearer(`/api/v1/sessions/${sessionId}/events`);
+      expect(events.status).toBe(200);
+      const reader = events.body!.getReader();
+      expect((await reader.read()).done).toBe(false);
+
+      const pending = async () => {
+        for (;;) {
+          const snapshot = await json<ChatSnapshot>(await bearer(`/api/v1/sessions/${sessionId}`));
+          const card = snapshot.messages.flatMap((message) => message.approvals ?? [])[0];
+
+          if (card) {
+            return card;
+          }
+
+          await Bun.sleep(10);
+        }
+      };
+
+      const card = await pending();
+      expect(
+        await json(await bearer(`/api/v1/approvals/${card.id}`, { decision: "approved" })),
+      ).toEqual({ state: "approved" });
+      expect((await pending()).actor).toBe("api (phone)");
+
+      const [saved] = await app.runtime.runPromise(listTokens);
+      expect(saved).toMatchObject({ name: "phone" });
+      expect(saved).not.toHaveProperty("token");
+      expect(saved?.lastUsedAt).not.toBeNull();
+
+      await app.runtime.runPromise(revokeToken("phone"));
+      expect(await failureOf(await bearer("/api/v1/sessions"))).toEqual([401, "unauthorized"]);
+
+      for (;;) {
+        if ((await reader.read()).done) {
+          break;
+        }
+      }
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when API tokens keep failing from one client, refuses that client even with a valid token", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-token-"));
+    const app = await fixture(directory);
+
+    try {
+      const { token } = await app.runtime.runPromise(createToken("script"));
+
+      const bearer = (credential: string) =>
+        app.handler(
+          new Request(`${settings.origin}/api/v1/sessions`, {
+            headers: {
+              host: new URL(settings.origin).host,
+              authorization: `Bearer ${credential}`,
+            },
+          }),
+          "203.0.113.7",
+        );
+
+      expect((await bearer(token)).status).toBe(200);
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        expect((await bearer(`poppet_guess${attempt}`)).status).toBe(401);
+      }
+
+      expect(await failureOf(await bearer(token))).toEqual([429, "rate_limited"]);
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });
@@ -1094,7 +1203,7 @@ describe("web chat", () => {
 });
 
 describe("createClient", () => {
-  test("when used against the listener, sends a message and reports failures with their code", async () => {
+  test("when used against the listener, sends a message, reports failures with their code, and signs in an integration with a token", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
     let cookie = "";
@@ -1136,6 +1245,22 @@ describe("createClient", () => {
         status: 404,
         code: "not_found",
       });
+
+      const { token } = await app.runtime.runPromise(createToken("script"));
+
+      // An integration sends only its token: no cookie and no Origin.
+      const integration = createClient({
+        baseUrl: settings.origin,
+        token,
+        fetch: (input, init) => {
+          const headers = new Headers(init.headers);
+          headers.set("host", new URL(settings.origin).host);
+
+          return app.handler(new Request(input, { ...init, headers }));
+        },
+      });
+
+      expect(await integration.sessions()).toEqual([]);
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });

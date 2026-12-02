@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import { loadWebAssets, webHandler } from "@poppet/api";
-import type { WebChat, WebSettings } from "@poppet/api";
+import type { ApiTokens, WebChat, WebSettings } from "@poppet/api";
 
 import { webAssetDirectory } from "#src/commands/worker/host";
 
@@ -13,20 +13,25 @@ const settings: WebSettings = {
   accessKeyHash: createHash("sha256").update("unused").digest("hex"),
 };
 
-// SAFETY: Page assets are served before any chat operation runs, so no member is read.
-const chat = new Proxy(
+const unused = new Proxy(
   {},
   {
     get: () => {
-      throw new Error("Unexpected chat operation");
+      throw new Error("Unexpected API operation");
     },
   },
-) as WebChat["Service"];
+);
+
+// SAFETY: Page assets are served before any chat or token operation runs, so no member is read.
+const chat = unused as WebChat["Service"];
+
+// SAFETY: As above.
+const tokens = unused as ApiTokens["Service"];
 
 describe("webAssetDirectory", () => {
   test("when a conversation deep link opens, loads the production scripts and styles", async () => {
     const assets = await loadWebAssets(webAssetDirectory);
-    const handler = webHandler(settings, chat, assets);
+    const handler = webHandler(settings, chat, tokens, assets);
 
     const send = (path: string) =>
       handler(

@@ -150,6 +150,7 @@ apps/
       output.ts             Shared table, JSON, and text output
       worker-background.ts  Installed-service entry point, output capture, and shutdown forwarding
       commands/             Shared command context, flags, and single-file commands
+        api/                API token commands
         chat/               Chat command, streaming output, Markdown rendering, and interactive prompt
         doctor/             Read-only checks, report rendering, and worker observations
         gateway/            Gateway command, adapter setup, and registration loading
@@ -179,6 +180,7 @@ packages/
     src/contract.ts         HttpApi definition, typed errors, and OpenAPI metadata
     src/protocol.ts         Request and response schemas shared with clients
     src/client.ts           Typed fetch client used by web chat and other TypeScript clients
+    src/tokens.ts           Named API tokens: creation, hashing, verification, and revocation
     openapi.json            Generated OpenAPI document, refreshed by `bun run openapi`
   config/                   @poppet/config, validated settings, quiet hours, and the AppConfig service
   credentials/              @poppet/credentials, protected API keys and records, and the ownership lock

@@ -672,9 +672,10 @@ describe("makeCLI", () => {
     }
   });
 
-  test("when the worker owns storage, routes task, memory, and inspection commands to it and rejects another owner", async () => {
+  test("when the worker owns storage, routes task, memory, API token, and inspection commands to it and rejects another owner", async () => {
     const directory = await mkdtemp(join(tmpdir(), "p7-cli-"));
     const environment = { PATH: process.env.PATH ?? "", POPPET_DATA_DIR: directory };
+    let token = "no token created";
 
     const worker = Bun.spawn([process.execPath, "apps/cli/src/main.ts", "worker", "run"], {
       cwd: fileURLToPath(new URL("../../..", import.meta.url)),
@@ -727,6 +728,18 @@ describe("makeCLI", () => {
       ).toMatchObject({
         sessions: 0,
       });
+      const created = await invoke(["api", "token", "create", "--json", "phone"], environment);
+      token = JSON.parse(created.stdout).token;
+      expect(token).toStartWith("poppet_");
+      expect(
+        JSON.parse((await invoke(["api", "token", "list", "--json"], environment)).stdout),
+      ).toEqual([{ name: "phone", createdAt: expect.any(Number), lastUsedAt: null }]);
+      expect((await invoke(["api", "token", "create", "phone"], environment)).stderr).toContain(
+        "already exists",
+      );
+      expect((await invoke(["api", "token", "revoke", "phone"], environment)).stdout).toBe(
+        "Revoked API token phone.\n",
+      );
       expect(
         JSON.parse((await invoke(["worker", "status", "--json"], environment)).stdout).worker,
       ).toMatchObject({
@@ -768,6 +781,7 @@ describe("makeCLI", () => {
       worker.kill("SIGTERM");
       await worker.exited;
       expect(await log.text).not.toContain("level=error");
+      expect(await log.text).not.toContain(token);
       expect(await readdir(join(directory, "store"))).not.toContain("owner.lock");
       expect(await readdir(join(directory, "store"))).not.toContain("tasks.sock");
       await rm(directory, { recursive: true, force: true });
