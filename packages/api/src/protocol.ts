@@ -1,61 +1,155 @@
-export interface ChatSession {
-  readonly id: string;
-  readonly title: string | null;
-  readonly provider: string;
-  readonly model: string;
-  readonly updatedAt: number;
-}
+import { Schema } from "effect";
 
-export interface SessionList {
-  readonly sessions: ReadonlyArray<ChatSession>;
-  readonly gateways: ReadonlyArray<string>;
-}
+export const SessionId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/));
 
-export interface Submission {
-  readonly id: string;
-  readonly sessionId: string | null;
-  readonly text: string;
-}
+export const RequestId = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/));
 
-export interface Receipt {
-  readonly id: string;
-  readonly sessionId: string;
-  readonly status: "accepted" | "completed" | "failed" | "interrupted";
-  readonly error: string | null;
-}
+export const ChatSession = Schema.Struct({
+  id: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  provider: Schema.String,
+  model: Schema.String,
+  updatedAt: Schema.Int,
+}).annotate({ identifier: "ChatSession" });
 
-export interface ChatApproval {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly fields: ReadonlyArray<{ readonly label: string; readonly value: string }>;
-  readonly codeBlock?: { readonly label: string; readonly content: string };
-  readonly args?: ReadonlyArray<{ readonly key: string; readonly value: string }>;
-  readonly details?: string;
-  readonly state: string;
-  readonly actor: string | null;
-}
+export type ChatSession = typeof ChatSession.Type;
 
-export interface InboxApproval {
-  readonly card: ChatApproval;
-  readonly conversation: string;
-  readonly action: string;
-  readonly expiresAt: number;
-}
+export const SessionList = Schema.Struct({
+  sessions: Schema.Array(ChatSession),
+  gateways: Schema.Array(Schema.String),
+}).annotate({ identifier: "SessionList" });
 
-export interface ChatSnapshot {
-  readonly session: ChatSession;
-  readonly messages: ReadonlyArray<{
-    readonly id: number;
-    readonly runId: string | null;
-    readonly approvals?: ReadonlyArray<ChatApproval>;
-    readonly role: "user" | "assistant";
-    readonly text: string;
-  }>;
-  readonly receipts: ReadonlyArray<Receipt>;
-  readonly active: {
-    readonly id: string;
-    readonly input: string;
-    readonly text: string;
-  } | null;
+export type SessionList = typeof SessionList.Type;
+
+export const Submission = Schema.Struct({
+  id: RequestId,
+  sessionId: Schema.NullOr(SessionId),
+  text: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(32_768),
+    Schema.makeFilter((text) => text.trim().length > 0),
+  ),
+}).annotate({ identifier: "Submission" });
+
+export type Submission = typeof Submission.Type;
+
+export const Receipt = Schema.Struct({
+  id: Schema.String,
+  sessionId: Schema.String,
+  status: Schema.Literals(["accepted", "completed", "failed", "interrupted"]),
+  error: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "Receipt" });
+
+export type Receipt = typeof Receipt.Type;
+
+export const ApprovalState = Schema.Literals([
+  "pending",
+  "approved",
+  "denied",
+  "expired",
+  "cancelled",
+  "superseded",
+]);
+
+export const ChatApproval = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  summary: Schema.String,
+  fields: Schema.Array(
+    Schema.Struct({
+      label: Schema.String,
+      value: Schema.String,
+      code: Schema.optionalKey(Schema.Boolean),
+      inline: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  codeBlock: Schema.optionalKey(
+    Schema.Struct({
+      label: Schema.String,
+      language: Schema.String,
+      content: Schema.String,
+      truncated: Schema.Boolean,
+    }),
+  ),
+  args: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ key: Schema.String, value: Schema.String, truncated: Schema.Boolean }),
+    ),
+  ),
+  details: Schema.optionalKey(Schema.String),
+  state: ApprovalState,
+  actor: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "ChatApproval" });
+
+export type ChatApproval = typeof ChatApproval.Type;
+
+export const InboxApproval = Schema.Struct({
+  card: ChatApproval,
+  conversation: Schema.String,
+  action: Schema.String,
+  expiresAt: Schema.Int,
+}).annotate({ identifier: "InboxApproval" });
+
+export type InboxApproval = typeof InboxApproval.Type;
+
+export const Decision = Schema.Struct({
+  decision: Schema.Literals(["approved", "denied"]),
+}).annotate({ identifier: "Decision" });
+
+export type Decision = typeof Decision.Type;
+
+export const DecisionResult = Schema.Struct({ state: Schema.optionalKey(ApprovalState) }).annotate({
+  identifier: "DecisionResult",
+});
+
+export type DecisionResult = typeof DecisionResult.Type;
+
+export const ChatSnapshot = Schema.Struct({
+  session: ChatSession,
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.Int,
+      runId: Schema.NullOr(Schema.String),
+      approvals: Schema.optionalKey(Schema.Array(ChatApproval)),
+      role: Schema.Literals(["user", "assistant"]),
+      text: Schema.String,
+    }),
+  ),
+  receipts: Schema.Array(Receipt),
+  active: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, input: Schema.String, text: Schema.String }),
+  ),
+}).annotate({ identifier: "ChatSnapshot" });
+
+export type ChatSnapshot = typeof ChatSnapshot.Type;
+
+export const Login = Schema.Struct({
+  key: Schema.String.check(Schema.isMinLength(32), Schema.isMaxLength(256)),
+}).annotate({ identifier: "Login" });
+
+export type Login = typeof Login.Type;
+
+export const Ok = Schema.Struct({ ok: Schema.Literal(true) }).annotate({ identifier: "Ok" });
+
+export const ErrorCode = Schema.Literals([
+  "invalid_request",
+  "unauthorized",
+  "incorrect_access_key",
+  "forbidden",
+  "not_found",
+  "request_timeout",
+  "busy",
+  "submission_conflict",
+  "model_not_set",
+  "request_too_large",
+  "unsupported_media_type",
+  "rate_limited",
+  "internal",
+]);
+
+export type ErrorCode = typeof ErrorCode.Type;
+
+export interface Failure {
+  readonly code: ErrorCode;
+  readonly message: string;
 }

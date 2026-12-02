@@ -21,6 +21,8 @@
         "ignoreEffectWarningsInTscExitCode": false,
         "allowedUnstableApis": [
           "effect/cli",
+          "effect/http",
+          "effect/http-api",
           "effect/sql",
           "effect/Terminal",
           "effect/reactivity",

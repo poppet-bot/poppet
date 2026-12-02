@@ -33,11 +33,11 @@ packages type-check with the Effect-patched compiler from `@effect/tsgo`
 (`effect-tsgo tsc`), so TypeScript errors, floating Effects, and Effect warnings
 and errors all fail the check. Bun's type checker covers `@poppet/web` and the
 root tooling configs. The plugin options live in `tsconfig.base.json`. Editor
-suggestions are not enforced. The unstable `effect/cli`, `effect/sql`,
-`effect/Terminal`, `effect/reactivity`, `@effect/platform-bun`, and
-`@effect/sql-sqlite-bun` modules are allowed, because Poppet is built on them.
-TypeScript stays installed for editor support. The workspaces are listed in
-[architecture](architecture.md#workspaces).
+suggestions are not enforced. The unstable `effect/cli`, `effect/http`,
+`effect/http-api`, `effect/sql`, `effect/Terminal`, `effect/reactivity`,
+`@effect/platform-bun`, and `@effect/sql-sqlite-bun` modules are allowed,
+because Poppet is built on them. TypeScript stays installed for editor support.
+The workspaces are listed in [architecture](architecture.md#workspaces).
 
 ## Commit hook and agent guard
 
@@ -176,7 +176,9 @@ packages/
   api/                      @poppet/api
     src/server.ts           Web settings, listener, authentication, assets, and API routes
     src/chat.ts             Submission receipts, runs, snapshots, approvals, stop, and delete
-    src/protocol.ts         Wire types shared with web chat and other clients
+    src/contract.ts         HttpApi definition, typed errors, and OpenAPI metadata
+    src/protocol.ts         Request and response schemas shared with clients
+    openapi.json            Generated OpenAPI document, refreshed by `bun run openapi`
   config/                   @poppet/config, validated settings, quiet hours, and the AppConfig service
   credentials/              @poppet/credentials, protected API keys and records, and the ownership lock
   gateway/                  @poppet/gateway

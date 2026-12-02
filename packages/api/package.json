@@ -9,9 +9,11 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./contract": "./src/contract.ts",
     "./protocol": "./src/protocol.ts"
   },
   "scripts": {
+    "openapi": "bun ./scripts/openapi.ts",
     "typecheck": "effect-tsgo tsc",
     "test": "bun --no-env-file ../../tools/testing/run.ts"
   },
