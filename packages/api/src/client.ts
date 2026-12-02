@@ -1,0 +1,104 @@
+// A dependency-free client for the Poppet HTTP API. It imports only types, so browser bundles do
+// not include Effect. Effect programs can derive a client from `@poppet/api/contract` instead.
+import type {
+  ChatSession,
+  ChatSnapshot,
+  Decision,
+  DecisionResult,
+  ErrorCode,
+  Failure,
+  InboxApproval,
+  Receipt,
+  SessionList,
+  Submission,
+} from "#src/protocol";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    /** A stable `ErrorCode`. Unknown codes may appear in later versions. */
+    readonly code: ErrorCode | (string & {}) | null,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ClientOptions {
+  /** The API origin, such as `https://poppet.example`. Defaults to the current origin. */
+  readonly baseUrl?: string;
+  /** Defaults to `same-origin`, which sends the sign-in cookie to the current origin. */
+  readonly credentials?: "include" | "omit" | "same-origin";
+  /** Defaults to the global `fetch` at the time of each request. */
+  readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
+}
+
+interface Ok {
+  readonly ok: true;
+}
+
+export const createClient = (options: ClientOptions = {}) => {
+  const baseUrl = options.baseUrl ?? "";
+  const credentials = options.credentials ?? "same-origin";
+
+  const request = async <T>(
+    path: string,
+    init: { readonly method?: string; readonly body?: object } = {},
+  ): Promise<T> => {
+    const send = options.fetch ?? globalThis.fetch;
+    const method = init.method ?? (init.body === undefined ? "GET" : "POST");
+
+    const response = await send(
+      `${baseUrl}${path}`,
+      init.body === undefined
+        ? { method, credentials }
+        : {
+            method,
+            credentials,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(init.body),
+          },
+    );
+
+    if (!response.ok) {
+      // The API answers every failure with a Failure body, but a proxy in front of it may not.
+      // SAFETY: Every field is optional, so a body without them still fits.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      const failure = (await response.json().catch(() => ({}))) as Partial<Failure>;
+
+      throw new ApiError(
+        response.status,
+        failure.code ?? null,
+        failure.message ?? `Request failed (HTTP ${response.status}).`,
+      );
+    }
+
+    // SAFETY: The server encodes each response with the route's schema, which T names.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return (await response.json()) as T;
+  };
+
+  const id = encodeURIComponent;
+
+  return {
+    login: (key: string) => request<Ok>("/api/login", { body: { key } }),
+    logout: () => request<Ok>("/api/logout", { body: {} }),
+    sessions: () => request<ReadonlyArray<ChatSession>>("/api/sessions"),
+    sessionList: (source: string) => request<SessionList>(`/api/session-list?source=${id(source)}`),
+    submit: (submission: Submission) => request<Receipt>("/api/submissions", { body: submission }),
+    receipt: (submissionId: string) => request<Receipt>(`/api/submissions/${id(submissionId)}`),
+    approvals: () => request<ReadonlyArray<InboxApproval>>("/api/approvals"),
+    decide: (approvalId: string, decision: Decision["decision"]) =>
+      request<DecisionResult>(`/api/approvals/${id(approvalId)}`, {
+        body: { decision } satisfies Decision,
+      }),
+    snapshot: (sessionId: string) => request<ChatSnapshot>(`/api/sessions/${id(sessionId)}`),
+    stop: (sessionId: string) => request<Ok>(`/api/sessions/${id(sessionId)}/stop`, { body: {} }),
+    remove: (sessionId: string) =>
+      request<Ok>(`/api/sessions/${id(sessionId)}`, { method: "DELETE" }),
+    /** The URL of a conversation's server-sent snapshots, for `EventSource`. */
+    eventsUrl: (sessionId: string) => `${baseUrl}/api/sessions/${id(sessionId)}/events`,
+  };
+};
+
+export type Client = ReturnType<typeof createClient>;

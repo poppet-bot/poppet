@@ -30,6 +30,7 @@ import { Deferred, Effect, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { SqlClient } from "effect/sql";
 
 import { WebChat, WebChatLive } from "#src/chat";
+import { ApiError, createClient } from "#src/client";
 import type { InboxApproval, Receipt, SessionList } from "#src/protocol";
 import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
@@ -1080,6 +1081,56 @@ describe("web chat", () => {
       const after = await app.runtime.runPromise(app.chat.marker(session.id));
 
       expect(after).not.toBe(before);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("createClient", () => {
+  test("when used against the listener, sends a message and reports failures with their code", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
+    const app = await fixture(directory);
+    let cookie = "";
+
+    const client = createClient({
+      baseUrl: settings.origin,
+      fetch: async (input, init) => {
+        const headers = new Headers(init.headers);
+        headers.set("host", new URL(settings.origin).host);
+        headers.set("origin", settings.origin);
+        headers.set("cookie", cookie);
+        const response = await app.handler(new Request(input, { ...init, headers }));
+        cookie = response.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+
+        return response;
+      },
+    });
+
+    try {
+      await expect(client.sessions()).rejects.toBeInstanceOf(ApiError);
+      await expect(client.sessions()).rejects.toMatchObject({ status: 401, code: "unauthorized" });
+
+      await client.login(accessKey);
+      const receipt = await client.submit({ id: randomUUID(), sessionId: null, text: "Hello" });
+      expect(receipt.status).toBe("accepted");
+      await app.runtime.runPromise(Deferred.succeed(app.release, undefined));
+      await app.settled(receipt.id);
+
+      expect((await client.receipt(receipt.id)).status).toBe("completed");
+      expect((await client.sessionList("chat")).sessions.map((session) => session.id)).toEqual([
+        receipt.sessionId,
+      ]);
+      expect((await client.snapshot(receipt.sessionId)).messages.map((m) => m.text)).toEqual([
+        "Hello",
+        "Hello world",
+      ]);
+      expect(await client.remove(receipt.sessionId)).toEqual({ ok: true });
+      await expect(client.snapshot(receipt.sessionId)).rejects.toMatchObject({
+        status: 404,
+        code: "not_found",
+      });
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });
