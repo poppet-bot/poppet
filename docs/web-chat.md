@@ -97,20 +97,22 @@ worker when it owns the store. See [routing](cli.md#routing).
 
 Every route is versioned under `/api/v1`. A breaking change gets a new version.
 
-| Route                                       | Purpose                                                        |
-| ------------------------------------------- | -------------------------------------------------------------- |
-| `POST /api/v1/login`, `POST /api/v1/logout` | Sign in and out                                                |
-| `GET /api/v1/sessions`                      | Every session, most recent first                               |
-| `GET /api/v1/session-list?source=<origin>`  | Sessions with one origin, plus the gateways that have sessions |
-| `POST /api/v1/submissions`                  | Submit a message with a client ID. Returns 202.                |
-| `GET /api/v1/approvals`                     | List pending approvals across all conversations                |
-| `POST /api/v1/approvals/<id>`               | Decide an approval and return the stored outcome               |
-| `GET /api/v1/submissions/<id>`              | Read a submission receipt, or 404                              |
-| `GET /api/v1/sessions/<id>`                 | A conversation snapshot                                        |
-| `GET /api/v1/sessions/<id>/events`          | Server-sent snapshots                                          |
-| `GET /api/v1/openapi.json`                  | The OpenAPI document. Needs no sign-in.                        |
-| `POST /api/v1/sessions/<id>/stop`           | Stop a web-started reply                                       |
-| `DELETE /api/v1/sessions/<id>`              | Delete a session. 404 if unknown, 409 while a reply runs.      |
+| Route                                                      | Purpose                                                        |
+| ---------------------------------------------------------- | -------------------------------------------------------------- |
+| `POST /api/v1/login`, `POST /api/v1/logout`                | Sign in and out                                                |
+| `GET /api/v1/sessions`                                     | Every session, most recent first                               |
+| `GET /api/v1/session-list?source=<origin>`                 | Sessions with one origin, plus the gateways that have sessions |
+| `POST /api/v1/submissions`                                 | Submit a message with a client ID. Returns 202.                |
+| `GET /api/v1/approvals`                                    | List pending approvals across all conversations                |
+| `POST /api/v1/approvals/<id>`                              | Decide an approval and return the stored outcome               |
+| `GET /api/v1/submissions/<id>`                             | Read a submission receipt, or 404                              |
+| `GET /api/v1/sessions/<id>`                                | A conversation snapshot                                        |
+| `GET /api/v1/sessions/<id>/messages?before=<id>&limit=<n>` | One page of messages, newest first, with a `nextBefore` cursor |
+| `GET /api/v1/sessions/<id>/summary`                        | The latest reply, any pending approval, and the reply state    |
+| `GET /api/v1/sessions/<id>/events`                         | Server-sent snapshots                                          |
+| `GET /api/v1/openapi.json`                                 | The OpenAPI document. Needs no sign-in.                        |
+| `POST /api/v1/sessions/<id>/stop`                          | Stop a web-started reply                                       |
+| `DELETE /api/v1/sessions/<id>`                             | Delete a session. 404 if unknown, 409 while a reply runs.      |
 
 The API never exposes credentials, continuation, or the worker socket. The
 sidebar filters on `sessions.origin`, which store migration 6 added: `chat`,
@@ -159,6 +161,24 @@ Clients branch on `code`. Messages may change.
 - Effect programs can call `HttpApiClient.make(Api)` with `Api` from
   `@poppet/api/contract`, which decodes every response.
 - Other languages can generate a client from `openapi.json`.
+
+### Pages and summaries
+
+A snapshot holds the whole conversation, which suits web chat but not a phone or
+a Watch. On 10,000 messages a snapshot took 37 ms and 4.6 MB, a page of 50 took
+0.7 ms and 23 KB, and a summary took 0.3 ms and 677 bytes.
+
+- A page reads at most four times `limit` stored rows, newest first, through
+  `store.messagesBefore`. `limit` defaults to 50 and is at most 200. Tool results
+  and tool-only steps count toward those rows but are not shown, so a page after a
+  long tool sequence can be short. Its `nextBefore` still continues without gaps.
+- Pages follow the snapshot's rules: they hide a running reply's saved steps,
+  drop empty replies, and attach approval cards. New messages never shift older
+  pages, because the cursor is a message ID.
+- A summary holds the latest reply among the last 50 stored messages, cut to 500
+  characters, plus the oldest pending approval from any channel. `reply` is
+  `waiting` while that approval is pending, `running` while a reply is in
+  progress, and `idle` otherwise.
 
 ## Submissions and runs
 

@@ -5,7 +5,7 @@ import { Clock, Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 
 import { decodeInput, reportAs, storeFailure } from "#src/errors";
-import { conflict, SessionRow, MessageRow } from "#src/records";
+import { conflict, MessageRow, notFound, SessionRow } from "#src/records";
 import type { StoreRecords } from "#src/records";
 import { Id, ModelId, SessionTitle, SkillSnapshot } from "#src/schema";
 import type { StoreOperations } from "#src/service";
@@ -152,6 +152,26 @@ export const sessionOperations = (sql: SqlClient.SqlClient, records: StoreRecord
           decodeRows(MessageRow),
         );
       }).pipe(reportAs(storeFailure)),
+    messagesBefore: (sessionId, before, limit) =>
+      Effect.gen(function* () {
+        yield* requireSession(yield* decodeInput(Id, sessionId));
+
+        const [cursor] =
+          before === null
+            ? [null]
+            : yield* sql<{
+                readonly position: number;
+              }>`SELECT position FROM messages WHERE id = ${before} AND session_id = ${sessionId}`;
+
+        if (cursor === undefined) {
+          return yield* notFound("The message does not exist.");
+        }
+
+        return yield* sql`SELECT id, session_id, run_id, position, created_at, payload AS message
+            FROM messages WHERE session_id = ${sessionId}
+            ${cursor === null ? sql`` : sql`AND position < ${cursor.position}`}
+            ORDER BY position DESC LIMIT ${limit}`.pipe(decodeRows(MessageRow));
+      }).pipe(reportAs(storeFailure)),
   } satisfies Pick<
     StoreOperations,
     | "createSession"
@@ -163,5 +183,6 @@ export const sessionOperations = (sql: SqlClient.SqlClient, records: StoreRecord
     | "session"
     | "sessions"
     | "messages"
+    | "messagesBefore"
   >;
 };

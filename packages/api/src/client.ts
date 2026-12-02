@@ -8,8 +8,11 @@ import type {
   ErrorCode,
   Failure,
   InboxApproval,
+  MessagePage,
+  MessagePageQuery,
   Receipt,
   SessionList,
+  SessionSummary,
   Submission,
 } from "#src/protocol";
 
@@ -38,6 +41,20 @@ export interface ClientOptions {
 interface Ok {
   readonly ok: true;
 }
+
+const pageQuery = (query: MessagePageQuery) => {
+  const params = new URLSearchParams();
+
+  if (query.before !== undefined) {
+    params.set("before", String(query.before));
+  }
+
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+
+  return params.size === 0 ? "" : `?${params}`;
+};
 
 export const createClient = (options: ClientOptions = {}) => {
   const baseUrl = options.baseUrl ?? "";
@@ -97,6 +114,11 @@ export const createClient = (options: ClientOptions = {}) => {
         body: { decision } satisfies Decision,
       }),
     snapshot: (sessionId: string) => request<ChatSnapshot>(`/api/v1/sessions/${id(sessionId)}`),
+    /** One page of messages, newest first. Pass `nextBefore` back as `before` for older ones. */
+    messages: (sessionId: string, query: MessagePageQuery = {}) =>
+      request<MessagePage>(`/api/v1/sessions/${id(sessionId)}/messages${pageQuery(query)}`),
+    summary: (sessionId: string) =>
+      request<SessionSummary>(`/api/v1/sessions/${id(sessionId)}/summary`),
     stop: (sessionId: string) =>
       request<Ok>(`/api/v1/sessions/${id(sessionId)}/stop`, { body: {} }),
     remove: (sessionId: string) =>

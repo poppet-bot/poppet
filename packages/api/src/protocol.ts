@@ -104,17 +104,19 @@ export const DecisionResult = Schema.Struct({ state: Schema.optionalKey(Approval
 
 export type DecisionResult = typeof DecisionResult.Type;
 
+export const ChatMessage = Schema.Struct({
+  id: Schema.Int,
+  runId: Schema.NullOr(Schema.String),
+  approvals: Schema.optionalKey(Schema.Array(ChatApproval)),
+  role: Schema.Literals(["user", "assistant"]),
+  text: Schema.String,
+}).annotate({ identifier: "ChatMessage" });
+
+export type ChatMessage = typeof ChatMessage.Type;
+
 export const ChatSnapshot = Schema.Struct({
   session: ChatSession,
-  messages: Schema.Array(
-    Schema.Struct({
-      id: Schema.Int,
-      runId: Schema.NullOr(Schema.String),
-      approvals: Schema.optionalKey(Schema.Array(ChatApproval)),
-      role: Schema.Literals(["user", "assistant"]),
-      text: Schema.String,
-    }),
-  ),
+  messages: Schema.Array(ChatMessage),
   receipts: Schema.Array(Receipt),
   active: Schema.NullOr(
     Schema.Struct({ id: Schema.String, input: Schema.String, text: Schema.String }),
@@ -153,3 +155,38 @@ export interface Failure {
   readonly code: ErrorCode;
   readonly message: string;
 }
+
+export const pageLimit = { fallback: 50, maximum: 200 } as const;
+
+export const MessagePageQuery = Schema.Struct({
+  before: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: pageLimit.maximum })),
+  ),
+});
+
+export type MessagePageQuery = typeof MessagePageQuery.Type;
+
+export const MessagePage = Schema.Struct({
+  /** Newest first. */
+  messages: Schema.Array(ChatMessage),
+  /** Pass as `before` to read older messages. Null when no older messages remain. */
+  nextBefore: Schema.NullOr(Schema.Int),
+}).annotate({ identifier: "MessagePage" });
+
+export type MessagePage = typeof MessagePage.Type;
+
+export const summaryTextLength = 500;
+
+export const SessionSummary = Schema.Struct({
+  session: ChatSession,
+  latestReply: Schema.NullOr(
+    Schema.Struct({ id: Schema.Int, text: Schema.String, truncated: Schema.Boolean }),
+  ),
+  pendingApproval: Schema.NullOr(ChatApproval),
+  /** `waiting` means a reply is paused until someone decides `pendingApproval`. */
+  reply: Schema.Literals(["idle", "running", "waiting"]),
+  latestReceipt: Schema.NullOr(Receipt),
+}).annotate({ identifier: "SessionSummary" });
+
+export type SessionSummary = typeof SessionSummary.Type;
