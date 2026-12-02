@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ActionApproval, Agent, formatConversation, summarizeRequest } from "@poppet/agent";
 import { AppConfig } from "@poppet/config";
 import { formatApprovalPrompt, gatewaySchema } from "@poppet/gateway";
+import { memorySchema } from "@poppet/memory";
 import { outputText } from "@poppet/provider";
 import { Store, decodeRow, decodeRows, migrate, packageSchema } from "@poppet/store";
 import type { Approval } from "@poppet/store";
@@ -30,8 +31,6 @@ import {
   Stream,
 } from "effect";
 import { SqlClient } from "effect/sql";
-
-import { removeSessions } from "#src/commands/chat/chat";
 
 export class WebChatError extends Data.TaggedError("WebChatError")<{
   readonly status: number;
@@ -135,6 +134,7 @@ const makeWebChat = Effect.gen(function* () {
 
   yield* migrate(taskSchema);
   yield* migrate(gatewaySchema);
+  yield* migrate(memorySchema);
   yield* migrate(webSchema);
   yield* sql`UPDATE web_chat_submissions SET
     status = COALESCE((SELECT status FROM runs WHERE runs.id = web_chat_submissions.id AND status IN ('completed', 'failed', 'interrupted')), 'interrupted'),
@@ -492,10 +492,9 @@ const makeWebChat = Effect.gen(function* () {
         return yield* busy;
       }
 
-      yield* removeSessions(store.deleteSessions([id])).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError((error) => (error.reason === "conflict" ? busy : error)),
-      );
+      yield* store
+        .deleteSessions([id])
+        .pipe(Effect.mapError((error) => (error.reason === "conflict" ? busy : error)));
     }).pipe((effect) => submissions.withPermit(effect));
 
   const sessions = (source: string) =>
