@@ -190,3 +190,39 @@ export const SessionSummary = Schema.Struct({
 }).annotate({ identifier: "SessionSummary" });
 
 export type SessionSummary = typeof SessionSummary.Type;
+
+export const ActiveReply = Schema.NullOr(
+  Schema.Struct({ id: Schema.String, input: Schema.String, text: Schema.String }),
+).annotate({ identifier: "ActiveReply" });
+
+export type ActiveReply = typeof ActiveReply.Type;
+
+export const EventsQuery = Schema.Struct({
+  /** `snapshots` (the default) resends the whole conversation. `changes` sends typed changes. */
+  mode: Schema.optional(Schema.Literals(["snapshots", "changes"])),
+});
+
+/** The first event in changes mode: the newest page of messages and everything else current. */
+export const StreamSnapshot = Schema.Struct({
+  type: Schema.Literal("snapshot"),
+  session: ChatSession,
+  page: MessagePage,
+  receipts: Schema.Array(Receipt),
+  active: ActiveReply,
+}).annotate({ identifier: "StreamSnapshot" });
+
+/**
+ * One change in changes mode. Applying a change twice has no further effect, so a client that
+ * resumes from an earlier event ID can apply the repeated changes again.
+ */
+export const StreamEvent = Schema.Union([
+  StreamSnapshot,
+  Schema.Struct({ type: Schema.Literal("message"), message: ChatMessage }),
+  // Replaces the card with the same ID in message `messageId`, or adds it after that message's cards.
+  Schema.Struct({ type: Schema.Literal("approval"), messageId: Schema.Int, card: ChatApproval }),
+  Schema.Struct({ type: Schema.Literal("receipt"), receipt: Receipt }),
+  Schema.Struct({ type: Schema.Literal("active"), active: ActiveReply }),
+  Schema.Struct({ type: Schema.Literal("session"), session: ChatSession }),
+]).annotate({ identifier: "StreamEvent" });
+
+export type StreamEvent = typeof StreamEvent.Type;

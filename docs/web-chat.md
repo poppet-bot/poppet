@@ -214,10 +214,43 @@ decision wins. The original channel resumes the run and delivers its reply there
 
 ## Event stream
 
-`/events` checks the session's change marker twice a second. When it changes, the
-server sends the whole current snapshot, so a reconnect needs no replay of
-earlier deltas and never resubmits input. The page reopens the stream after a
-proxy error, and two devices can watch the same reply.
+`/events` checks the session's change marker twice a second. A reconnect never
+resubmits input, and two devices can watch the same reply. The stream has two
+modes.
+
+### Snapshots mode
+
+This is the default, and web chat uses it. When the marker changes, the server
+sends the whole current snapshot as an unnamed event, so a reconnect needs no
+replay. The page reopens the stream after a proxy error.
+
+### Changes mode
+
+`?mode=changes` sends a `snapshot` event first. It holds the newest page of
+messages, the receipts, and the running reply. After that it sends typed changes,
+named after their `type`:
+
+| Event      | Change                                                                          |
+| ---------- | ------------------------------------------------------------------------------- |
+| `message`  | A message became visible                                                        |
+| `approval` | A card changed or was added on a message already sent. Replace by ID or add it. |
+| `receipt`  | A submission receipt is new or changed                                          |
+| `active`   | The running reply's text so far, or `null` when it ends                         |
+| `session`  | The session, such as its title, changed                                         |
+
+Each poll's changes form one batch, and the batch's last event carries an SSE `id`.
+On reconnect, the browser's `EventSource` sends that ID as `Last-Event-ID`, and the
+server sends only the changes after it. Every change can be applied twice, so a
+client that loses part of a batch applies the repeated batch without harm.
+
+- The server keeps what each ID's client has seen in memory: the newest message ID
+  sent, and hashes of cards, receipts, the running reply, and the session. It
+  keeps the 1,024 most recently used IDs.
+- An unknown, evicted, or pre-restart ID gets a fresh `snapshot`, as do more than
+  200 new stored messages at once.
+- On a 500-message conversation, a snapshots-mode frame was 227 KB on every
+  change. In changes mode, the first frame was 23 KB, and an `active` change for a
+  2,000-character reply was about 2 KB.
 
 ## Frontend state
 

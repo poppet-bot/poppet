@@ -4,6 +4,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "
 import {
   ChatSession,
   ChatSnapshot,
+  EventsQuery,
   Decision,
   DecisionResult,
   InboxApproval,
@@ -16,6 +17,7 @@ import {
   SessionId,
   SessionList,
   SessionSummary,
+  StreamEvent,
   Submission,
 } from "#src/protocol";
 
@@ -205,8 +207,19 @@ export class EventsGroup extends HttpApiGroup.make("events", { topLevel: true })
   .add(
     HttpApiEndpoint.get("events", "/api/v1/sessions/:id/events", {
       params: sessionParams,
+      query: EventsQuery,
+      headers: { "last-event-id": Schema.optional(Schema.String) },
       success: HttpApiSchema.StreamSse({
-        events: Schema.Struct({ data: Schema.fromJsonString(ChatSnapshot) }),
+        events: Schema.Union([
+          // Snapshots mode: unnamed events, each the whole conversation.
+          Schema.Struct({ data: Schema.fromJsonString(ChatSnapshot) }),
+          // Changes mode: events named after their type. The last event of each batch has an ID.
+          Schema.Struct({
+            event: Schema.String,
+            id: Schema.optional(Schema.String),
+            data: Schema.fromJsonString(StreamEvent),
+          }),
+        ]),
       }),
       error: [...listenerErrors, NotFound, RateLimited],
     }),

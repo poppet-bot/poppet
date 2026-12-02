@@ -1422,6 +1422,23 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["snapshots", "changes"]
+            },
+            "required": false
           }
         ],
         "security": [],
@@ -1431,14 +1448,41 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ChatSnapshotEncoded"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ChatSnapshotEncoded"
+                        }
+                      },
+                      "required": ["data"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "event": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/StreamEventEncoded"
+                        }
+                      },
+                      "required": ["event", "data"],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": ["data"],
-                  "additionalProperties": false
+                  ]
                 },
                 "x-effect-stream": {
                   "encoding": "sse",
@@ -1726,57 +1770,148 @@
         "required": ["code", "message"],
         "additionalProperties": false
       },
-      "ChatSnapshotEncoded": {
+      "StreamEventEncoded": {
         "type": "string",
         "contentMediaType": "application/json",
         "contentSchema": {
-          "$ref": "#/components/schemas/ChatSnapshot"
+          "$ref": "#/components/schemas/StreamEvent"
         }
       },
-      "ChatSnapshot": {
+      "StreamEvent": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/StreamSnapshot"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["message"]
+              },
+              "message": {
+                "$ref": "#/components/schemas/ChatMessage"
+              }
+            },
+            "required": ["type", "message"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["approval"]
+              },
+              "messageId": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "card": {
+                "$ref": "#/components/schemas/ChatApproval"
+              }
+            },
+            "required": ["type", "messageId", "card"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["receipt"]
+              },
+              "receipt": {
+                "$ref": "#/components/schemas/Receipt"
+              }
+            },
+            "required": ["type", "receipt"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["active"]
+              },
+              "active": {
+                "$ref": "#/components/schemas/ActiveReply"
+              }
+            },
+            "required": ["type", "active"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["session"]
+              },
+              "session": {
+                "$ref": "#/components/schemas/ChatSession"
+              }
+            },
+            "required": ["type", "session"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ChatSession": {
         "type": "object",
         "properties": {
-          "session": {
-            "$ref": "#/components/schemas/ChatSession"
+          "id": {
+            "type": "string"
           },
-          "messages": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChatMessage"
-            }
-          },
-          "receipts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Receipt"
-            }
-          },
-          "active": {
+          "title": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "string"
-                  },
-                  "text": {
-                    "type": "string"
-                  }
-                },
-                "required": ["id", "input", "text"],
-                "additionalProperties": false
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
-        "required": ["session", "messages", "receipts", "active"],
+        "required": ["id", "title", "provider", "model", "updatedAt"],
         "additionalProperties": false
+      },
+      "ActiveReply": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "input", "text"],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "Receipt": {
         "type": "object",
@@ -1803,41 +1938,6 @@
           }
         },
         "required": ["id", "sessionId", "status", "error"],
-        "additionalProperties": false
-      },
-      "ChatMessage": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "runId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "approvals": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChatApproval"
-            }
-          },
-          "role": {
-            "type": "string",
-            "enum": ["user", "assistant"]
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": ["id", "runId", "role", "text"],
         "additionalProperties": false
       },
       "ChatApproval": {
@@ -1933,13 +2033,15 @@
         "required": ["id", "title", "summary", "fields", "state", "actor"],
         "additionalProperties": false
       },
-      "ChatSession": {
+      "ChatMessage": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
-          "title": {
+          "runId": {
             "anyOf": [
               {
                 "type": "string"
@@ -1949,19 +2051,124 @@
               }
             ]
           },
-          "provider": {
-            "type": "string"
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatApproval"
+            }
           },
-          "model": {
-            "type": "string"
+          "role": {
+            "type": "string",
+            "enum": ["user", "assistant"]
           },
-          "updatedAt": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "text": {
+            "type": "string"
           }
         },
-        "required": ["id", "title", "provider", "model", "updatedAt"],
+        "required": ["id", "runId", "role", "text"],
+        "additionalProperties": false
+      },
+      "StreamSnapshot": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["snapshot"]
+          },
+          "session": {
+            "$ref": "#/components/schemas/ChatSession"
+          },
+          "page": {
+            "$ref": "#/components/schemas/MessagePage"
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Receipt"
+            }
+          },
+          "active": {
+            "$ref": "#/components/schemas/ActiveReply"
+          }
+        },
+        "required": ["type", "session", "page", "receipts", "active"],
+        "additionalProperties": false
+      },
+      "MessagePage": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            }
+          },
+          "nextBefore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["messages", "nextBefore"],
+        "additionalProperties": false
+      },
+      "ChatSnapshotEncoded": {
+        "type": "string",
+        "contentMediaType": "application/json",
+        "contentSchema": {
+          "$ref": "#/components/schemas/ChatSnapshot"
+        }
+      },
+      "ChatSnapshot": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/ChatSession"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Receipt"
+            }
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "input", "text"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["session", "messages", "receipts", "active"],
         "additionalProperties": false
       },
       "ConflictEncoded": {
@@ -2046,31 +2253,6 @@
           }
         },
         "required": ["session", "latestReply", "pendingApproval", "reply", "latestReceipt"],
-        "additionalProperties": false
-      },
-      "MessagePage": {
-        "type": "object",
-        "properties": {
-          "messages": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChatMessage"
-            }
-          },
-          "nextBefore": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["messages", "nextBefore"],
         "additionalProperties": false
       },
       "DecisionResult": {

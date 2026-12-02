@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { ActionApproval, Agent, formatConversation, summarizeRequest } from "@poppet/agent";
 import { AppConfig } from "@poppet/config";
 import { formatApprovalPrompt, gatewaySchema } from "@poppet/gateway";
 import { memorySchema } from "@poppet/memory";
 import { outputText } from "@poppet/provider";
-import { Store, decodeRow, decodeRows, migrate, packageSchema } from "@poppet/store";
+import { Store, StoreError, decodeRow, decodeRows, migrate, packageSchema } from "@poppet/store";
 import type { Approval, StoredMessage } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
 import {
@@ -26,6 +26,8 @@ import { Conflict, NotFound, RateLimited } from "#src/contract";
 import { pageLimit, summaryTextLength } from "#src/protocol";
 import type {
   DecisionResult,
+  ActiveReply,
+  StreamEvent,
   ChatMessage,
   MessagePage,
   MessagePageQuery,
@@ -89,13 +91,38 @@ export interface Caller {
 
 export const webCaller: Caller = { adapter: "web", senderId: "access-key holder" };
 
-interface ActiveReply {
+interface RunningReply {
   id: string;
   input: string;
   text: string;
   previousMessageId: number;
   fiber: Fiber.Fiber<void> | null;
 }
+
+// What a changes-mode client has seen. Messages only grow, so the newest one sent stands for all
+// of them. Everything that can change in place is kept as a hash.
+interface ApprovalEntry {
+  readonly card: ChatApproval;
+  readonly runId: string;
+  readonly callId: string;
+}
+
+interface StreamState {
+  readonly lastMessageId: number;
+  readonly cards: ReadonlyMap<string, string>;
+  readonly receipts: ReadonlyMap<string, string>;
+  readonly active: string;
+  readonly session: string;
+}
+
+const streamStateLimit = 1024;
+const streamMessageLimit = 200;
+
+const digest = (value: ChatSession | ChatApproval | Receipt | ActiveReply) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("base64url");
+
+const cardDigests = (cards: ReadonlyMap<string, ApprovalEntry>) =>
+  new Map([...cards.values()].map(({ card }) => [card.id, digest(card)]));
 
 const summary = (session: ChatSession): ChatSession => ({
   id: session.id,
@@ -138,7 +165,7 @@ const makeWebChat = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const scope = yield* Effect.scope;
   const submissions = yield* Semaphore.make(1);
-  const active = new Map<string, ActiveReply>();
+  const active = new Map<string, RunningReply>();
 
   yield* migrate(taskSchema);
   yield* migrate(gatewaySchema);
@@ -166,7 +193,7 @@ const makeWebChat = Effect.gen(function* () {
   // Approval cards for web-started runs in a session, keyed by run and tool call.
   const approvalCards = (id: string, runIds?: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const cards = new Map<string, ChatApproval>();
+      const cards = new Map<string, ApprovalEntry>();
 
       if (runIds?.length === 0) {
         return cards;
@@ -181,10 +208,11 @@ const makeWebChat = Effect.gen(function* () {
         const approval = yield* store.approval(row.id);
 
         if (approval) {
-          cards.set(
-            JSON.stringify([approval.runId, approval.callId]),
-            yield* approvalCard(approval),
-          );
+          cards.set(JSON.stringify([approval.runId, approval.callId]), {
+            card: yield* approvalCard(approval),
+            runId: approval.runId,
+            callId: approval.callId,
+          });
         }
       }
 
@@ -196,7 +224,7 @@ const makeWebChat = Effect.gen(function* () {
   const visibleMessages = (
     id: string,
     entries: ReadonlyArray<StoredMessage>,
-    cards: ReadonlyMap<string, ChatApproval>,
+    cards: ReadonlyMap<string, ApprovalEntry>,
   ) => {
     const running = active.get(id);
 
@@ -217,7 +245,7 @@ const makeWebChat = Effect.gen(function* () {
 
       const approvals = entry.message.output.flatMap((part) =>
         part.type === "tool-call"
-          ? (cards.get(JSON.stringify([entry.runId, part.callId])) ?? [])
+          ? (cards.get(JSON.stringify([entry.runId, part.callId]))?.card ?? [])
           : [],
       );
 
@@ -337,6 +365,182 @@ const makeWebChat = Effect.gen(function* () {
       } satisfies SessionSummary;
     });
 
+  const sessionReceipts = (id: string) =>
+    sql`SELECT * FROM web_chat_submissions WHERE session_id = ${id} ORDER BY rowid`.pipe(
+      decodeRows(ReceiptRow),
+      Effect.map((rows) => rows.map(toReceipt)),
+    );
+
+  const activeReply = (id: string): ActiveReply => {
+    const running = active.get(id);
+
+    return running ? { id: running.id, input: running.input, text: running.text } : null;
+  };
+
+  // Changes-mode clients resume by event ID. Each ID names what its client has seen, as hashes,
+  // in a bounded cache. IDs from before a restart carry another boot prefix, so they miss.
+  const streamBoot = randomBytes(6).toString("hex");
+  let streamSequence = 0;
+
+  const streamStates = new Map<
+    string,
+    { readonly sessionId: string; readonly state: StreamState }
+  >();
+
+  const rememberStream = (sessionId: string, state: StreamState) => {
+    const eventId = `${streamBoot}-${++streamSequence}`;
+    streamStates.set(eventId, { sessionId, state });
+
+    for (const key of streamStates.keys()) {
+      if (streamStates.size <= streamStateLimit) {
+        break;
+      }
+
+      streamStates.delete(key);
+    }
+
+    return eventId;
+  };
+
+  const recallStream = (sessionId: string, eventId: string | null) => {
+    const saved = eventId === null ? undefined : streamStates.get(eventId);
+
+    if (eventId === null || saved?.sessionId !== sessionId) {
+      return null;
+    }
+
+    // Keep recently used states, so an open stream's own ID is the last to be dropped.
+    streamStates.delete(eventId);
+    streamStates.set(eventId, saved);
+
+    return saved.state;
+  };
+
+  const streamSnapshot = (id: string) =>
+    Effect.gen(function* () {
+      const session = summary(yield* requireSession(id));
+      const first = yield* page(id, {});
+      const receipts = yield* sessionReceipts(id);
+      const reply = activeReply(id);
+
+      const state: StreamState = {
+        lastMessageId: first.messages[0]?.id ?? 0,
+        cards: cardDigests(yield* approvalCards(id)),
+        receipts: new Map(receipts.map((receipt) => [receipt.id, digest(receipt)])),
+        active: digest(reply),
+        session: digest(session),
+      };
+
+      const event: StreamEvent = {
+        type: "snapshot",
+        session,
+        page: first,
+        receipts,
+        active: reply,
+      };
+
+      return { events: [event], state };
+    });
+
+  // The changes since `previous`, or null when they are too many to send one by one.
+  const streamChanges = (id: string, previous: StreamState) =>
+    Effect.gen(function* () {
+      const events: Array<StreamEvent> = [];
+      const session = summary(yield* requireSession(id));
+
+      if (digest(session) !== previous.session) {
+        events.push({ type: "session", session });
+      }
+
+      const entries = yield* store.messagesAfter(
+        id,
+        previous.lastMessageId,
+        streamMessageLimit + 1,
+      );
+
+      if (entries.length > streamMessageLimit) {
+        return null;
+      }
+
+      const cards = yield* approvalCards(id);
+      const added = visibleMessages(id, entries, cards);
+
+      const sent = new Set(
+        added.flatMap((message) => message.approvals ?? []).map((card) => card.id),
+      );
+
+      const lastMessageId = Math.max(previous.lastMessageId, ...added.map((message) => message.id));
+      events.push(...added.map((message) => ({ type: "message" as const, message })));
+
+      for (const { card, runId, callId } of cards.values()) {
+        if (sent.has(card.id) || previous.cards.get(card.id) === digest(card)) {
+          continue;
+        }
+
+        const [owner] = yield* sql<{ readonly id: number }>`SELECT m.id FROM messages m,
+            json_each(m.payload, '$.output') o
+          WHERE m.session_id = ${id} AND m.run_id = ${runId}
+            AND json_extract(o.value, '$.callId') = ${callId}`;
+
+        // A card on a message the client has not been sent arrives with that message later.
+        if (owner && owner.id <= lastMessageId) {
+          events.push({ type: "approval", messageId: owner.id, card });
+        }
+      }
+
+      const receipts = yield* sessionReceipts(id);
+
+      for (const receipt of receipts) {
+        if (previous.receipts.get(receipt.id) !== digest(receipt)) {
+          events.push({ type: "receipt", receipt });
+        }
+      }
+
+      const reply = activeReply(id);
+
+      if (digest(reply) !== previous.active) {
+        events.push({ type: "active", active: reply });
+      }
+
+      const state: StreamState = {
+        lastMessageId,
+        cards: cardDigests(cards),
+        receipts: new Map(receipts.map((receipt) => [receipt.id, digest(receipt)])),
+        active: digest(reply),
+        session: digest(session),
+      };
+
+      return { events, state };
+    });
+
+  /**
+   * Moves a changes-mode stream on from `eventId`. Returns the events to send and the ID that
+   * names the client's state after them. An unknown ID, or too many changes, starts over with a
+   * snapshot.
+   */
+  const advanceStream = (id: string, eventId: string | null) =>
+    Effect.gen(function* () {
+      const previous = recallStream(id, eventId);
+
+      const changes =
+        previous === null
+          ? null
+          : yield* streamChanges(id, previous).pipe(
+              Effect.catchIf(
+                (error) => error instanceof StoreError && error.reason === "not-found",
+                () => Effect.succeed(null),
+              ),
+            );
+
+      if (eventId !== null && changes?.events.length === 0) {
+        return { events: changes.events, eventId };
+      }
+
+      const next = changes ?? (yield* streamSnapshot(id));
+
+      return { events: next.events, eventId: rememberStream(id, next.state) };
+    });
+
   const marker = (id: string) =>
     Effect.gen(function* () {
       const [row] = yield* sql<{
@@ -375,7 +579,7 @@ const makeWebChat = Effect.gen(function* () {
           }>`SELECT MAX(id) AS last_id FROM messages WHERE run_id = ${id}`)[0]?.lastId ?? 0)
         : 0;
 
-      const running: ActiveReply = { id, input: text, previousMessageId, text: "", fiber: null };
+      const running: RunningReply = { id, input: text, previousMessageId, text: "", fiber: null };
       active.set(sessionId, running);
 
       let waiting = false;
@@ -628,6 +832,7 @@ const makeWebChat = Effect.gen(function* () {
     });
 
   return {
+    advanceStream,
     decide,
     inbox,
     page,
