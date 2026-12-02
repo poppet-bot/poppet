@@ -52,7 +52,7 @@ migrator records IDs only, so it cannot detect an edited migration.
 | `@poppet/memory`  | `memory/src/migrations.ts`  | `memory_revisions` and the `memories` view                                                                                     |
 | `@poppet/tasks`   | `tasks/src/migrations.ts`   | `jobs`, `job_occurrences`, `job_skips`, `job_provider_pauses`, `job_notes`                                                     |
 | `@poppet/gateway` | `gateway/src/migrations.ts` | `gateway_bindings`, `gateway_inbox`, `gateway_deliveries`, `gateway_approvals`                                                 |
-| `@poppet/api`     | `api/src/chat.ts`           | `web_chat_submissions`                                                                                                         |
+| `@poppet/api`     | `api/src/chat.ts`           | `web_chat_submissions`, `api_tokens`                                                                                           |
 
 The store migrates its own tables first. Each other package migrates when its
 layer starts. The gateway migrates the task schema first, because it reads

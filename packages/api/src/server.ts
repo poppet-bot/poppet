@@ -6,14 +6,16 @@ import { join } from "node:path";
 import { AppConfig } from "@poppet/config";
 import { limit, limitSettings, readBoundedText, readProtectedFile } from "@poppet/io";
 import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
-import { HttpRouter, HttpServer } from "effect/http";
+import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder, OpenApi } from "effect/http-api";
 
-import { WebChatLive, WebChat } from "#src/chat";
+import { WebChatLive, WebChat, webCaller } from "#src/chat";
+import type { Caller } from "#src/chat";
 import { Api, failureStatusOf, Internal, isApiFailure, NotFound, ServedApi } from "#src/contract";
 import type { ApiFailure } from "#src/contract";
 import { Login, SessionId } from "#src/protocol";
 import type { ErrorCode, Failure } from "#src/protocol";
+import { ApiTokens, ApiTokensLive } from "#src/tokens";
 
 export const WebSettings = Schema.Struct({
   origin: Schema.String.check(
@@ -153,7 +155,18 @@ const contain = <A, E>(effect: Effect.Effect<A, E>) =>
 
 const ok = { ok: true } as const;
 
-const chatRoutes = (chat: WebChat["Service"]) =>
+// The listener records who sent each forwarded request, keyed by the request object, so a client
+// cannot claim another identity through headers.
+const callerOf = (callers: WeakMap<object, Caller>) =>
+  Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+    const caller = callers.get(request.source);
+
+    return caller
+      ? Effect.succeed(caller)
+      : Effect.fail(new Internal({ code: "internal", message: internalMessage }));
+  });
+
+const chatRoutes = (chat: WebChat["Service"], callers: WeakMap<object, Caller>) =>
   HttpApiBuilder.group(ServedApi, "chat", (handlers) =>
     handlers
       .handle("sessions", () => contain(chat.sessions))
@@ -169,7 +182,11 @@ const chatRoutes = (chat: WebChat["Service"]) =>
         ),
       )
       .handle("approvals", () => contain(chat.inbox))
-      .handle("decide", ({ params, payload }) => contain(chat.decide(params.id, payload.decision)))
+      .handle("decide", ({ params, payload }) =>
+        callerOf(callers).pipe(
+          Effect.flatMap((caller) => contain(chat.decide(params.id, payload.decision, caller))),
+        ),
+      )
       .handle("snapshot", ({ params }) => contain(chat.snapshot(params.id)))
       .handle("stop", ({ params }) => contain(chat.stop(params.id)).pipe(Effect.as(ok)))
       .handle("remove", ({ params }) => contain(chat.remove(params.id)).pipe(Effect.as(ok))),
@@ -279,11 +296,12 @@ const assetResponse = (asset: WebAsset, acceptEncoding: string | null) => {
   return new Response(asset.encoded.get(encoding), { headers });
 };
 
-const throttled = () => failure(429, "rate_limited", "Too many login attempts. Wait a minute.");
+const throttled = () => failure(429, "rate_limited", "Too many sign-in attempts. Wait a minute.");
 
 export const webHandler = (
   settings: WebSettings,
   chat: WebChat["Service"],
+  tokens: ApiTokens["Service"],
   assets: ReadonlyMap<string, WebAsset>,
   limits: WebLimits = defaultLimits,
 ) => {
@@ -294,14 +312,37 @@ export const webHandler = (
   const secure = settings.origin.startsWith("https:");
   const expectedHost = new URL(settings.origin).host.toLowerCase();
   const cookieName = secure ? "__Host-poppet" : "poppet";
+  const callers = new WeakMap<object, Caller>();
 
   const api = HttpRouter.toWebHandler(
     HttpApiBuilder.layer(ServedApi).pipe(
-      Layer.provide(chatRoutes(chat)),
+      Layer.provide(chatRoutes(chat, callers)),
       Layer.provide(HttpServer.layerServices),
     ),
     { disableLogger: true },
   );
+
+  // Sign-in attempts and failed tokens share one budget: 10 a minute per client and 60 in total.
+  const overLimit = (client: string, now: number) => {
+    if (now - globalAttempts.windowStarted >= 60_000) {
+      globalAttempts = { count: 0, windowStarted: now };
+    }
+
+    for (const [address, entry] of attempts) {
+      if (now - entry.windowStarted >= 60_000) {
+        attempts.delete(address);
+      }
+    }
+
+    return globalAttempts.count >= 60 || (attempts.get(client)?.count ?? 0) >= 10;
+  };
+
+  const recordAttempt = (client: string, now: number) => {
+    globalAttempts.count++;
+    const entry = attempts.get(client) ?? { count: 0, windowStarted: now };
+    entry.count++;
+    attempts.set(client, entry);
+  };
 
   const cookie = (value: string, maxAge: number) =>
     `${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
@@ -314,11 +355,19 @@ export const webHandler = (
       return failure(403, "forbidden", "Unexpected host.");
     }
 
-    if (request.headers.get("sec-fetch-site") === "cross-site") {
+    const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+
+    // Browsers send cookies on their own, so cookie requests must come from the configured origin.
+    // A bearer token is sent only by a client that holds it, so these checks do not apply.
+    if (bearer === undefined && request.headers.get("sec-fetch-site") === "cross-site") {
       return failure(403, "forbidden", "Cross-site requests are not allowed.");
     }
 
-    if (request.method !== "GET" && request.headers.get("origin") !== settings.origin) {
+    if (
+      bearer === undefined &&
+      request.method !== "GET" &&
+      request.headers.get("origin") !== settings.origin
+    ) {
       return failure(403, "forbidden", "Unexpected origin.");
     }
 
@@ -356,27 +405,11 @@ export const webHandler = (
     const authenticated = () => token !== undefined && (logins.get(token) ?? 0) > Date.now();
 
     if (request.method === "POST" && url.pathname === "/api/v1/login") {
-      if (now - globalAttempts.windowStarted >= 60_000) {
-        globalAttempts = { count: 0, windowStarted: now };
-      }
-
-      if (++globalAttempts.count > 60) {
+      if (overLimit(client, now)) {
         return throttled();
       }
 
-      for (const [address, entry] of attempts) {
-        if (now - entry.windowStarted >= 60_000) {
-          attempts.delete(address);
-        }
-      }
-
-      const entry = attempts.get(client) ?? { count: 0, windowStarted: now };
-      attempts.set(client, entry);
-
-      if (++entry.count > 10) {
-        return throttled();
-      }
-
+      recordAttempt(client, now);
       const input = decodeBody(await readBody(request, limits.bodyBytes), Login);
       const digest = createHash("sha256").update(input.key).digest();
 
@@ -398,9 +431,31 @@ export const webHandler = (
       return Response.json(ok, { headers: { "set-cookie": cookie(key, 43_200) } });
     }
 
-    if (!authenticated()) {
+    let caller: Caller | null = authenticated() ? webCaller : null;
+
+    if (bearer !== undefined) {
+      if (overLimit(client, now)) {
+        return throttled();
+      }
+
+      const name = await run(tokens.verify(bearer));
+
+      if (name === null) {
+        recordAttempt(client, now);
+
+        return failure(401, "unauthorized", "Unknown or revoked API token.");
+      }
+
+      caller = { adapter: "api", senderId: name };
+    }
+
+    if (caller === null) {
       return failure(401, "unauthorized", "Sign in to Poppet.");
     }
+
+    // An open event stream checks this again, so a revoked token or ended sign-in closes it.
+    const stillAuthorized = async () =>
+      bearer === undefined ? authenticated() : (await run(tokens.verify(bearer))) !== null;
 
     if (request.method === "POST" && url.pathname === "/api/v1/logout") {
       if (token) {
@@ -470,13 +525,19 @@ export const webHandler = (
             });
           }
 
-          if (closed || !authenticated()) {
+          if (closed) {
             end();
 
             return;
           }
 
           try {
+            if (!(await stillAuthorized())) {
+              end();
+
+              return;
+            }
+
             const latest = first ? marker : await run(chat.marker(id));
 
             const current =
@@ -522,6 +583,8 @@ export const webHandler = (
             body: await readBody(request, limits.bodyBytes),
             signal: request.signal,
           });
+
+    callers.set(forwarded, caller);
 
     return describeFailure(await api.handler(forwarded));
   };
@@ -609,8 +672,9 @@ export const serveWebChat = (assetDirectory: string) =>
         }),
     });
 
-    const services = yield* Layer.build(WebChatLive);
+    const services = yield* Layer.build(Layer.mergeAll(WebChatLive, ApiTokensLive));
     const chat = Context.get(services, WebChat);
+    const tokens = Context.get(services, ApiTokens);
 
     const limits = {
       bodyBytes: yield* limit("webChatBodyBytes"),
@@ -618,7 +682,7 @@ export const serveWebChat = (assetDirectory: string) =>
     };
 
     const handler = yield* Effect.acquireRelease(
-      Effect.sync(() => webHandler(settings, chat, assets, limits)),
+      Effect.sync(() => webHandler(settings, chat, tokens, assets, limits)),
       (handler) => Effect.promise(() => handler.dispose()),
     );
 

@@ -1,6 +1,7 @@
 import type { Agent, Skills } from "@poppet/agent";
 import { ChatSettings, logChatDiagnostic } from "@poppet/agent";
 import type { AgentError } from "@poppet/agent";
+import { manageTokens, TokenCommand } from "@poppet/api";
 import type { AppConfig } from "@poppet/config";
 import type { MCP } from "@poppet/mcp";
 import { MCPCommand, inspectMCP } from "@poppet/mcp";
@@ -29,6 +30,7 @@ const WorkerChat = Schema.Struct({
 });
 
 const WorkerQuery = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("api-tokens"), command: TokenCommand }),
   Schema.Struct({ kind: Schema.Literal("approvals"), command: ApprovalCommand }),
   Schema.Struct({ kind: Schema.Literal("chat"), command: ChatInspection }),
   Schema.Struct({ kind: Schema.Literal("memory"), command: MemoryCommand }),
@@ -54,6 +56,10 @@ type Frame = typeof Frame.Type;
 
 const answer = (request: WorkerQuery) =>
   Effect.gen(function* () {
+    if (request.kind === "api-tokens") {
+      return yield* manageTokens(request.command);
+    }
+
     if (request.kind === "approvals") {
       return yield* manageApprovals(request.command);
     }

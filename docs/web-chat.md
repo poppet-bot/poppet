@@ -55,20 +55,43 @@ why and keeps running everything else.
 
 ## Listener
 
-- The server checks `Host`, and requires `Origin` to equal `origin` on every
-  non-GET request.
+- The server checks `Host` on every request. Requests without a bearer token
+  must also have a `Sec-Fetch-Site` other than `cross-site`, and every non-GET
+  request must send an `Origin` equal to `origin`.
 - The access key is 32 to 256 characters. The server compares its hash in
   constant time.
 - Logins live in memory: at most 32, each for 12 hours, as HttpOnly,
   `SameSite=Strict` cookies that are `Secure` over HTTPS. A 33rd login replaces
   the oldest. Sign-out, a worker restart, or a changed hash ends them.
-- Login is limited to 10 attempts per minute per client address and 60 per minute
-  in total.
+- Sign-in attempts and failed API tokens share one limit: 10 per minute per client
+  address and 60 per minute in total.
 - Ordinary connections have a 10-second idle timeout, and JSON bodies must arrive
   within 10 seconds.
 - At most 32 event streams stay open (`limits.webChatStreams`). The next one
   gets 429.
 - A JSON body is at most 256 KiB (`limits.webChatBodyBytes`).
+
+## API tokens
+
+Native apps, scripts, and other integrations sign in with a named API token
+instead of the access key. `poppet api token create <name>` prints a new token
+once. `poppet api token list` shows each name with when it was created and last
+used, and `poppet api token revoke <name>` removes it. Token commands go to the
+worker when it owns the store. See [routing](cli.md#routing).
+
+- A client sends `Authorization: Bearer <token>` with every request. A token has
+  full access to the API.
+- Only a SHA-256 hash of each token is saved, in the `api_tokens` table. Tokens
+  carry 256 random bits, so a slow hash adds nothing.
+- Bearer requests skip the `Origin` and `Sec-Fetch-Site` checks. Browsers add
+  cookies on their own, which is what those checks guard against. They never add
+  an `Authorization` header to a cross-site request without a CORS preflight, and
+  the listener answers no preflight.
+- A revoked token gets 401 on its next request. An open event stream checks its
+  token on every poll and closes after revocation.
+- The listener records last use at most once a minute.
+- An approval decided with a token is attributed to `api (<name>)`. A decision
+  made with the access key is attributed to `web (access-key holder)`.
 
 ## API
 
@@ -131,7 +154,8 @@ Clients branch on `code`. Messages may change.
 ### Clients
 
 - `@poppet/api/client` is a typed `fetch` client. It imports only types, so it
-  adds no runtime dependencies to a browser bundle. Web chat uses it.
+  adds no runtime dependencies to a browser bundle. Web chat uses it. Pass
+  `token` to send an API token instead of the sign-in cookie.
 - Effect programs can call `HttpApiClient.make(Api)` with `Api` from
   `@poppet/api/contract`, which decodes every response.
 - Other languages can generate a client from `openapi.json`.
