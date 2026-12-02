@@ -81,23 +81,26 @@ export const createClient = (options: ClientOptions = {}) => {
   const id = encodeURIComponent;
 
   return {
-    login: (key: string) => request<Ok>("/api/login", { body: { key } }),
-    logout: () => request<Ok>("/api/logout", { body: {} }),
-    sessions: () => request<ReadonlyArray<ChatSession>>("/api/sessions"),
-    sessionList: (source: string) => request<SessionList>(`/api/session-list?source=${id(source)}`),
-    submit: (submission: Submission) => request<Receipt>("/api/submissions", { body: submission }),
-    receipt: (submissionId: string) => request<Receipt>(`/api/submissions/${id(submissionId)}`),
-    approvals: () => request<ReadonlyArray<InboxApproval>>("/api/approvals"),
+    login: (key: string) => request<Ok>("/api/v1/login", { body: { key } }),
+    logout: () => request<Ok>("/api/v1/logout", { body: {} }),
+    sessions: () => request<ReadonlyArray<ChatSession>>("/api/v1/sessions"),
+    sessionList: (source: string) =>
+      request<SessionList>(`/api/v1/session-list?source=${id(source)}`),
+    submit: (submission: Submission) =>
+      request<Receipt>("/api/v1/submissions", { body: submission }),
+    receipt: (submissionId: string) => request<Receipt>(`/api/v1/submissions/${id(submissionId)}`),
+    approvals: () => request<ReadonlyArray<InboxApproval>>("/api/v1/approvals"),
     decide: (approvalId: string, decision: Decision["decision"]) =>
-      request<DecisionResult>(`/api/approvals/${id(approvalId)}`, {
+      request<DecisionResult>(`/api/v1/approvals/${id(approvalId)}`, {
         body: { decision } satisfies Decision,
       }),
-    snapshot: (sessionId: string) => request<ChatSnapshot>(`/api/sessions/${id(sessionId)}`),
-    stop: (sessionId: string) => request<Ok>(`/api/sessions/${id(sessionId)}/stop`, { body: {} }),
+    snapshot: (sessionId: string) => request<ChatSnapshot>(`/api/v1/sessions/${id(sessionId)}`),
+    stop: (sessionId: string) =>
+      request<Ok>(`/api/v1/sessions/${id(sessionId)}/stop`, { body: {} }),
     remove: (sessionId: string) =>
-      request<Ok>(`/api/sessions/${id(sessionId)}`, { method: "DELETE" }),
+      request<Ok>(`/api/v1/sessions/${id(sessionId)}`, { method: "DELETE" }),
     /** The URL of a conversation's server-sent snapshots, for `EventSource`. */
-    eventsUrl: (sessionId: string) => `${baseUrl}/api/sessions/${id(sessionId)}/events`,
+    eventsUrl: (sessionId: string) => `${baseUrl}/api/v1/sessions/${id(sessionId)}/events`,
   };
 };
 

@@ -204,7 +204,7 @@ const fixture = async (
     );
 
   const login = async () => {
-    const response = await send("/api/login", { key: accessKey });
+    const response = await send("/api/v1/login", { key: accessKey });
     expect(response.status).toBe(200);
 
     return response.headers.get("set-cookie")!.split(";")[0]!;
@@ -278,16 +278,21 @@ describe("web chat", () => {
 
     try {
       const cookie = await app.login();
-      expect((await app.send("/api/approvals")).status).toBe(401);
+      expect((await app.send("/api/v1/approvals")).status).toBe(401);
 
       const inbox = () =>
         Effect.promise(async (): Promise<Array<InboxApproval>> =>
-          json(await app.send("/api/approvals", undefined, cookie)),
+          json(await app.send("/api/v1/approvals", undefined, cookie)),
         );
 
       const approve = (id: string) =>
         Effect.promise(async () => {
-          const response = await app.send(`/api/approvals/${id}`, { decision: "approved" }, cookie);
+          const response = await app.send(
+            `/api/v1/approvals/${id}`,
+            { decision: "approved" },
+            cookie,
+          );
+
           expect(await response.json()).toEqual({ state: "approved" });
         });
 
@@ -388,7 +393,7 @@ describe("web chat", () => {
       app = await fixture(directory, undefined, executed);
       expect((await pending()).id).toBe(first.id);
       const cookie = await app.login();
-      const endpoint = `/api/approvals/${first.id}`;
+      const endpoint = `/api/v1/approvals/${first.id}`;
       expect((await app.send(endpoint, { decision: "approved" })).status).toBe(401);
 
       const answers = await Promise.all([
@@ -472,7 +477,7 @@ describe("web chat", () => {
 
         const list = async (source?: string) => {
           const query = source ? `?source=${encodeURIComponent(source)}` : "";
-          const response = await app.send(`/api/session-list${query}`, undefined, cookie);
+          const response = await app.send(`/api/v1/session-list${query}`, undefined, cookie);
           expect(response.status).toBe(200);
           const { sessions, gateways } = await json<SessionList>(response);
           expect(gateways).toEqual(["discord", "slack"]);
@@ -500,7 +505,9 @@ describe("web chat", () => {
           "old-thread",
           "direct",
         ]);
-        expect((await app.send("/api/sessions/renamed-task", undefined, cookie)).status).toBe(200);
+        expect((await app.send("/api/v1/sessions/renamed-task", undefined, cookie)).status).toBe(
+          200,
+        );
       } finally {
         await app.runtime.dispose();
       }
@@ -520,7 +527,7 @@ describe("web chat", () => {
         const limit = trustProxy ? 60 : 10;
 
         for (let index = 0; index <= limit; index++) {
-          const request = new Request(settings.origin + "/api/login", {
+          const request = new Request(settings.origin + "/api/v1/login", {
             method: "POST",
             headers: {
               host: new URL(settings.origin).host,
@@ -550,7 +557,7 @@ describe("web chat", () => {
       const cookie = await app.login();
 
       const submitted = await app.send(
-        "/api/submissions",
+        "/api/v1/submissions",
         { id: randomUUID(), sessionId: null, text: "Hello" },
         cookie,
       );
@@ -559,7 +566,7 @@ describe("web chat", () => {
         await submitted.json(),
       );
 
-      const open = () => app.send(`/api/sessions/${sessionId}/events`, undefined, cookie);
+      const open = () => app.send(`/api/v1/sessions/${sessionId}/events`, undefined, cookie);
 
       streams.push(...(await Promise.all(Array.from({ length: 32 }, open))));
       expect(streams.every((response) => response.status === 200)).toBe(true);
@@ -637,7 +644,7 @@ describe("web chat", () => {
         cache: "no-store",
       });
       expect((await get("/index-abcd1234.js.br")).status).toBe(404);
-      expect((await get("/api/sessions")).cache).toBe("no-store");
+      expect((await get("/api/v1/sessions")).cache).toBe("no-store");
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });
@@ -650,21 +657,21 @@ describe("web chat", () => {
     const app = await fixture(directory);
 
     try {
-      expect((await app.send("/api/sessions")).status).toBe(401);
+      expect((await app.send("/api/v1/sessions")).status).toBe(401);
       expect(
-        (await app.send("/api/login", { key: accessKey }, "", "https://evil.example")).status,
+        (await app.send("/api/v1/login", { key: accessKey }, "", "https://evil.example")).status,
       ).toBe(403);
-      expect((await app.send("/api/login", { key: "wrong".repeat(10) })).status).toBe(401);
-      const login = await app.send("/api/login", { key: accessKey });
+      expect((await app.send("/api/v1/login", { key: "wrong".repeat(10) })).status).toBe(401);
+      const login = await app.send("/api/v1/login", { key: accessKey });
       expect(login.headers.get("set-cookie")).toContain(
         "HttpOnly; SameSite=Strict; Path=/; Max-Age=43200; Secure",
       );
       const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
-      expect((await app.send("/api/sessions", undefined, cookie)).status).toBe(200);
+      expect((await app.send("/api/v1/sessions", undefined, cookie)).status).toBe(200);
       expect(
         (
           await app.send(
-            "/api/submissions",
+            "/api/v1/submissions",
             { id: randomUUID(), sessionId: null, text: " " },
             cookie,
           )
@@ -673,7 +680,7 @@ describe("web chat", () => {
       expect(
         (
           await app.send(
-            "/api/submissions",
+            "/api/v1/submissions",
             { id: randomUUID(), sessionId: null, text: "hi", command: "shell" },
             cookie,
           )
@@ -682,7 +689,7 @@ describe("web chat", () => {
       expect(
         (
           await app.send(
-            "/api/submissions",
+            "/api/v1/submissions",
             { id: randomUUID(), sessionId: null, text: "x".repeat(300_000) },
             cookie,
           )
@@ -692,8 +699,8 @@ describe("web chat", () => {
       const page = await app.send("/chat/example");
       expect(page.status).toBe(200);
       expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-      await app.send("/api/logout", {}, cookie);
-      expect((await app.send("/api/sessions", undefined, cookie)).status).toBe(401);
+      await app.send("/api/v1/logout", {}, cookie);
+      expect((await app.send("/api/v1/sessions", undefined, cookie)).status).toBe(401);
       expect(app.state.calls).toBe(0);
     } finally {
       await app.runtime.dispose();
@@ -706,38 +713,35 @@ describe("web chat", () => {
     const app = await fixture(directory);
 
     try {
-      const document = await app.send("/api/openapi.json");
+      const document = await app.send("/api/v1/openapi.json");
       expect(document.status).toBe(200);
       expect(await document.json()).toEqual(openApiDocument);
 
-      expect(await failureOf(await app.send("/api/sessions"))).toEqual([401, "unauthorized"]);
-      expect(await failureOf(await app.send("/api/login", { key: "wrong".repeat(10) }))).toEqual([
-        401,
-        "incorrect_access_key",
-      ]);
+      expect(await failureOf(await app.send("/api/v1/sessions"))).toEqual([401, "unauthorized"]);
+      expect(await failureOf(await app.send("/api/v1/login", { key: "wrong".repeat(10) }))).toEqual(
+        [401, "incorrect_access_key"],
+      );
       expect(
-        await failureOf(await app.send("/api/logout", {}, "", "https://evil.example")),
+        await failureOf(await app.send("/api/v1/logout", {}, "", "https://evil.example")),
       ).toEqual([403, "forbidden"]);
 
       const cookie = await app.login();
-      expect(await failureOf(await app.send("/api/submissions", { id: "short" }, cookie))).toEqual([
-        400,
-        "invalid_request",
-      ]);
-      expect(await failureOf(await app.send("/api/missing", undefined, cookie))).toEqual([
+      expect(
+        await failureOf(await app.send("/api/v1/submissions", { id: "short" }, cookie)),
+      ).toEqual([400, "invalid_request"]);
+      expect(await failureOf(await app.send("/api/v1/missing", undefined, cookie))).toEqual([
         404,
         "not_found",
       ]);
-      expect(await failureOf(await app.send("/api/sessions/missing", undefined, cookie))).toEqual([
-        404,
-        "not_found",
-      ]);
+      expect(
+        await failureOf(await app.send("/api/v1/sessions/missing", undefined, cookie)),
+      ).toEqual([404, "not_found"]);
 
       const submission = { id: randomUUID(), sessionId: null, text: "Hello" };
-      expect((await app.send("/api/submissions", submission, cookie)).status).toBe(202);
+      expect((await app.send("/api/v1/submissions", submission, cookie)).status).toBe(202);
       expect(
         await failureOf(
-          await app.send("/api/submissions", { ...submission, text: "Other" }, cookie),
+          await app.send("/api/v1/submissions", { ...submission, text: "Other" }, cookie),
         ),
       ).toEqual([409, "submission_conflict"]);
       await app.runtime.runPromise(Deferred.succeed(app.release, undefined));
@@ -758,8 +762,8 @@ describe("web chat", () => {
       const cookie = await app.login();
 
       const [first, duplicate] = await Promise.all([
-        app.send("/api/submissions", submission, cookie),
-        app.send("/api/submissions", submission, cookie),
+        app.send("/api/v1/submissions", submission, cookie),
+        app.send("/api/v1/submissions", submission, cookie),
       ]);
 
       expect(first.status).toBe(202);
@@ -767,7 +771,7 @@ describe("web chat", () => {
       expect(await duplicate.json()).toEqual(receipt);
       sessionId = receipt.sessionId;
       await app.runtime.runPromise(Deferred.await(app.entered));
-      const firstStream = await app.send(`/api/sessions/${sessionId}/events`, undefined, cookie);
+      const firstStream = await app.send(`/api/v1/sessions/${sessionId}/events`, undefined, cookie);
       const reader = firstStream.body!.getReader();
       const chunk = await reader.read();
       expect(new TextDecoder().decode(chunk.value)).toContain("Hello");
@@ -776,12 +780,13 @@ describe("web chat", () => {
         submission.id,
       );
       expect(
-        (await app.send("/api/submissions", { ...submission, text: "different" }, cookie)).status,
+        (await app.send("/api/v1/submissions", { ...submission, text: "different" }, cookie))
+          .status,
       ).toBe(409);
       expect(
         (
           await app.send(
-            "/api/submissions",
+            "/api/v1/submissions",
             { id: randomUUID(), sessionId, text: "second" },
             cookie,
           )
@@ -790,7 +795,7 @@ describe("web chat", () => {
       const anotherCookie = await app.login();
 
       const reconnected = await app.send(
-        `/api/sessions/${sessionId}/events`,
+        `/api/v1/sessions/${sessionId}/events`,
         undefined,
         anotherCookie,
       );
@@ -915,7 +920,7 @@ describe("web chat", () => {
         } else if (mode === "stop") {
           const cookie = await app.login();
           expect(
-            (await app.send(`/api/sessions/${receipt.sessionId}/stop`, {}, cookie)).status,
+            (await app.send(`/api/v1/sessions/${receipt.sessionId}/stop`, {}, cookie)).status,
           ).toBe(200);
         }
 
@@ -957,7 +962,7 @@ describe("web chat", () => {
 
     const remove = (id: string, cookie: string, origin = settings.origin) =>
       app.handler(
-        new Request(`${settings.origin}/api/sessions/${id}`, {
+        new Request(`${settings.origin}/api/v1/sessions/${id}`, {
           method: "DELETE",
           headers: { host: new URL(settings.origin).host, origin, cookie },
         }),
@@ -976,13 +981,13 @@ describe("web chat", () => {
       expect((await remove(receipt.sessionId, cookie, "https://other.test")).status).toBe(403);
       expect((await remove(receipt.sessionId, cookie)).status).toBe(200);
 
-      expect((await app.send(`/api/sessions/${receipt.sessionId}`, undefined, cookie)).status).toBe(
-        404,
-      );
-      expect((await app.send(`/api/submissions/${submission.id}`, undefined, cookie)).status).toBe(
-        404,
-      );
-      expect(await (await app.send("/api/sessions", undefined, cookie)).json()).toEqual([]);
+      expect(
+        (await app.send(`/api/v1/sessions/${receipt.sessionId}`, undefined, cookie)).status,
+      ).toBe(404);
+      expect(
+        (await app.send(`/api/v1/submissions/${submission.id}`, undefined, cookie)).status,
+      ).toBe(404);
+      expect(await (await app.send("/api/v1/sessions", undefined, cookie)).json()).toEqual([]);
       expect((await remove(receipt.sessionId, cookie)).status).toBe(404);
     } finally {
       await app.runtime.dispose();
@@ -1012,7 +1017,7 @@ describe("web chat", () => {
       const page = await fetch(server.url, { headers });
       expect(await page.text()).toBe("<h1>Poppet</h1>");
 
-      const login = await fetch(new URL("/api/login", server.url), {
+      const login = await fetch(new URL("/api/v1/login", server.url), {
         method: "POST",
         headers,
         body: JSON.stringify({ key: accessKey }),
@@ -1021,7 +1026,7 @@ describe("web chat", () => {
       expect(login.status).toBe(200);
       const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
 
-      const sessions = await fetch(new URL("/api/sessions", server.url), {
+      const sessions = await fetch(new URL("/api/v1/sessions", server.url), {
         headers: { ...headers, cookie },
       });
 
