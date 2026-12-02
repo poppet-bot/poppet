@@ -1,9 +1,9 @@
 /** @jsxImportSource preact */
 import { useStore } from "@nanostores/preact";
+import type { ChatSnapshot } from "@poppet/api/protocol";
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-import type { ChatSnapshot } from "../../../api/protocol";
 import { ApprovalCard } from "./approval-card";
 import { $markdownRenderer } from "./markdown";
 import { Message } from "./message";

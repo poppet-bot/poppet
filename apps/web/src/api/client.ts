@@ -1,4 +1,10 @@
-import type { InboxApproval, SessionList, ChatSnapshot, Receipt, Submission } from "./protocol";
+import type {
+  InboxApproval,
+  SessionList,
+  ChatSnapshot,
+  Receipt,
+  Submission,
+} from "@poppet/api/protocol";
 
 export class ApiError extends Error {
   constructor(

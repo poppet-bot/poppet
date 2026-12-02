@@ -1,5 +1,6 @@
 /** @jsxImportSource preact */
-import type { ChatSession } from "../../../api/protocol";
+import type { ChatSession } from "@poppet/api/protocol";
+
 import { Wordmark } from "../../shared/wordmark";
 import { ConversationLink } from "./conversation-link";
 

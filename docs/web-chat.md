@@ -8,16 +8,18 @@ agent, so web replies follow the same slots, budgets, and tool rules as other
 chat. The [user guide](https://poppet.bot/docs/web-chat/) covers setup and the
 reverse proxy.
 
-| Path                                       | Owns                                                          |
-| ------------------------------------------ | ------------------------------------------------------------- |
-| `apps/cli/src/commands/web-chat/server.ts` | The listener, authentication, assets, and API routes          |
-| `apps/cli/src/commands/web-chat/chat.ts`   | Submission receipts, runs, snapshots, stop, and delete        |
-| `apps/web/src/api/`                        | The HTTP client and the protocol types shared with the server |
-| `apps/web/src/stores/`                     | Nanostores chat state                                         |
-| `apps/web/src/components/`                 | UI in `auth/`, `chat/`, and `shared/`, one component per file |
-| `apps/web/src/app/`                        | The app and its DOM tests                                     |
-| `apps/web/src/styles/`                     | The Tailwind theme and Markdown styles                        |
-| `apps/web/src/main.tsx`                    | The browser entry point                                       |
+| Path                                   | Owns                                                          |
+| -------------------------------------- | ------------------------------------------------------------- |
+| `packages/api/src/server.ts`           | The listener, authentication, assets, and API routes          |
+| `packages/api/src/chat.ts`             | Submission receipts, runs, snapshots, stop, and delete        |
+| `packages/api/src/protocol.ts`         | The protocol types shared with clients                        |
+| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                   |
+| `apps/web/src/api/`                    | The browser HTTP client                                       |
+| `apps/web/src/stores/`                 | Nanostores chat state                                         |
+| `apps/web/src/components/`             | UI in `auth/`, `chat/`, and `shared/`, one component per file |
+| `apps/web/src/app/`                    | The app and its DOM tests                                     |
+| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                        |
+| `apps/web/src/main.tsx`                | The browser entry point                                       |
 
 Chat components are grouped into `sidebar/`, `transcript/`, and `composer/`.
 

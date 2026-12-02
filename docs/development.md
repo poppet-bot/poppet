@@ -157,9 +157,8 @@ apps/
         memory/             Memory command and operations
         setup/              Interactive setup command
         tasks/              Task command and argument parsing
-        web-chat/           Authenticated web listener, submission receipts, and chat lifecycle
-        worker/             Worker command, platform selection, host, transport, and logs
-  web/                      @poppet/web, Preact browser chat and shared API types
+        worker/             Worker command, platform selection, host, web assets, transport, and logs
+  web/                      @poppet/web, Preact browser chat
 packages/
   agent/                    @poppet/agent
     src/service.ts          Persisted chat runner, request slots, deadlines, and run finalization
@@ -174,6 +173,10 @@ packages/
     src/pages/              Supplied page reading tool, URL grants, and transport
     src/skills/             Owner skill-file access, bounded index, `$name` mentions, and view tool
     src/tools/              Tool dispatch, schemas, Bash, search, memory, task, and external tools
+  api/                      @poppet/api
+    src/server.ts           Web settings, listener, authentication, assets, and API routes
+    src/chat.ts             Submission receipts, runs, snapshots, approvals, stop, and delete
+    src/protocol.ts         Wire types shared with web chat and other clients
   config/                   @poppet/config, validated settings, quiet hours, and the AppConfig service
   credentials/              @poppet/credentials, protected API keys and records, and the ownership lock
   gateway/                  @poppet/gateway

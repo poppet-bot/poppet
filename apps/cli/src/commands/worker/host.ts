@@ -1,3 +1,6 @@
+import { fileURLToPath } from "node:url";
+
+import { serveWebChat } from "@poppet/api";
 import { AppConfig, ConfigIdentity } from "@poppet/config";
 import {
   makeTaskWorker,
@@ -12,7 +15,8 @@ import { SqlClient } from "effect/sql";
 
 import { doctorSnapshot, gatewayObservation } from "#src/commands/doctor/worker";
 import { MessagingWorker } from "#src/commands/gateway/gateways";
-import { serveWebChat } from "#src/commands/web-chat/server";
+
+export const webAssetDirectory = fileURLToPath(new URL("../../../../web/dist/", import.meta.url));
 
 export const runWorker = Effect.scoped(
   Effect.gen(function* () {
@@ -87,7 +91,7 @@ export const runWorker = Effect.scoped(
         ),
       );
     });
-    yield* serveWebChat.pipe(
+    yield* serveWebChat(webAssetDirectory).pipe(
       Effect.catch((error) =>
         Effect.logWarning("web chat disabled").pipe(Effect.annotateLogs({ error: error.message })),
       ),

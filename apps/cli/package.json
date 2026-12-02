@@ -14,6 +14,7 @@
   "dependencies": {
     "@effect/platform-bun": "4.1.6",
     "@poppet/agent": "workspace:*",
+    "@poppet/api": "workspace:*",
     "@poppet/config": "workspace:*",
     "@poppet/credentials": "workspace:*",
     "@poppet/gateway": "workspace:*",
@@ -32,7 +33,6 @@
     "@poppet/sign-in": "workspace:*",
     "@poppet/store": "workspace:*",
     "@poppet/tasks": "workspace:*",
-    "@poppet/web": "workspace:*",
     "@poppet/worker": "workspace:*",
     "effect": "4.1.6",
     "marked": "18.3.0",

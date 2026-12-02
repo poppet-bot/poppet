@@ -22,6 +22,7 @@
       "dependencies": {
         "@effect/platform-bun": "4.1.6",
         "@poppet/agent": "workspace:*",
+        "@poppet/api": "workspace:*",
         "@poppet/config": "workspace:*",
         "@poppet/credentials": "workspace:*",
         "@poppet/gateway": "workspace:*",
@@ -40,7 +41,6 @@
         "@poppet/sign-in": "workspace:*",
         "@poppet/store": "workspace:*",
         "@poppet/tasks": "workspace:*",
-        "@poppet/web": "workspace:*",
         "@poppet/worker": "workspace:*",
         "effect": "4.1.6",
         "marked": "18.3.0",
@@ -58,6 +58,7 @@
         "preact": "11.2.0",
       },
       "devDependencies": {
+        "@poppet/api": "workspace:*",
         "@tailwindcss/cli": "4.3.5",
         "@types/jsdom": "30.0.0",
         "jsdom": "31.0.1",
@@ -78,6 +79,21 @@
       },
       "devDependencies": {
         "openai": "7.65.0",
+      },
+    },
+    "packages/api": {
+      "name": "@poppet/api",
+      "version": "0.0.0",
+      "dependencies": {
+        "@poppet/agent": "workspace:*",
+        "@poppet/config": "workspace:*",
+        "@poppet/gateway": "workspace:*",
+        "@poppet/io": "workspace:*",
+        "@poppet/memory": "workspace:*",
+        "@poppet/provider": "workspace:*",
+        "@poppet/store": "workspace:*",
+        "@poppet/tasks": "workspace:*",
+        "effect": "4.1.6",
       },
     },
     "packages/config": {
@@ -532,6 +548,8 @@
     "@parcel/watcher-win32-x64": ["@parcel/watcher-win32-x64@2.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-cA+/pXV2YkfxlIcXOQ5fSWqAzzPyD78/x5qbK/I0vUkrlYHA8TIz+MXjAbGouguKVSI4bOmkTSJ1/poVSsgt+A=="],
 
     "@poppet/agent": ["@poppet/agent@workspace:packages/agent"],
+
+    "@poppet/api": ["@poppet/api@workspace:packages/api"],
 
     "@poppet/cli": ["@poppet/cli@workspace:apps/cli"],
 
