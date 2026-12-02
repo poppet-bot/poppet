@@ -14,9 +14,10 @@ reverse proxy.
 | `packages/api/src/chat.ts`             | Submission receipts, runs, snapshots, stop, and delete                    |
 | `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                 |
 | `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                          |
+| `packages/api/src/client.ts`           | A typed fetch client with no runtime dependencies                         |
 | `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                     |
 | `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                               |
-| `apps/web/src/api/`                    | The browser HTTP client                                                   |
+| `apps/web/src/api/`                    | The browser's shared API client                                           |
 | `apps/web/src/stores/`                 | Nanostores chat state                                                     |
 | `apps/web/src/components/`             | UI in `auth/`, `chat/`, and `shared/`, one component per file             |
 | `apps/web/src/app/`                    | The app and its DOM tests                                                 |
@@ -124,6 +125,14 @@ Every error is JSON with a stable `code` and a readable `message`:
 | 500    | `internal`                                     |
 
 Clients branch on `code`. Messages may change.
+
+### Clients
+
+- `@poppet/api/client` is a typed `fetch` client. It imports only types, so it
+  adds no runtime dependencies to a browser bundle. Web chat uses it.
+- Effect programs can call `HttpApiClient.make(Api)` with `Api` from
+  `@poppet/api/contract`, which decodes every response.
+- Other languages can generate a client from `openapi.json`.
 
 ## Submissions and runs
 

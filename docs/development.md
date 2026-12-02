@@ -178,6 +178,7 @@ packages/
     src/chat.ts             Submission receipts, runs, snapshots, approvals, stop, and delete
     src/contract.ts         HttpApi definition, typed errors, and OpenAPI metadata
     src/protocol.ts         Request and response schemas shared with clients
+    src/client.ts           Typed fetch client used by web chat and other TypeScript clients
     openapi.json            Generated OpenAPI document, refreshed by `bun run openapi`
   config/                   @poppet/config, validated settings, quiet hours, and the AppConfig service
   credentials/              @poppet/credentials, protected API keys and records, and the ownership lock

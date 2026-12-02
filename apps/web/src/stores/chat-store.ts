@@ -90,7 +90,7 @@ export const createChatStore = () => {
     const stale = () => requestGeneration !== generation || requestList !== listGeneration;
 
     try {
-      const { sessions, gateways } = await api.sessions($state.get().source);
+      const { sessions, gateways } = await api.sessionList($state.get().source);
 
       if (stale()) {
         return;
@@ -400,7 +400,7 @@ export const createChatStore = () => {
       }
 
       events?.close();
-      const source = new EventSource(`/api/sessions/${encodeURIComponent(sessionId)}/events`);
+      const source = new EventSource(api.eventsUrl(sessionId));
       events = source;
       source.addEventListener("message", (event) => {
         if (!listening || source !== events) {
