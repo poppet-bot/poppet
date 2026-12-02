@@ -6,8 +6,14 @@ import { join } from "node:path";
 import { AppConfig } from "@poppet/config";
 import { limit, limitSettings, readBoundedText, readProtectedFile } from "@poppet/io";
 import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
+import { HttpApiBuilder, OpenApi } from "effect/http-api";
 
-import { WebChatLive, SubmissionBody, WebChatError, WebChat } from "#src/chat";
+import { WebChatLive, WebChat } from "#src/chat";
+import { Api, failureStatusOf, Internal, isApiFailure, NotFound, ServedApi } from "#src/contract";
+import type { ApiFailure } from "#src/contract";
+import { Login, SessionId } from "#src/protocol";
+import type { ErrorCode, Failure } from "#src/protocol";
 
 export const WebSettings = Schema.Struct({
   origin: Schema.String.check(
@@ -34,10 +40,6 @@ export const WebSettings = Schema.Struct({
 
 export type WebSettings = typeof WebSettings.Type;
 
-const Login = Schema.Struct({
-  key: Schema.String.check(Schema.isMinLength(32), Schema.isMaxLength(256)),
-});
-
 const requestTimeoutSeconds = 10;
 
 interface WebLimits {
@@ -59,6 +61,18 @@ const securityHeaders = {
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
 
+const internalMessage =
+  "Poppet could not complete this request. Check the worker logs and conversation before retrying.";
+
+class ListenerError extends Data.TaggedError("ListenerError")<{
+  readonly status: number;
+  readonly code: ErrorCode;
+  readonly message: string;
+}> {}
+
+const failure = (status: number, code: ErrorCode, message: string) =>
+  Response.json({ code, message } satisfies Failure, { status });
+
 const run = async <A, E>(effect: Effect.Effect<A, E>) => {
   const exit = await Effect.runPromiseExit(effect);
 
@@ -68,55 +82,122 @@ const run = async <A, E>(effect: Effect.Effect<A, E>) => {
 
   const error = Option.getOrNull(Cause.findErrorOption(exit.cause));
 
-  if (error instanceof WebChatError) {
-    throw error;
-  }
-
-  throw new WebChatError({
-    status: 500,
-    message:
-      "Poppet could not complete this request. Check the worker logs and conversation before retrying.",
-  });
+  throw isApiFailure(error)
+    ? new ListenerError({
+        status: failureStatusOf(error),
+        code: error.code,
+        message: error.message,
+      })
+    : new ListenerError({ status: 500, code: "internal", message: internalMessage });
 };
 
-const body = async <A>(
-  request: Request,
-  schema: Schema.Codec<A, string | object>,
-  maxBodyBytes: number,
-) => {
+// Reads a JSON body within the size and time limits, before any route decodes it.
+const readBody = async (request: Request, maxBodyBytes: number) => {
   if (request.headers.get("content-type") !== "application/json") {
-    throw new WebChatError({ status: 415, message: "Expected application/json." });
+    throw new ListenerError({
+      status: 415,
+      code: "unsupported_media_type",
+      message: "Expected application/json.",
+    });
   }
 
   const deadline = AbortSignal.timeout(requestTimeoutSeconds * 1000);
   const signal = AbortSignal.any([request.signal, deadline]);
 
-  const text =
-    request.body === null
-      ? ""
-      : await readBoundedText(
-          request.body,
-          maxBodyBytes,
-          () => new WebChatError({ status: 413, message: "Request too large." }),
-          signal,
-        ).catch((cause: unknown) => {
-          if (deadline.aborted) {
-            throw new WebChatError({ status: 408, message: "Request timed out." });
-          }
+  return request.body === null
+    ? ""
+    : readBoundedText(
+        request.body,
+        maxBodyBytes,
+        () =>
+          new ListenerError({
+            status: 413,
+            code: "request_too_large",
+            message: "Request too large.",
+          }),
+        signal,
+      ).catch((cause: unknown) => {
+        if (deadline.aborted) {
+          throw new ListenerError({
+            status: 408,
+            code: "request_timeout",
+            message: "Request timed out.",
+          });
+        }
 
-          throw cause;
-        });
+        throw cause;
+      });
+};
 
+const decodeBody = <A>(text: string, schema: Schema.Codec<A, string | object>) => {
   const value = Schema.decodeUnknownOption(Schema.fromJsonString(schema), {
     onExcessProperty: "error",
   })(text);
 
   if (Option.isNone(value)) {
-    throw new WebChatError({ status: 400, message: "Invalid request." });
+    throw new ListenerError({ status: 400, code: "invalid_request", message: "Invalid request." });
   }
 
   return value.value;
 };
+
+const isOwnFailure = <E>(error: E): error is Extract<E, ApiFailure> => isApiFailure(error);
+
+// Keeps the failures a route declares and reports anything else as an internal error.
+const contain = <A, E>(effect: Effect.Effect<A, E>) =>
+  effect.pipe(
+    Effect.mapError((error) =>
+      isOwnFailure(error) ? error : new Internal({ code: "internal", message: internalMessage }),
+    ),
+  );
+
+const ok = { ok: true } as const;
+
+const chatRoutes = (chat: WebChat["Service"]) =>
+  HttpApiBuilder.group(ServedApi, "chat", (handlers) =>
+    handlers
+      .handle("sessions", () => contain(chat.sessions))
+      .handle("sessionList", ({ query }) => contain(chat.sessionList(query.source ?? "chat")))
+      .handle("submit", ({ payload }) => contain(chat.submit(payload)))
+      .handle("receipt", ({ params }) =>
+        contain(chat.receipt(params.id)).pipe(
+          Effect.flatMap((receipt) =>
+            receipt
+              ? Effect.succeed(receipt)
+              : Effect.fail(new NotFound({ code: "not_found", message: "Submission not found." })),
+          ),
+        ),
+      )
+      .handle("approvals", () => contain(chat.inbox))
+      .handle("decide", ({ params, payload }) => contain(chat.decide(params.id, payload.decision)))
+      .handle("snapshot", ({ params }) => contain(chat.snapshot(params.id)))
+      .handle("stop", ({ params }) => contain(chat.stop(params.id)).pipe(Effect.as(ok)))
+      .handle("remove", ({ params }) => contain(chat.remove(params.id)).pipe(Effect.as(ok))),
+  );
+
+const fallbackFailures = new Map<number, readonly [number, ErrorCode, string]>([
+  [400, [400, "invalid_request", "Invalid request."]],
+  [404, [404, "not_found", "Not found."]],
+  [405, [404, "not_found", "Not found."]],
+  [413, [413, "request_too_large", "Request too large."]],
+]);
+
+// HttpApi answers routing and decoding failures with empty bodies. Give them the documented shape.
+const describeFailure = (response: Response) => {
+  if (response.status < 400 || response.headers.get("content-type")?.includes("json")) {
+    return response;
+  }
+
+  const [status, code, message] = fallbackFailures.get(response.status) ?? [
+    500,
+    "internal",
+    internalMessage,
+  ];
+
+  return failure(status, code, message);
+};
+
+export const openApiDocument = OpenApi.fromApi(Api);
 
 type Encoding = "br" | "gzip";
 
@@ -198,8 +279,7 @@ const assetResponse = (asset: WebAsset, acceptEncoding: string | null) => {
   return new Response(asset.encoded.get(encoding), { headers });
 };
 
-const throttled = () =>
-  Response.json({ message: "Too many login attempts. Wait a minute." }, { status: 429 });
+const throttled = () => failure(429, "rate_limited", "Too many login attempts. Wait a minute.");
 
 export const webHandler = (
   settings: WebSettings,
@@ -215,6 +295,14 @@ export const webHandler = (
   const expectedHost = new URL(settings.origin).host.toLowerCase();
   const cookieName = secure ? "__Host-poppet" : "poppet";
 
+  const api = HttpRouter.toWebHandler(
+    HttpApiBuilder.layer(ServedApi).pipe(
+      Layer.provide(chatRoutes(chat)),
+      Layer.provide(HttpServer.layerServices),
+    ),
+    { disableLogger: true },
+  );
+
   const cookie = (value: string, maxAge: number) =>
     `${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 
@@ -223,15 +311,19 @@ export const webHandler = (
     const host = request.headers.get("host");
 
     if (host === null || host.toLowerCase() !== expectedHost) {
-      return Response.json({ message: "Unexpected host." }, { status: 403 });
+      return failure(403, "forbidden", "Unexpected host.");
     }
 
     if (request.headers.get("sec-fetch-site") === "cross-site") {
-      return Response.json({ message: "Cross-site requests are not allowed." }, { status: 403 });
+      return failure(403, "forbidden", "Cross-site requests are not allowed.");
     }
 
     if (request.method !== "GET" && request.headers.get("origin") !== settings.origin) {
-      return Response.json({ message: "Unexpected origin." }, { status: 403 });
+      return failure(403, "forbidden", "Unexpected origin.");
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/openapi.json") {
+      return Response.json(openApiDocument);
     }
 
     if (request.method === "GET" && !url.pathname.startsWith("/api/")) {
@@ -285,11 +377,11 @@ export const webHandler = (
         return throttled();
       }
 
-      const input = await body(request, Login, limits.bodyBytes);
+      const input = decodeBody(await readBody(request, limits.bodyBytes), Login);
       const digest = createHash("sha256").update(input.key).digest();
 
       if (!timingSafeEqual(digest, Buffer.from(settings.accessKeyHash, "hex"))) {
-        return Response.json({ message: "Incorrect access key." }, { status: 401 });
+        return failure(401, "incorrect_access_key", "Incorrect access key.");
       }
 
       if (logins.size >= 32) {
@@ -303,11 +395,11 @@ export const webHandler = (
       const key = randomBytes(32).toString("hex");
       logins.set(key, now + 12 * 60 * 60 * 1000);
 
-      return Response.json({ ok: true }, { headers: { "set-cookie": cookie(key, 43_200) } });
+      return Response.json(ok, { headers: { "set-cookie": cookie(key, 43_200) } });
     }
 
     if (!authenticated()) {
-      return Response.json({ message: "Sign in to Poppet." }, { status: 401 });
+      return failure(401, "unauthorized", "Sign in to Poppet.");
     }
 
     if (request.method === "POST" && url.pathname === "/api/logout") {
@@ -315,177 +407,126 @@ export const webHandler = (
         logins.delete(token);
       }
 
-      return Response.json({ ok: true }, { headers: { "set-cookie": cookie("", 0) } });
+      return Response.json(ok, { headers: { "set-cookie": cookie("", 0) } });
     }
 
-    if (request.method === "GET" && url.pathname === "/api/sessions") {
-      return Response.json(await run(chat.sessions));
-    }
+    const id = /^\/api\/sessions\/([^/]+)\/events$/.exec(url.pathname)?.[1];
 
-    if (request.method === "GET" && url.pathname === "/api/session-list") {
-      return Response.json(await run(chat.sessionList(url.searchParams.get("source") ?? "chat")));
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/submissions") {
-      return Response.json(
-        await run(chat.submit(await body(request, SubmissionBody, limits.bodyBytes))),
-        {
-          status: 202,
-        },
-      );
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/approvals") {
-      return Response.json(await run(chat.inbox));
-    }
-
-    const approval = /^\/api\/approvals\/([a-f0-9-]{36})$/.exec(url.pathname);
-
-    if (request.method === "POST" && approval?.[1]) {
-      const { decision } = await body(
-        request,
-        Schema.Struct({ decision: Schema.Literals(["approved", "denied"]) }),
-        limits.bodyBytes,
-      );
-
-      return Response.json(await run(chat.decide(approval[1], decision)));
-    }
-
-    const receipt = /^\/api\/submissions\/([a-f0-9-]{36})$/.exec(url.pathname);
-
-    if (request.method === "GET" && receipt?.[1]) {
-      const result = await run(chat.receipt(receipt[1]));
-
-      return result
-        ? Response.json(result)
-        : Response.json({ message: "Submission not found." }, { status: 404 });
-    }
-
-    const session = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})(\/events|\/stop)?$/.exec(
-      url.pathname,
-    );
-
-    if (session?.[1]) {
-      const id = session[1];
-
-      if (request.method === "POST" && session[2] === "/stop") {
-        await run(chat.stop(id));
-
-        return Response.json({ ok: true });
+    if (request.method === "GET" && id !== undefined) {
+      if (!Schema.is(SessionId)(id)) {
+        return failure(400, "invalid_request", "Invalid request.");
       }
 
-      if (request.method === "GET" && !session[2]) {
-        return Response.json(await run(chat.snapshot(id)));
+      if (streams >= limits.streams) {
+        return failure(429, "rate_limited", "Too many open event streams.");
       }
 
-      if (request.method === "DELETE" && !session[2]) {
-        await run(chat.remove(id));
+      streams++;
+      let marker: string;
+      let previous: string;
 
-        return Response.json({ ok: true });
+      try {
+        marker = await run(chat.marker(id));
+        previous = JSON.stringify(await run(chat.snapshot(id)));
+      } catch (cause) {
+        streams--;
+        throw cause;
       }
 
-      if (request.method === "GET" && session[2] === "/events") {
-        if (streams >= limits.streams) {
-          return Response.json({ message: "Too many open event streams." }, { status: 429 });
+      let first = true;
+      let closed = false;
+      let cancelled = false;
+      const encoder = new TextEncoder();
+
+      const release = () => {
+        if (closed) {
+          return;
         }
 
-        streams++;
-        let marker: string;
-        let previous: string;
+        closed = true;
+        streams--;
+        request.signal.removeEventListener("abort", release);
+      };
 
-        try {
-          marker = await run(chat.marker(id));
-          previous = JSON.stringify(await run(chat.snapshot(id)));
-        } catch (cause) {
-          streams--;
-          throw cause;
-        }
+      if (request.signal.aborted) {
+        release();
+      } else {
+        request.signal.addEventListener("abort", release, { once: true });
+      }
 
-        let first = true;
-        let closed = false;
-        let cancelled = false;
-        const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          const end = () => {
+            release();
 
-        const release = () => {
-          if (closed) {
+            if (!cancelled) {
+              controller.close();
+            }
+          };
+
+          if (!first) {
+            await new Promise((resolve) => {
+              setTimeout(resolve, 500);
+            });
+          }
+
+          if (closed || !authenticated()) {
+            end();
+
             return;
           }
 
-          closed = true;
-          streams--;
-          request.signal.removeEventListener("abort", release);
-        };
+          try {
+            const latest = first ? marker : await run(chat.marker(id));
 
-        if (request.signal.aborted) {
-          release();
-        } else {
-          request.signal.addEventListener("abort", release, { once: true });
-        }
+            const current =
+              first || latest === marker ? previous : JSON.stringify(await run(chat.snapshot(id)));
 
-        const stream = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            const end = () => {
-              release();
-
-              if (!cancelled) {
-                controller.close();
-              }
-            };
-
-            if (!first) {
-              await new Promise((resolve) => {
-                setTimeout(resolve, 500);
-              });
-            }
-
-            if (closed || !authenticated()) {
+            if (closed) {
               end();
 
               return;
             }
 
-            try {
-              const latest = first ? marker : await run(chat.marker(id));
+            controller.enqueue(
+              encoder.encode(
+                first || current !== previous ? `data: ${current}\n\n` : ": connected\n\n",
+              ),
+            );
+            previous = current;
+            marker = latest;
+            first = false;
+          } catch {
+            end();
+          }
+        },
+        cancel: () => {
+          cancelled = true;
+          release();
+        },
+      });
 
-              const current =
-                first || latest === marker
-                  ? previous
-                  : JSON.stringify(await run(chat.snapshot(id)));
-
-              if (closed) {
-                end();
-
-                return;
-              }
-
-              controller.enqueue(
-                encoder.encode(
-                  first || current !== previous ? `data: ${current}\n\n` : ": connected\n\n",
-                ),
-              );
-              previous = current;
-              marker = latest;
-              first = false;
-            } catch {
-              end();
-            }
-          },
-          cancel: () => {
-            cancelled = true;
-            release();
-          },
-        });
-
-        return new Response(stream, {
-          headers: { "content-type": "text/event-stream", "x-accel-buffering": "no" },
-        });
-      }
+      return new Response(stream, {
+        headers: { "content-type": "text/event-stream", "x-accel-buffering": "no" },
+      });
     }
 
-    return Response.json({ message: "Not found." }, { status: 404 });
+    // Every other API route goes through HttpApi, after the listener has read the body within its
+    // limits.
+    const forwarded =
+      request.body === null || request.headers.get("content-length") === "0"
+        ? request
+        : new Request(request.url, {
+            method: request.method,
+            headers: request.headers,
+            body: await readBody(request, limits.bodyBytes),
+            signal: request.signal,
+          });
+
+    return describeFailure(await api.handler(forwarded));
   };
 
-  return async (request: Request, peer = "local") => {
+  const handle = async (request: Request, peer = "local") => {
     const forwarded =
       settings.trustProxy && loopbackPeers.has(peer)
         ? request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
@@ -497,10 +538,10 @@ export const webHandler = (
     try {
       response = await route(request, client);
     } catch (error) {
-      response = Response.json(
-        { message: error instanceof WebChatError ? error.message : "Invalid request." },
-        { status: error instanceof WebChatError ? error.status : 400 },
-      );
+      response =
+        error instanceof ListenerError
+          ? failure(error.status, error.code, error.message)
+          : failure(400, "invalid_request", "Invalid request.");
     }
 
     for (const [name, value] of Object.entries(securityHeaders)) {
@@ -513,6 +554,8 @@ export const webHandler = (
 
     return response;
   };
+
+  return Object.assign(handle, { dispose: api.dispose });
 };
 
 class WebChatStartError extends Data.TaggedError("WebChatStartError")<{
@@ -574,7 +617,11 @@ export const serveWebChat = (assetDirectory: string) =>
       streams: yield* limit("webChatStreams"),
     };
 
-    const handler = webHandler(settings, chat, assets, limits);
+    const handler = yield* Effect.acquireRelease(
+      Effect.sync(() => webHandler(settings, chat, assets, limits)),
+      (handler) => Effect.promise(() => handler.dispose()),
+    );
+
     yield* Effect.acquireRelease(
       Effect.try({
         try: () =>

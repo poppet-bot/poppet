@@ -1,0 +1,224 @@
+import { Schema } from "effect";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
+
+import {
+  ChatSession,
+  ChatSnapshot,
+  Decision,
+  DecisionResult,
+  InboxApproval,
+  Login,
+  Ok,
+  Receipt,
+  RequestId,
+  SessionId,
+  SessionList,
+  Submission,
+} from "#src/protocol";
+
+const message = Schema.String;
+
+export class InvalidRequest extends Schema.Error<InvalidRequest>("InvalidRequest")(
+  { code: Schema.Literal("invalid_request"), message },
+  { httpApiStatus: 400, description: "The request is malformed or fails validation." },
+) {}
+
+export class Unauthorized extends Schema.Error<Unauthorized>("Unauthorized")(
+  { code: Schema.Literals(["unauthorized", "incorrect_access_key"]), message },
+  { httpApiStatus: 401, description: "Sign in first, or the access key is wrong." },
+) {}
+
+export class Forbidden extends Schema.Error<Forbidden>("Forbidden")(
+  { code: Schema.Literal("forbidden"), message },
+  { httpApiStatus: 403, description: "The Host, Origin, or fetch site is not allowed." },
+) {}
+
+export class NotFound extends Schema.Error<NotFound>("NotFound")(
+  { code: Schema.Literal("not_found"), message },
+  {
+    httpApiStatus: 404,
+    description: "The route, conversation, submission, or approval does not exist.",
+  },
+) {}
+
+export class RequestTimeout extends Schema.Error<RequestTimeout>("RequestTimeout")(
+  { code: Schema.Literal("request_timeout"), message },
+  { httpApiStatus: 408, description: "The request body did not arrive in time." },
+) {}
+
+export class Conflict extends Schema.Error<Conflict>("Conflict")(
+  { code: Schema.Literals(["busy", "submission_conflict", "model_not_set"]), message },
+  {
+    httpApiStatus: 409,
+    description:
+      "The request conflicts with a running reply, a reused submission ID, or missing configuration.",
+  },
+) {}
+
+export class RequestTooLarge extends Schema.Error<RequestTooLarge>("RequestTooLarge")(
+  { code: Schema.Literal("request_too_large"), message },
+  { httpApiStatus: 413, description: "The request body is too large." },
+) {}
+
+export class UnsupportedMediaType extends Schema.Error<UnsupportedMediaType>(
+  "UnsupportedMediaType",
+)(
+  { code: Schema.Literal("unsupported_media_type"), message },
+  { httpApiStatus: 415, description: "The request body is not application/json." },
+) {}
+
+export class RateLimited extends Schema.Error<RateLimited>("RateLimited")(
+  { code: Schema.Literal("rate_limited"), message },
+  {
+    httpApiStatus: 429,
+    description: "Too many sign-in attempts, event streams, or active conversations.",
+  },
+) {}
+
+export class Internal extends Schema.Error<Internal>("Internal")(
+  { code: Schema.Literal("internal"), message },
+  {
+    httpApiStatus: 500,
+    description: "Poppet could not complete the request. Check the worker logs.",
+  },
+) {}
+
+export type ApiFailure =
+  | InvalidRequest
+  | Unauthorized
+  | Forbidden
+  | NotFound
+  | RequestTimeout
+  | Conflict
+  | RequestTooLarge
+  | UnsupportedMediaType
+  | RateLimited
+  | Internal;
+
+export const failureStatus = new Map<abstract new (...args: never) => ApiFailure, number>([
+  [InvalidRequest, 400],
+  [Unauthorized, 401],
+  [Forbidden, 403],
+  [NotFound, 404],
+  [RequestTimeout, 408],
+  [Conflict, 409],
+  [RequestTooLarge, 413],
+  [UnsupportedMediaType, 415],
+  [RateLimited, 429],
+  [Internal, 500],
+]);
+
+export const isApiFailure = (error: unknown): error is ApiFailure =>
+  [...failureStatus.keys()].some((failure) => error instanceof failure);
+
+// The listener can return these from any route before the route runs.
+const listenerErrors = [
+  InvalidRequest,
+  Unauthorized,
+  Forbidden,
+  RequestTimeout,
+  RequestTooLarge,
+  UnsupportedMediaType,
+  Internal,
+] as const;
+
+const sessionParams = { id: SessionId };
+const requestParams = { id: RequestId };
+
+export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
+  .add(
+    HttpApiEndpoint.get("sessions", "/api/sessions", {
+      success: Schema.Array(ChatSession),
+      error: listenerErrors,
+    }),
+    HttpApiEndpoint.get("sessionList", "/api/session-list", {
+      query: { source: Schema.optional(Schema.String) },
+      success: SessionList,
+      error: listenerErrors,
+    }),
+    HttpApiEndpoint.post("submit", "/api/submissions", {
+      payload: Submission,
+      success: Receipt.pipe(HttpApiSchema.status(202)),
+      error: [...listenerErrors, NotFound, Conflict, RateLimited],
+    }),
+    HttpApiEndpoint.get("receipt", "/api/submissions/:id", {
+      params: requestParams,
+      success: Receipt,
+      error: [...listenerErrors, NotFound],
+    }),
+    HttpApiEndpoint.get("approvals", "/api/approvals", {
+      success: Schema.Array(InboxApproval),
+      error: listenerErrors,
+    }),
+    HttpApiEndpoint.post("decide", "/api/approvals/:id", {
+      params: requestParams,
+      payload: Decision,
+      success: DecisionResult,
+      error: [...listenerErrors, NotFound],
+    }),
+    HttpApiEndpoint.get("snapshot", "/api/sessions/:id", {
+      params: sessionParams,
+      success: ChatSnapshot,
+      error: [...listenerErrors, NotFound],
+    }),
+    HttpApiEndpoint.post("stop", "/api/sessions/:id/stop", {
+      params: sessionParams,
+      success: Ok,
+      error: listenerErrors,
+    }),
+    HttpApiEndpoint.delete("remove", "/api/sessions/:id", {
+      params: sessionParams,
+      success: Ok,
+      error: [...listenerErrors, NotFound, Conflict],
+    }),
+  )
+  .annotateMerge(OpenApi.annotations({ title: "Chat" })) {}
+
+// The listener handles sign-in and event streams itself, so these groups are documented but
+// not served through HttpApi.
+export class AuthGroup extends HttpApiGroup.make("auth", { topLevel: true })
+  .add(
+    HttpApiEndpoint.post("login", "/api/login", {
+      payload: Login,
+      success: Ok,
+      error: [...listenerErrors, RateLimited],
+    }),
+    HttpApiEndpoint.post("logout", "/api/logout", { success: Ok, error: listenerErrors }),
+  )
+  .annotateMerge(OpenApi.annotations({ title: "Sign in" })) {}
+
+export class EventsGroup extends HttpApiGroup.make("events", { topLevel: true })
+  .add(
+    HttpApiEndpoint.get("events", "/api/sessions/:id/events", {
+      params: sessionParams,
+      success: HttpApiSchema.StreamSse({
+        events: Schema.Struct({ data: Schema.fromJsonString(ChatSnapshot) }),
+      }),
+      error: [...listenerErrors, NotFound, RateLimited],
+    }),
+  )
+  .annotateMerge(OpenApi.annotations({ title: "Events" })) {}
+
+/** The complete Poppet HTTP API, as published in the OpenAPI document. */
+export class Api extends HttpApi.make("poppet")
+  .add(AuthGroup)
+  .add(ChatGroup)
+  .add(EventsGroup)
+  .annotate(HttpApi.ParseOptions, { onExcessProperty: "error" })
+  .annotate(HttpApi.HeadersParseOptions, {})
+  .annotateMerge(
+    OpenApi.annotations({
+      title: "Poppet API",
+      description:
+        "Chat with Poppet, follow replies, and decide approvals. Sign in with POST /api/login to receive an HttpOnly session cookie, then send it with every request. Non-GET requests must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message.",
+    }),
+  ) {}
+
+/** The routes the listener serves through HttpApi. */
+export class ServedApi extends HttpApi.make("poppet")
+  .add(ChatGroup)
+  .annotate(HttpApi.ParseOptions, { onExcessProperty: "error" })
+  .annotate(HttpApi.HeadersParseOptions, {}) {}
+
+export const failureStatusOf = (error: ApiFailure) =>
+  [...failureStatus].find(([failure]) => error instanceof failure)?.[1] ?? 500;

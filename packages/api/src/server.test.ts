@@ -31,7 +31,7 @@ import { SqlClient } from "effect/sql";
 
 import { WebChat, WebChatLive } from "#src/chat";
 import type { InboxApproval, Receipt, SessionList } from "#src/protocol";
-import { loadWebAssets, webHandler, WebSettings } from "#src/server";
+import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
 
 const accessKey = "test-only-web-chat-key-with-at-least-32-characters";
@@ -45,6 +45,11 @@ const settings: WebSettings = {
 
 // SAFETY: Each caller names the response type that the route under test returns.
 const json = <T>(response: Response) => response.json() as Promise<T>;
+
+const failureOf = async (response: Response) => [
+  response.status,
+  (await json<{ code: string; message: string }>(response)).code,
+];
 
 const storeLayer = (directory: string) => {
   const config = Layer.succeed(AppConfig, {
@@ -689,6 +694,53 @@ describe("web chat", () => {
       await app.send("/api/logout", {}, cookie);
       expect((await app.send("/api/sessions", undefined, cookie)).status).toBe(401);
       expect(app.state.calls).toBe(0);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when a request fails, answers with a stable code and serves the OpenAPI document without sign-in", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
+    const app = await fixture(directory);
+
+    try {
+      const document = await app.send("/api/openapi.json");
+      expect(document.status).toBe(200);
+      expect(await document.json()).toEqual(openApiDocument);
+
+      expect(await failureOf(await app.send("/api/sessions"))).toEqual([401, "unauthorized"]);
+      expect(await failureOf(await app.send("/api/login", { key: "wrong".repeat(10) }))).toEqual([
+        401,
+        "incorrect_access_key",
+      ]);
+      expect(
+        await failureOf(await app.send("/api/logout", {}, "", "https://evil.example")),
+      ).toEqual([403, "forbidden"]);
+
+      const cookie = await app.login();
+      expect(await failureOf(await app.send("/api/submissions", { id: "short" }, cookie))).toEqual([
+        400,
+        "invalid_request",
+      ]);
+      expect(await failureOf(await app.send("/api/missing", undefined, cookie))).toEqual([
+        404,
+        "not_found",
+      ]);
+      expect(await failureOf(await app.send("/api/sessions/missing", undefined, cookie))).toEqual([
+        404,
+        "not_found",
+      ]);
+
+      const submission = { id: randomUUID(), sessionId: null, text: "Hello" };
+      expect((await app.send("/api/submissions", submission, cookie)).status).toBe(202);
+      expect(
+        await failureOf(
+          await app.send("/api/submissions", { ...submission, text: "Other" }, cookie),
+        ),
+      ).toEqual([409, "submission_conflict"]);
+      await app.runtime.runPromise(Deferred.succeed(app.release, undefined));
+      await app.settled(submission.id);
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });

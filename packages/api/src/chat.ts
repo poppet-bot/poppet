@@ -12,7 +12,6 @@ import {
   Clock,
   Cause,
   Context,
-  Data,
   Effect,
   Exit,
   Fiber,
@@ -23,7 +22,9 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { Conflict, NotFound, RateLimited } from "#src/contract";
 import type {
+  DecisionResult,
   SessionList,
   ChatApproval,
   InboxApproval,
@@ -32,21 +33,6 @@ import type {
   Receipt,
   Submission,
 } from "#src/protocol";
-
-export class WebChatError extends Data.TaggedError("WebChatError")<{
-  readonly status: number;
-  readonly message: string;
-}> {}
-
-export const SubmissionBody = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/)),
-  sessionId: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/))),
-  text: Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(32_768),
-    Schema.makeFilter((text) => text.trim().length > 0),
-  ),
-});
 
 const ReceiptRow = Schema.Struct({
   id: Schema.String,
@@ -154,7 +140,7 @@ const makeWebChat = Effect.gen(function* () {
       const session = yield* store.session(id);
 
       if (!session) {
-        return yield* new WebChatError({ status: 404, message: "Conversation not found." });
+        return yield* new NotFound({ code: "not_found", message: "Conversation not found." });
       }
 
       const messages = yield* store.messages(id);
@@ -377,7 +363,7 @@ const makeWebChat = Effect.gen(function* () {
       const approval = yield* store.approval(id);
 
       if (!approval) {
-        return yield* new WebChatError({ status: 404, message: "Approval not found." });
+        return yield* new NotFound({ code: "not_found", message: "Approval not found." });
       }
 
       yield* store.decideApproval(id, {
@@ -388,7 +374,9 @@ const makeWebChat = Effect.gen(function* () {
       });
       yield* store.expireApprovals;
 
-      return { state: (yield* store.approval(id))?.state };
+      const state = (yield* store.approval(id))?.state;
+
+      return (state === undefined ? {} : { state }) satisfies DecisionResult;
     });
 
   const submit = (input: Submission) =>
@@ -401,8 +389,8 @@ const makeWebChat = Effect.gen(function* () {
 
       if (existing) {
         if (existing.fingerprint !== fingerprint) {
-          return yield* new WebChatError({
-            status: 409,
+          return yield* new Conflict({
+            code: "submission_conflict",
             message: "This submission ID already belongs to another message.",
           });
         }
@@ -411,15 +399,15 @@ const makeWebChat = Effect.gen(function* () {
       }
 
       if (input.sessionId && active.has(input.sessionId)) {
-        return yield* new WebChatError({
-          status: 409,
+        return yield* new Conflict({
+          code: "busy",
           message: "Wait for the current reply or stop it before sending.",
         });
       }
 
       if (active.size >= 16) {
-        return yield* new WebChatError({
-          status: 429,
+        return yield* new RateLimited({
+          code: "rate_limited",
           message: "Too many active conversations. Wait for a reply to finish.",
         });
       }
@@ -427,8 +415,8 @@ const makeWebChat = Effect.gen(function* () {
       const model = config.model;
 
       if (!input.sessionId && !model) {
-        return yield* new WebChatError({
-          status: 409,
+        return yield* new Conflict({
+          code: "model_not_set",
           message: "Set a model in Poppet's config.json first.",
         });
       }
@@ -440,7 +428,7 @@ const makeWebChat = Effect.gen(function* () {
             : yield* store.createSession(config.provider, model ?? "");
 
           if (!session) {
-            return yield* new WebChatError({ status: 404, message: "Conversation not found." });
+            return yield* new NotFound({ code: "not_found", message: "Conversation not found." });
           }
 
           const runs = yield* store.runs(session.id);
@@ -451,8 +439,8 @@ const makeWebChat = Effect.gen(function* () {
                 run.status === "pending" || run.status === "running" || run.status === "waiting",
             )
           ) {
-            return yield* new WebChatError({
-              status: 409,
+            return yield* new Conflict({
+              code: "busy",
               message: "This conversation already has a reply in progress.",
             });
           }
@@ -480,13 +468,13 @@ const makeWebChat = Effect.gen(function* () {
 
   const remove = (id: string) =>
     Effect.gen(function* () {
-      const busy = new WebChatError({
-        status: 409,
+      const busy = new Conflict({
+        code: "busy",
         message: "Stop the current reply before deleting this conversation.",
       });
 
       if (!(yield* store.session(id))) {
-        return yield* new WebChatError({ status: 404, message: "Conversation not found." });
+        return yield* new NotFound({ code: "not_found", message: "Conversation not found." });
       }
 
       if (active.has(id)) {

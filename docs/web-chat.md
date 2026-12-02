@@ -8,18 +8,20 @@ agent, so web replies follow the same slots, budgets, and tool rules as other
 chat. The [user guide](https://poppet.bot/docs/web-chat/) covers setup and the
 reverse proxy.
 
-| Path                                   | Owns                                                          |
-| -------------------------------------- | ------------------------------------------------------------- |
-| `packages/api/src/server.ts`           | The listener, authentication, assets, and API routes          |
-| `packages/api/src/chat.ts`             | Submission receipts, runs, snapshots, stop, and delete        |
-| `packages/api/src/protocol.ts`         | The protocol types shared with clients                        |
-| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                   |
-| `apps/web/src/api/`                    | The browser HTTP client                                       |
-| `apps/web/src/stores/`                 | Nanostores chat state                                         |
-| `apps/web/src/components/`             | UI in `auth/`, `chat/`, and `shared/`, one component per file |
-| `apps/web/src/app/`                    | The app and its DOM tests                                     |
-| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                        |
-| `apps/web/src/main.tsx`                | The browser entry point                                       |
+| Path                                   | Owns                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------- |
+| `packages/api/src/server.ts`           | The listener, authentication, assets, sign-in, events, and route handlers |
+| `packages/api/src/chat.ts`             | Submission receipts, runs, snapshots, stop, and delete                    |
+| `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                 |
+| `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                          |
+| `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                     |
+| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                               |
+| `apps/web/src/api/`                    | The browser HTTP client                                                   |
+| `apps/web/src/stores/`                 | Nanostores chat state                                                     |
+| `apps/web/src/components/`             | UI in `auth/`, `chat/`, and `shared/`, one component per file             |
+| `apps/web/src/app/`                    | The app and its DOM tests                                                 |
+| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                                    |
+| `apps/web/src/main.tsx`                | The browser entry point                                                   |
 
 Chat components are grouped into `sidebar/`, `transcript/`, and `composer/`.
 
@@ -80,6 +82,7 @@ why and keeps running everything else.
 | `GET /api/submissions/<id>`             | Read a submission receipt, or 404                              |
 | `GET /api/sessions/<id>`                | A conversation snapshot                                        |
 | `GET /api/sessions/<id>/events`         | Server-sent snapshots                                          |
+| `GET /api/openapi.json`                 | The OpenAPI document. Needs no sign-in.                        |
 | `POST /api/sessions/<id>/stop`          | Stop a web-started reply                                       |
 | `DELETE /api/sessions/<id>`             | Delete a session. 404 if unknown, 409 while a reply runs.      |
 
@@ -87,6 +90,40 @@ The API never exposes credentials, continuation, or the worker socket. The
 sidebar filters on `sessions.origin`, which store migration 6 added: `chat`,
 `scheduled`, or `gateway:<id>`. `all` lists every origin. A
 task that delivers to a gateway still counts as a scheduled session.
+
+### Contract
+
+`contract.ts` defines every route with Effect `HttpApi`, using the schemas in
+`protocol.ts`. The listener serves the chat routes through `HttpApi`, which
+decodes parameters and bodies, rejects unknown body properties, and encodes every
+response through its schema. Sign-in, sign-out, and the event stream stay in the
+listener, because they need cookies, client addresses, and a long-lived stream.
+They are still part of the contract, so the OpenAPI document covers them.
+
+The listener checks the host, origin, session, and body size and deadline before
+any route runs. It then forwards the body it read to `HttpApi`.
+
+After changing the contract, run `bun run --cwd packages/api openapi` and commit
+`openapi.json`. A test fails while the checked-in copy differs from the contract.
+
+### Errors
+
+Every error is JSON with a stable `code` and a readable `message`:
+
+| Status | Code                                           |
+| ------ | ---------------------------------------------- |
+| 400    | `invalid_request`                              |
+| 401    | `unauthorized`, `incorrect_access_key`         |
+| 403    | `forbidden`                                    |
+| 404    | `not_found`                                    |
+| 408    | `request_timeout`                              |
+| 409    | `busy`, `submission_conflict`, `model_not_set` |
+| 413    | `request_too_large`                            |
+| 415    | `unsupported_media_type`                       |
+| 429    | `rate_limited`                                 |
+| 500    | `internal`                                     |
+
+Clients branch on `code`. Messages may change.
 
 ## Submissions and runs
 
