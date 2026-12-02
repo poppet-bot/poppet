@@ -53,3 +53,5 @@ export {
   deriveMCPRule,
   describeApprovalRule,
 } from "#src/approvals/approval-rules";
+
+export { formatConversation, summarizeRequest } from "#src/approvals/approval-summary";
