@@ -322,7 +322,7 @@ export const webHandler = (
       return failure(403, "forbidden", "Unexpected origin.");
     }
 
-    if (request.method === "GET" && url.pathname === "/api/openapi.json") {
+    if (request.method === "GET" && url.pathname === "/api/v1/openapi.json") {
       return Response.json(openApiDocument);
     }
 
@@ -355,7 +355,7 @@ export const webHandler = (
 
     const authenticated = () => token !== undefined && (logins.get(token) ?? 0) > Date.now();
 
-    if (request.method === "POST" && url.pathname === "/api/login") {
+    if (request.method === "POST" && url.pathname === "/api/v1/login") {
       if (now - globalAttempts.windowStarted >= 60_000) {
         globalAttempts = { count: 0, windowStarted: now };
       }
@@ -402,7 +402,7 @@ export const webHandler = (
       return failure(401, "unauthorized", "Sign in to Poppet.");
     }
 
-    if (request.method === "POST" && url.pathname === "/api/logout") {
+    if (request.method === "POST" && url.pathname === "/api/v1/logout") {
       if (token) {
         logins.delete(token);
       }
@@ -410,7 +410,7 @@ export const webHandler = (
       return Response.json(ok, { headers: { "set-cookie": cookie("", 0) } });
     }
 
-    const id = /^\/api\/sessions\/([^/]+)\/events$/.exec(url.pathname)?.[1];
+    const id = /^\/api\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname)?.[1];
 
     if (request.method === "GET" && id !== undefined) {
       if (!Schema.is(SessionId)(id)) {

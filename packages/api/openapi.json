@@ -3,10 +3,10 @@
   "info": {
     "title": "Poppet API",
     "version": "0.0.1",
-    "description": "Chat with Poppet, follow replies, and decide approvals. Sign in with POST /api/login to receive an HttpOnly session cookie, then send it with every request. Non-GET requests must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message."
+    "description": "Chat with Poppet, follow replies, and decide approvals. Sign in with POST /api/v1/login to receive an HttpOnly session cookie, then send it with every request. Non-GET requests must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message."
   },
   "paths": {
-    "/api/login": {
+    "/api/v1/login": {
       "post": {
         "tags": ["Sign in"],
         "operationId": "login",
@@ -116,7 +116,7 @@
         }
       }
     },
-    "/api/logout": {
+    "/api/v1/logout": {
       "post": {
         "tags": ["Sign in"],
         "operationId": "logout",
@@ -206,7 +206,7 @@
         }
       }
     },
-    "/api/sessions": {
+    "/api/v1/sessions": {
       "get": {
         "tags": ["Chat"],
         "operationId": "sessions",
@@ -299,7 +299,7 @@
         }
       }
     },
-    "/api/session-list": {
+    "/api/v1/session-list": {
       "get": {
         "tags": ["Chat"],
         "operationId": "sessionList",
@@ -398,7 +398,7 @@
         }
       }
     },
-    "/api/submissions": {
+    "/api/v1/submissions": {
       "post": {
         "tags": ["Chat"],
         "operationId": "submit",
@@ -528,7 +528,7 @@
         }
       }
     },
-    "/api/submissions/{id}": {
+    "/api/v1/submissions/{id}": {
       "get": {
         "tags": ["Chat"],
         "operationId": "receipt",
@@ -637,7 +637,7 @@
         }
       }
     },
-    "/api/approvals": {
+    "/api/v1/approvals": {
       "get": {
         "tags": ["Chat"],
         "operationId": "approvals",
@@ -730,7 +730,7 @@
         }
       }
     },
-    "/api/approvals/{id}": {
+    "/api/v1/approvals/{id}": {
       "post": {
         "tags": ["Chat"],
         "operationId": "decide",
@@ -849,7 +849,7 @@
         }
       }
     },
-    "/api/sessions/{id}": {
+    "/api/v1/sessions/{id}": {
       "get": {
         "tags": ["Chat"],
         "operationId": "snapshot",
@@ -1075,7 +1075,7 @@
         }
       }
     },
-    "/api/sessions/{id}/stop": {
+    "/api/v1/sessions/{id}/stop": {
       "post": {
         "tags": ["Chat"],
         "operationId": "stop",
@@ -1174,7 +1174,7 @@
         }
       }
     },
-    "/api/sessions/{id}/events": {
+    "/api/v1/sessions/{id}/events": {
       "get": {
         "tags": ["Events"],
         "operationId": "events",

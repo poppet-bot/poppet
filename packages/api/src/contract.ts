@@ -127,46 +127,46 @@ const requestParams = { id: RequestId };
 
 export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
   .add(
-    HttpApiEndpoint.get("sessions", "/api/sessions", {
+    HttpApiEndpoint.get("sessions", "/api/v1/sessions", {
       success: Schema.Array(ChatSession),
       error: listenerErrors,
     }),
-    HttpApiEndpoint.get("sessionList", "/api/session-list", {
+    HttpApiEndpoint.get("sessionList", "/api/v1/session-list", {
       query: { source: Schema.optional(Schema.String) },
       success: SessionList,
       error: listenerErrors,
     }),
-    HttpApiEndpoint.post("submit", "/api/submissions", {
+    HttpApiEndpoint.post("submit", "/api/v1/submissions", {
       payload: Submission,
       success: Receipt.pipe(HttpApiSchema.status(202)),
       error: [...listenerErrors, NotFound, Conflict, RateLimited],
     }),
-    HttpApiEndpoint.get("receipt", "/api/submissions/:id", {
+    HttpApiEndpoint.get("receipt", "/api/v1/submissions/:id", {
       params: requestParams,
       success: Receipt,
       error: [...listenerErrors, NotFound],
     }),
-    HttpApiEndpoint.get("approvals", "/api/approvals", {
+    HttpApiEndpoint.get("approvals", "/api/v1/approvals", {
       success: Schema.Array(InboxApproval),
       error: listenerErrors,
     }),
-    HttpApiEndpoint.post("decide", "/api/approvals/:id", {
+    HttpApiEndpoint.post("decide", "/api/v1/approvals/:id", {
       params: requestParams,
       payload: Decision,
       success: DecisionResult,
       error: [...listenerErrors, NotFound],
     }),
-    HttpApiEndpoint.get("snapshot", "/api/sessions/:id", {
+    HttpApiEndpoint.get("snapshot", "/api/v1/sessions/:id", {
       params: sessionParams,
       success: ChatSnapshot,
       error: [...listenerErrors, NotFound],
     }),
-    HttpApiEndpoint.post("stop", "/api/sessions/:id/stop", {
+    HttpApiEndpoint.post("stop", "/api/v1/sessions/:id/stop", {
       params: sessionParams,
       success: Ok,
       error: listenerErrors,
     }),
-    HttpApiEndpoint.delete("remove", "/api/sessions/:id", {
+    HttpApiEndpoint.delete("remove", "/api/v1/sessions/:id", {
       params: sessionParams,
       success: Ok,
       error: [...listenerErrors, NotFound, Conflict],
@@ -178,18 +178,18 @@ export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
 // not served through HttpApi.
 export class AuthGroup extends HttpApiGroup.make("auth", { topLevel: true })
   .add(
-    HttpApiEndpoint.post("login", "/api/login", {
+    HttpApiEndpoint.post("login", "/api/v1/login", {
       payload: Login,
       success: Ok,
       error: [...listenerErrors, RateLimited],
     }),
-    HttpApiEndpoint.post("logout", "/api/logout", { success: Ok, error: listenerErrors }),
+    HttpApiEndpoint.post("logout", "/api/v1/logout", { success: Ok, error: listenerErrors }),
   )
   .annotateMerge(OpenApi.annotations({ title: "Sign in" })) {}
 
 export class EventsGroup extends HttpApiGroup.make("events", { topLevel: true })
   .add(
-    HttpApiEndpoint.get("events", "/api/sessions/:id/events", {
+    HttpApiEndpoint.get("events", "/api/v1/sessions/:id/events", {
       params: sessionParams,
       success: HttpApiSchema.StreamSse({
         events: Schema.Struct({ data: Schema.fromJsonString(ChatSnapshot) }),
@@ -210,7 +210,7 @@ export class Api extends HttpApi.make("poppet")
     OpenApi.annotations({
       title: "Poppet API",
       description:
-        "Chat with Poppet, follow replies, and decide approvals. Sign in with POST /api/login to receive an HttpOnly session cookie, then send it with every request. Non-GET requests must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message.",
+        "Chat with Poppet, follow replies, and decide approvals. Sign in with POST /api/v1/login to receive an HttpOnly session cookie, then send it with every request. Non-GET requests must send an Origin header equal to the configured origin. Errors are JSON objects with a stable code and a readable message.",
     }),
   ) {}
 

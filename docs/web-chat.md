@@ -72,20 +72,22 @@ why and keeps running everything else.
 
 ## API
 
-| Route                                   | Purpose                                                        |
-| --------------------------------------- | -------------------------------------------------------------- |
-| `POST /api/login`, `POST /api/logout`   | Sign in and out                                                |
-| `GET /api/sessions`                     | Every session, most recent first                               |
-| `GET /api/session-list?source=<origin>` | Sessions with one origin, plus the gateways that have sessions |
-| `POST /api/submissions`                 | Submit a message with a client ID. Returns 202.                |
-| `GET /api/approvals`                    | List pending approvals across all conversations                |
-| `POST /api/approvals/<id>`              | Decide an approval and return the stored outcome               |
-| `GET /api/submissions/<id>`             | Read a submission receipt, or 404                              |
-| `GET /api/sessions/<id>`                | A conversation snapshot                                        |
-| `GET /api/sessions/<id>/events`         | Server-sent snapshots                                          |
-| `GET /api/openapi.json`                 | The OpenAPI document. Needs no sign-in.                        |
-| `POST /api/sessions/<id>/stop`          | Stop a web-started reply                                       |
-| `DELETE /api/sessions/<id>`             | Delete a session. 404 if unknown, 409 while a reply runs.      |
+Every route is versioned under `/api/v1`. A breaking change gets a new version.
+
+| Route                                       | Purpose                                                        |
+| ------------------------------------------- | -------------------------------------------------------------- |
+| `POST /api/v1/login`, `POST /api/v1/logout` | Sign in and out                                                |
+| `GET /api/v1/sessions`                      | Every session, most recent first                               |
+| `GET /api/v1/session-list?source=<origin>`  | Sessions with one origin, plus the gateways that have sessions |
+| `POST /api/v1/submissions`                  | Submit a message with a client ID. Returns 202.                |
+| `GET /api/v1/approvals`                     | List pending approvals across all conversations                |
+| `POST /api/v1/approvals/<id>`               | Decide an approval and return the stored outcome               |
+| `GET /api/v1/submissions/<id>`              | Read a submission receipt, or 404                              |
+| `GET /api/v1/sessions/<id>`                 | A conversation snapshot                                        |
+| `GET /api/v1/sessions/<id>/events`          | Server-sent snapshots                                          |
+| `GET /api/v1/openapi.json`                  | The OpenAPI document. Needs no sign-in.                        |
+| `POST /api/v1/sessions/<id>/stop`           | Stop a web-started reply                                       |
+| `DELETE /api/v1/sessions/<id>`              | Delete a session. 404 if unknown, 409 while a reply runs.      |
 
 The API never exposes credentials, continuation, or the worker socket. The
 sidebar filters on `sessions.origin`, which store migration 6 added: `chat`,

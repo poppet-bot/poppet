@@ -193,11 +193,11 @@ test("preserves ambiguous submissions and recovers with the same identifier with
     input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1],
   ) => {
-    if (input === "/api/session-list?source=chat") {
+    if (input === "/api/v1/session-list?source=chat") {
       return sessionList();
     }
 
-    if (input === "/api/submissions" && init?.body) {
+    if (input === "/api/v1/submissions" && init?.body) {
       submissions.push(JSON.parse(String(init.body)));
       throw new Error("Connection lost");
     }
@@ -341,17 +341,17 @@ test("when switching sidebar filters, keeps the open chat and ignores late resul
   let finishTasks!: (response: Response) => void;
 
   const fakeFetch = async (input: Parameters<typeof fetch>[0]) => {
-    if (input === "/api/session-list?source=scheduled") {
+    if (input === "/api/v1/session-list?source=scheduled") {
       return new Promise<Response>((resolve) => {
         finishTasks = resolve;
       });
     }
 
-    if (input === "/api/session-list?source=gateway%3Aslack") {
+    if (input === "/api/v1/session-list?source=gateway%3Aslack") {
       return sessionList([chatSession("Slack thread")], ["slack"]);
     }
 
-    if (input === "/api/session-list?source=chat") {
+    if (input === "/api/v1/session-list?source=chat") {
       return sessionList([chatSession("direct")], ["slack"]);
     }
 
@@ -392,7 +392,7 @@ test("when switching sidebar filters, keeps the open chat and ignores late resul
     expect(root.querySelector("nav")?.textContent).toBe("Slack thread");
     expect(location.pathname).toBe("/chat/direct");
     expect(composer.value).toBe("Draft for direct");
-    expect(streams).toEqual(["/api/sessions/direct/events"]);
+    expect(streams).toEqual(["/api/v1/sessions/direct/events"]);
 
     const newChat = [...root.querySelectorAll("button")].find(
       (button) => button.textContent === "+ New conversation",
@@ -424,7 +424,7 @@ test("sign-out ignores a late session query and sign-in fetches fresh history", 
   let requests = 0;
 
   const fakeFetch = async (input: Parameters<typeof fetch>[0]) => {
-    if (input === "/api/session-list?source=chat") {
+    if (input === "/api/v1/session-list?source=chat") {
       requests++;
 
       if (requests === 1) {
@@ -510,21 +510,21 @@ test("duplicate sends are throttled and navigation closes streams without stoppi
   const fakeFetch = async (input: Parameters<typeof fetch>[0]) => {
     requests.push(String(input));
 
-    if (input === "/api/session-list?source=chat") {
+    if (input === "/api/v1/session-list?source=chat") {
       return sessionList();
     }
 
-    if (String(input).startsWith("/api/submissions/")) {
+    if (String(input).startsWith("/api/v1/submissions/")) {
       return Response.json({ sessionId: "second", status: "accepted", error: null });
     }
 
-    if (input === "/api/sessions/second") {
+    if (input === "/api/v1/sessions/second") {
       return new Promise<Response>((resolve) => {
         probes.push(resolve);
       });
     }
 
-    if (input === "/api/submissions") {
+    if (input === "/api/v1/submissions") {
       return new Promise<Response>((resolve) => {
         resolveSubmission = resolve;
       });
@@ -544,7 +544,7 @@ test("duplicate sends are throttled and navigation closes streams without stoppi
     store.set("drafts", { new: "Hello" });
     store.send();
     store.send();
-    expect(requests.filter((path) => path === "/api/submissions")).toHaveLength(1);
+    expect(requests.filter((path) => path === "/api/v1/submissions")).toHaveLength(1);
     store.set("drafts", { new: "Next message" });
     resolveSubmission(Response.json({ sessionId: "first" }));
     await flush();
@@ -567,7 +567,7 @@ test("duplicate sends are throttled and navigation closes streams without stoppi
     await store.forget();
     expect(store.$state.get().pending).toBeNull();
     expect(store.$state.get().sessionId).toBe("second");
-    expect(requests.filter((path) => path === "/api/submissions")).toHaveLength(1);
+    expect(requests.filter((path) => path === "/api/v1/submissions")).toHaveLength(1);
     streams[1]!.readyState = 0;
     streams[1]!.dispatchEvent(new dom.window.Event("error"));
     streams[1]!.readyState = FakeEvents.CLOSED;
@@ -608,13 +608,13 @@ test("submission rejection and explicit recovery forgetting unlock the composer 
   const submission = { id: crypto.randomUUID(), sessionId: null, text: "Keep my draft" };
 
   const fakeFetch = async (input: Parameters<typeof fetch>[0]) => {
-    if (input === "/api/session-list?source=chat") {
+    if (input === "/api/v1/session-list?source=chat") {
       return sessionList();
     }
 
     return Response.json(
       { message: "Unavailable" },
-      { status: input === "/api/submissions" ? status : receiptStatus },
+      { status: input === "/api/v1/submissions" ? status : receiptStatus },
     );
   };
 
@@ -652,13 +652,13 @@ test("when signing out during a send, clears the message, unlocks sign-in, and k
   const submits: Array<(response: Response) => void> = [];
 
   const fakeFetch = async (input: Parameters<typeof fetch>[0]) => {
-    if (input === "/api/submissions") {
+    if (input === "/api/v1/submissions") {
       return new Promise<Response>((resolve) => {
         submits.push(resolve);
       });
     }
 
-    return input === "/api/session-list?source=chat" ? sessionList() : Response.json({});
+    return input === "/api/v1/session-list?source=chat" ? sessionList() : Response.json({});
   };
 
   globalThis.fetch = Object.assign(fakeFetch, { preconnect: originalFetch.preconnect });
@@ -699,7 +699,7 @@ test("successful polling clears only refresh errors and expired sign-out clears 
   let failRefresh = true;
 
   const fakeFetch = async (input: Parameters<typeof fetch>[0]) => {
-    if (input === "/api/logout") {
+    if (input === "/api/v1/logout") {
       return Response.json({ message: "Sign in" }, { status: 401 });
     }
 
@@ -769,7 +769,7 @@ test("deleting a conversation asks first, keeps it on refusal and leaves it afte
       return Response.json({ message: "Stop the current reply first." }, { status: deleteStatus });
     }
 
-    if (input === "/api/session-list?source=chat") {
+    if (input === "/api/v1/session-list?source=chat") {
       return sessionList(deleteStatus === 200 ? [] : [session]);
     }
 
@@ -799,7 +799,7 @@ test("deleting a conversation asks first, keeps it on refusal and leaves it afte
     expect(deletes).toEqual([]);
 
     await store.remove();
-    expect(deletes).toEqual(["/api/sessions/old"]);
+    expect(deletes).toEqual(["/api/v1/sessions/old"]);
     expect(store.$state.get().sessionId).toBe("old");
     expect(store.$state.get().error).toBe("Stop the current reply first.");
 
@@ -855,7 +855,7 @@ test("when navigating to the current session, avoids duplicate history entries a
   Object.defineProperty(globalThis, "EventSource", { configurable: true, value: FakeEvents });
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0]) => {
-      if (input === "/api/session-list?source=chat") {
+      if (input === "/api/v1/session-list?source=chat") {
         return sessionList();
       }
 
@@ -921,13 +921,13 @@ test("when a pending approval is expanded and denied, shows the command and refr
   };
 
   const fakeFetch = async (path: RequestInfo | URL, init?: RequestInit) => {
-    if (path === "/api/approvals/request" && init?.method === "POST") {
+    if (path === "/api/v1/approvals/request" && init?.method === "POST") {
       decisions.push(String(init.body));
 
       return Response.json({ state: "denied" });
     }
 
-    if (path === "/api/approvals") {
+    if (path === "/api/v1/approvals") {
       return Response.json(decisions.length ? [] : [item]);
     }
 
