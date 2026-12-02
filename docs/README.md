@@ -55,4 +55,4 @@ when behaviour changes, and the website page when users would notice.
 - [OpenRouter](providers/openrouter.md): catalog capabilities and routing rules.
 - [Gemini](providers/gemini.md): catalog filtering, native streaming, and thought signatures.
 
-Planned work is tracked in [GitHub issues](https://github.com/poppet-run/poppet/issues).
+Planned work is tracked in [GitHub issues](https://github.com/poppet-bot/poppet/issues).

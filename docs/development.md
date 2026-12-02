@@ -281,7 +281,7 @@ Automated tests use local fixtures and controlled providers. They do not contact
 live account, a real messaging platform, or a real MCP server, and they do not
 exercise launchd, systemd, or physical sleep. Run the manual checks below for
 changes in those areas. Planned work is tracked in
-[GitHub issues](https://github.com/poppet-run/poppet/issues).
+[GitHub issues](https://github.com/poppet-bot/poppet/issues).
 
 ### Manual live test checklist
 

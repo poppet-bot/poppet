@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   test:
-    uses: poppet-run/workflows/.github/workflows/test.yml@main
+    uses: poppet-bot/workflows/.github/workflows/test.yml@main
