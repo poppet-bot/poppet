@@ -6,7 +6,7 @@ A skill is an owner-written Markdown procedure at
 `<POPPET_DATA_DIR>/skills/<name>/SKILL.md`. A run gets a skill in one of three
 ways: selected when a session or task is created, named with `$name` in a
 message, or read by the model from the skill index. A skill adds instructions
-and never adds permissions. The [user guide](https://poppet.run/docs/skills/)
+and never adds permissions. The [user guide](https://poppet.bot/docs/skills/)
 covers writing skills.
 
 | Module                                        | Owns                                                    |

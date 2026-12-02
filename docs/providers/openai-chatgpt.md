@@ -4,7 +4,7 @@
 
 `openai-chatgpt` signs in with OAuth and runs ChatGPT subscription inference over
 streamed Responses requests. It needs no API key or client secret. The package is
-`@poppet/provider-openai`. The [user guide](https://poppet.run/docs/providers/openai-chatgpt/)
+`@poppet/provider-openai`. The [user guide](https://poppet.bot/docs/providers/openai-chatgpt/)
 covers sign-in. See [providers](../providers.md) for the shared contract.
 
 | Path                  | Owns                                                       |

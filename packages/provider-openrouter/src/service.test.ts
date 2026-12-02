@@ -399,7 +399,7 @@ describe("makeOpenRouterProvider", () => {
       expect(outgoing.body.models).toBeUndefined();
       expect(outgoing.headers.get("authorization")).toBe("Bearer router-test-secret");
       expect(outgoing.headers.get("user-agent")).toBe("poppet/0.0.0");
-      expect(outgoing.headers.get("http-referer")).toBe("https://poppet.run");
+      expect(outgoing.headers.get("http-referer")).toBe("https://poppet.bot");
       expect(outgoing.headers.get("x-openrouter-title")).toBe("Poppet");
       expect(outgoing.headers.get("x-opencode-session")).toBeNull();
     }

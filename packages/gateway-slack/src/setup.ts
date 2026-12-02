@@ -53,7 +53,7 @@ const prompt = Effect.gen(function* () {
   yield* Console.log(
     [
       "Create an app at https://api.slack.com/apps with Socket Mode on, add its bot scopes, install it, and invite it to the home channel.",
-      "Guide, including the scopes Poppet needs: https://poppet.run/docs/gateways/slack/",
+      "Guide, including the scopes Poppet needs: https://poppet.bot/docs/gateways/slack/",
       "Only the configured owner can invoke Poppet; channel members can read its replies.",
     ].join("\n"),
   );

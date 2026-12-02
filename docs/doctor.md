@@ -4,7 +4,7 @@
 
 `poppet doctor` inspects a data directory without changing it and suggests next
 steps. `--json` returns the same checks and exit code for scripts. The
-[user guide](https://poppet.run/docs/doctor/) explains the report.
+[user guide](https://poppet.bot/docs/doctor/) explains the report.
 
 | Module                                    | Owns                                              |
 | ----------------------------------------- | ------------------------------------------------- |

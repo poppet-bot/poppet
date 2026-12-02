@@ -11,7 +11,7 @@ allowed local and HTTP MCP tools, and run scheduled tasks through a shared backg
 
 ## Documentation
 
-Setup and user guides are at [poppet.run/docs](https://poppet.run/docs/). To work on
+Setup and user guides are at [poppet.bot/docs](https://poppet.bot/docs/). To work on
 Poppet itself, start with the [engineering notes](docs/README.md).
 
 ## Licence

@@ -5,7 +5,7 @@
 `apps/cli` is the `poppet` command. `cli.ts` assembles the command tree with
 `effect/cli`, and each command with supporting modules lives in
 `src/commands/<command>/`, with `command.ts` defining its subcommands. `main.ts`
-runs the Effect runtime. The [command reference](https://poppet.run/docs/cli/)
+runs the Effect runtime. The [command reference](https://poppet.bot/docs/cli/)
 lists every command for users.
 
 ## Arguments

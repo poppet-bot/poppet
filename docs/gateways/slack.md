@@ -5,7 +5,7 @@
 `@poppet/gateway-slack` connects one Slack workspace over an outbound Socket Mode
 connection and the Web API, with `@slack/socket-mode` 3.2.0 and
 `@slack/web-api` 8.5.0. No public webhook is needed. The
-[user guide](https://poppet.run/docs/gateways/slack/) covers app setup and scopes.
+[user guide](https://poppet.bot/docs/gateways/slack/) covers app setup and scopes.
 See [gateways](../gateways.md) for the shared contract.
 
 | Module            | Owns                                                          |

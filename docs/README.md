@@ -4,7 +4,7 @@
 
 These pages are for people and agents changing Poppet. They record behaviour that
 must hold, where the code for it lives, and how to check a change. User guides
-are at [poppet.run/docs](https://poppet.run/docs/). Update the matching page here
+are at [poppet.bot/docs](https://poppet.bot/docs/). Update the matching page here
 when behaviour changes, and the website page when users would notice.
 
 ## Start here

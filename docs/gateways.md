@@ -7,7 +7,7 @@ authorization, conversation bindings, the durable inbox, approvals, and reply
 delivery. Adapter packages own one platform each. Discord, Slack, and Telegram
 are bundled. Adapter notes are in [Discord](gateways/discord.md),
 [Slack](gateways/slack.md), and [Telegram](gateways/telegram.md). The
-[user guide](https://poppet.run/docs/gateways/) covers platform setup.
+[user guide](https://poppet.bot/docs/gateways/) covers platform setup.
 
 Gateways run inside the [worker](worker.md#host) and share its store, memory,
 model resolver, and agent slots with CLI, web, and scheduled requests. They never

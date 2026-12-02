@@ -6,7 +6,7 @@
 every kind of run: CLI, web chat, gateways, and scheduled tasks. There is no
 project-directory restriction, no OS sandbox, and no sudo password. A model
 reviews every invocation before it runs. The
-[user guide](https://poppet.run/docs/commands/) explains this to owners.
+[user guide](https://poppet.bot/docs/commands/) explains this to owners.
 
 | Module                                              | Owns                                                 |
 | --------------------------------------------------- | ---------------------------------------------------- |

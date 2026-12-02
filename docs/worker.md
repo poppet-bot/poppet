@@ -6,7 +6,7 @@
 runs scheduling, the configured gateways, optional web chat, and MCP connections,
 and it serves CLI commands over a Unix socket. On macOS and on Linux with systemd,
 `worker install` registers it as a user login service. The
-[user guide](https://poppet.run/docs/worker/) covers the `worker` commands.
+[user guide](https://poppet.bot/docs/worker/) covers the `worker` commands.
 
 | Module                                     | Owns                                                           |
 | ------------------------------------------ | -------------------------------------------------------------- |

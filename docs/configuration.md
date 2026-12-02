@@ -5,7 +5,7 @@
 Ordinary settings live in `<POPPET_DATA_DIR>/config.json`. Credentials live in
 separate protected files. The environment sets only the data directory and
 credential overrides, so terminal commands and the background worker see the same
-settings. The [user guide](https://poppet.run/docs/configuration/) covers editing
+settings. The [user guide](https://poppet.bot/docs/configuration/) covers editing
 the file.
 
 `packages/config/src/source.ts` reads and decodes the file, including the

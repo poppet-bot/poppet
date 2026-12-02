@@ -4,7 +4,7 @@
 
 A task is a saved prompt with a schedule. The worker runs each due occurrence as
 a fresh scheduled chat run and can deliver the answer to a gateway. The
-[user guide](https://poppet.run/docs/tasks/) covers the `tasks` commands.
+[user guide](https://poppet.bot/docs/tasks/) covers the `tasks` commands.
 
 | Module                                   | Owns                                                             |
 | ---------------------------------------- | ---------------------------------------------------------------- |

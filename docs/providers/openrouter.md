@@ -4,7 +4,7 @@
 
 `openrouter` reuses the Chat Completions adapter from `@poppet/provider/protocol`.
 The package is `@poppet/provider-openrouter`. The
-[user guide](https://poppet.run/docs/providers/openrouter/) covers setup. See
+[user guide](https://poppet.bot/docs/providers/openrouter/) covers setup. See
 [providers](../providers.md) for the shared contract.
 
 ## Discovery

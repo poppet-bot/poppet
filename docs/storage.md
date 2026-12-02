@@ -5,7 +5,7 @@
 Poppet keeps durable state in one SQLite database at
 `<POPPET_DATA_DIR>/store/poppet.sqlite`. Every package that needs tables defines
 and migrates its own, on the one connection that `@poppet/store` opens. The
-[user guide](https://poppet.run/docs/storage/) covers the data directory and
+[user guide](https://poppet.bot/docs/storage/) covers the data directory and
 backups. See [development](development.md#store-migrations) for how to add a
 migration.
 

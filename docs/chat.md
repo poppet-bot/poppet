@@ -5,7 +5,7 @@
 A chat run turns one owner message into one saved answer. The agent in
 `packages/agent` owns runs, context, budgets, and built-in tools. The terminal
 commands live in `apps/cli/src/commands/chat/`. The
-[user guide](https://poppet.run/docs/chat/) covers commands and key bindings.
+[user guide](https://poppet.bot/docs/chat/) covers commands and key bindings.
 
 The CLI runs chat in-process when no worker owns the data directory. Otherwise it
 sends each message to the worker over the [worker socket](worker.md#socket-transport).

@@ -49,7 +49,7 @@ const prompt = Effect.gen(function* () {
   yield* Console.log(
     [
       "Create a bot by messaging @BotFather on Telegram and sending /newbot. To use a group, add the bot to it.",
-      "Guide: https://poppet.run/docs/gateways/telegram/",
+      "Guide: https://poppet.bot/docs/gateways/telegram/",
       "Only the configured owner can invoke Poppet; chat members can read its replies.",
     ].join("\n"),
   );

@@ -21,7 +21,7 @@ export type { HttpFetch } from "@poppet/provider";
 
 const headers = {
   "User-Agent": userAgent,
-  "HTTP-Referer": "https://poppet.run",
+  "HTTP-Referer": "https://poppet.bot",
   "X-OpenRouter-Title": "Poppet",
 };
 

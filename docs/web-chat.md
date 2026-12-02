@@ -5,7 +5,7 @@
 Web chat is a browser client for the worker. The worker serves the built page and
 a chat-only HTTP API when `<data directory>/web.json` exists. Runs use the shared
 agent, so web replies follow the same slots, budgets, and tool rules as other
-chat. The [user guide](https://poppet.run/docs/web-chat/) covers setup and the
+chat. The [user guide](https://poppet.bot/docs/web-chat/) covers setup and the
 reverse proxy.
 
 | Path                                       | Owns                                                          |

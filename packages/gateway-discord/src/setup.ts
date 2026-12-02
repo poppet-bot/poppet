@@ -46,7 +46,7 @@ const prompt = Effect.gen(function* () {
     [
       "Create a bot at https://discord.com/developers/applications, turn on its Message Content intent, and invite it to your server.",
       "To copy IDs, turn on Developer Mode in Discord under Settings > Advanced, then right-click a user, server, or channel.",
-      "Guide: https://poppet.run/docs/gateways/discord/",
+      "Guide: https://poppet.bot/docs/gateways/discord/",
       "Only the configured owner can invoke Poppet; channel members can read its replies.",
     ].join("\n"),
   );

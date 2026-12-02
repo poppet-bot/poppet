@@ -4,7 +4,7 @@
 
 Poppet is an MCP client for local stdio servers and remote Streamable HTTP
 servers. It offers tools that the owner allowed by name in interactive and
-scheduled runs. The [user guide](https://poppet.run/docs/mcp/) covers the `mcp`
+scheduled runs. The [user guide](https://poppet.bot/docs/mcp/) covers the `mcp`
 commands.
 
 `@poppet/mcp` owns the configuration schemas, connections, discovery, schema

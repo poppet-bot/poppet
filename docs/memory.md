@@ -4,7 +4,7 @@
 
 Memory is three inputs that every run reads once at start: the personality in
 `soul.md`, the owner's profile in `profile.md`, and saved facts. The
-[user guide](https://poppet.run/docs/memory/) covers the `memory` commands.
+[user guide](https://poppet.bot/docs/memory/) covers the `memory` commands.
 
 | Module                                     | Owns                                                |
 | ------------------------------------------ | --------------------------------------------------- |

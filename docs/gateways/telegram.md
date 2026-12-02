@@ -5,7 +5,7 @@
 `@poppet/gateway-telegram` calls the Bot API with `fetch` and long polling, holding each poll for
 `timeouts.telegramPollSeconds`, 30 by default. It
 has no SDK dependency and needs no public webhook. The
-[user guide](https://poppet.run/docs/gateways/telegram/) covers bot setup. See
+[user guide](https://poppet.bot/docs/gateways/telegram/) covers bot setup. See
 [gateways](../gateways.md) for the shared contract.
 
 | Module            | Owns                                                        |
