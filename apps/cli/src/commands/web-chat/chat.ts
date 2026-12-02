@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { ActionApproval, Agent } from "@poppet/agent";
+import { ActionApproval, Agent, formatConversation, summarizeRequest } from "@poppet/agent";
 import { AppConfig } from "@poppet/config";
 import { formatApprovalPrompt, gatewaySchema } from "@poppet/gateway";
 import { outputText } from "@poppet/provider";
@@ -31,7 +31,6 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { formatConversation, summarizeRequest } from "#src/commands/approvals/approvals";
 import { removeSessions } from "#src/commands/chat/chat";
 
 export class WebChatError extends Data.TaggedError("WebChatError")<{
