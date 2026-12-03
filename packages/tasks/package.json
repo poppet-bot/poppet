@@ -21,7 +21,7 @@
     "@poppet/provider": "workspace:*",
     "@poppet/store": "workspace:*",
     "@poppet/worker": "workspace:*",
-    "effect": "4.1.6"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@poppet/memory": "workspace:*"

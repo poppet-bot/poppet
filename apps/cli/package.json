@@ -12,7 +12,7 @@
     "test": "bun run --cwd ../web build && bun --no-env-file ../../tools/testing/run.ts"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.1.6",
+    "@effect/platform-bun": "4.2.0",
     "@poppet/agent": "workspace:*",
     "@poppet/api": "workspace:*",
     "@poppet/config": "workspace:*",
@@ -34,7 +34,7 @@
     "@poppet/store": "workspace:*",
     "@poppet/tasks": "workspace:*",
     "@poppet/worker": "workspace:*",
-    "effect": "4.1.6",
+    "effect": "4.2.0",
     "marked": "18.3.0",
     "marked-terminal": "8.0.1",
     "wrap-ansi": "10.0.2"

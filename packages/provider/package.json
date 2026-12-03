@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@poppet/io": "workspace:*",
-    "effect": "4.1.6",
+    "effect": "4.2.0",
     "openai": "7.65.0"
   }
 }
