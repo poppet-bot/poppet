@@ -20,7 +20,7 @@
     "@poppet/provider": "workspace:*",
     "@poppet/sign-in": "workspace:*",
     "effect": "4.2.0",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "openai": "7.68.0"
   }
 }
