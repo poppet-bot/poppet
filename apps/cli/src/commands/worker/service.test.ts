@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Agent, SkillsLive } from "@poppet/agent";
+import { Agent, ChatSettings, defaultPolicy, SkillsLive } from "@poppet/agent";
 import { AppConfig, ConfigIdentity } from "@poppet/config";
 import { gatewaySchema } from "@poppet/gateway";
 import { LogfmtLoggerLive } from "@poppet/io";
@@ -151,7 +151,7 @@ describe("runWorker", () => {
             yield* Fiber.interrupt(fiber);
           }),
         ).pipe(
-          Effect.provide([services, LogfmtLoggerLive]),
+          Effect.provide([services, LogfmtLoggerLive, Layer.succeed(ChatSettings, defaultPolicy)]),
           Effect.provideService(Console.Console, output),
         ),
       );

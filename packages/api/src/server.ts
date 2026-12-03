@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 
 import { AppConfig } from "@poppet/config";
-import { limit, limitSettings, readBoundedText, readProtectedFile } from "@poppet/io";
+import { limit, limitSettings, readBounded, readBoundedText, readProtectedFile } from "@poppet/io";
 import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder, OpenApi } from "effect/http-api";
@@ -43,6 +43,9 @@ export const WebSettings = Schema.Struct({
 export type WebSettings = typeof WebSettings.Type;
 
 const requestTimeoutSeconds = 10;
+
+// An image on a slow mobile connection needs longer than a JSON body.
+const uploadTimeoutSeconds = 60;
 
 interface WebLimits {
   readonly bodyBytes: number;
@@ -171,7 +174,9 @@ const chatRoutes = (chat: WebChat["Service"], callers: WeakMap<object, Caller>) 
     handlers
       .handle("sessions", () => contain(chat.sessions))
       .handle("sessionList", ({ query }) => contain(chat.sessionList(query.source ?? "chat")))
-      .handle("submit", ({ payload }) => contain(chat.submit(payload)))
+      .handle("submit", ({ payload }) =>
+        callerOf(callers).pipe(Effect.flatMap((caller) => contain(chat.submit(payload, caller)))),
+      )
       .handle("receipt", ({ params }) =>
         contain(chat.receipt(params.id)).pipe(
           Effect.flatMap((receipt) =>
@@ -536,6 +541,43 @@ export const webHandler = (
       return Response.json(ok, { headers: { "set-cookie": cookie("", 0) } });
     }
 
+    if (request.method === "POST" && url.pathname === "/api/v1/uploads") {
+      const name = url.searchParams.get("name");
+
+      if (!name || name.length > 255) {
+        return failure(400, "invalid_request", "Name the file with ?name=<file name>.");
+      }
+
+      const deadline = AbortSignal.timeout(uploadTimeoutSeconds * 1000);
+
+      const body =
+        request.body === null
+          ? new Uint8Array()
+          : await readBounded(
+              request.body,
+              chat.uploadLimit,
+              () =>
+                new ListenerError({
+                  status: 413,
+                  code: "request_too_large",
+                  message: "The file is too large to attach.",
+                }),
+              AbortSignal.any([request.signal, deadline]),
+            ).catch((cause: unknown) => {
+              if (deadline.aborted) {
+                throw new ListenerError({
+                  status: 408,
+                  code: "request_timeout",
+                  message: "The upload timed out.",
+                });
+              }
+
+              throw cause;
+            });
+
+      return Response.json(await run(chat.upload(caller, name, body)), { status: 201 });
+    }
+
     const id = /^\/api\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname)?.[1];
 
     if (request.method === "GET" && id !== undefined) {
@@ -761,7 +803,7 @@ export const serveWebChat = (assetDirectory: string) =>
           Bun.serve({
             hostname: settings.hostname,
             port: settings.port,
-            maxRequestBodySize: limits.bodyBytes,
+            maxRequestBodySize: Math.max(limits.bodyBytes, chat.uploadLimit),
             idleTimeout: requestTimeoutSeconds,
             fetch: async (request, server) => {
               const response = await handler(

@@ -17,6 +17,8 @@ import {
   SessionId,
   SessionList,
   SessionSummary,
+  Upload,
+  UploadQuery,
   StreamEvent,
   Submission,
 } from "#src/protocol";
@@ -52,12 +54,20 @@ export class RequestTimeout extends Schema.Error<RequestTimeout>("RequestTimeout
 ) {}
 
 export class Conflict extends Schema.Error<Conflict>("Conflict")(
-  { code: Schema.Literals(["busy", "submission_conflict", "model_not_set"]), message },
+  {
+    code: Schema.Literals(["busy", "submission_conflict", "model_not_set", "upload_used"]),
+    message,
+  },
   {
     httpApiStatus: 409,
     description:
       "The request conflicts with a running reply, a reused submission ID, or missing configuration.",
   },
+) {}
+
+export class Gone extends Schema.Error<Gone>("Gone")(
+  { code: Schema.Literal("upload_expired"), message },
+  { httpApiStatus: 410, description: "An upload expired before a message used it." },
 ) {}
 
 export class RequestTooLarge extends Schema.Error<RequestTooLarge>("RequestTooLarge")(
@@ -68,8 +78,11 @@ export class RequestTooLarge extends Schema.Error<RequestTooLarge>("RequestTooLa
 export class UnsupportedMediaType extends Schema.Error<UnsupportedMediaType>(
   "UnsupportedMediaType",
 )(
-  { code: Schema.Literal("unsupported_media_type"), message },
-  { httpApiStatus: 415, description: "The request body is not application/json." },
+  { code: Schema.Literals(["unsupported_media_type", "unsupported_attachment"]), message },
+  {
+    httpApiStatus: 415,
+    description: "The request body is not application/json, or an upload is not a supported file.",
+  },
 ) {}
 
 export class RateLimited extends Schema.Error<RateLimited>("RateLimited")(
@@ -95,6 +108,7 @@ export type ApiFailure =
   | NotFound
   | RequestTimeout
   | Conflict
+  | Gone
   | RequestTooLarge
   | UnsupportedMediaType
   | RateLimited
@@ -107,6 +121,7 @@ export const failureStatus = new Map<abstract new (...args: never) => ApiFailure
   [NotFound, 404],
   [RequestTimeout, 408],
   [Conflict, 409],
+  [Gone, 410],
   [RequestTooLarge, 413],
   [UnsupportedMediaType, 415],
   [RateLimited, 429],
@@ -144,7 +159,7 @@ export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
     HttpApiEndpoint.post("submit", "/api/v1/submissions", {
       payload: Submission,
       success: Receipt.pipe(HttpApiSchema.status(202)),
-      error: [...listenerErrors, NotFound, Conflict, RateLimited],
+      error: [...listenerErrors, NotFound, Conflict, Gone, RateLimited],
     }),
     HttpApiEndpoint.get("receipt", "/api/v1/submissions/:id", {
       params: requestParams,
@@ -203,6 +218,21 @@ export class AuthGroup extends HttpApiGroup.make("auth", { topLevel: true })
   )
   .annotateMerge(OpenApi.annotations({ title: "Sign in" })) {}
 
+// The listener reads upload bodies itself, within the attachment limits, so this group is
+// documented but not served through HttpApi.
+export class UploadsGroup extends HttpApiGroup.make("uploads", { topLevel: true })
+  .add(
+    HttpApiEndpoint.post("upload", "/api/v1/uploads", {
+      query: UploadQuery,
+      payload: Schema.Uint8Array.pipe(
+        HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+      ),
+      success: Upload.pipe(HttpApiSchema.status(201)),
+      error: listenerErrors,
+    }),
+  )
+  .annotateMerge(OpenApi.annotations({ title: "Uploads" })) {}
+
 export class EventsGroup extends HttpApiGroup.make("events", { topLevel: true })
   .add(
     HttpApiEndpoint.get("events", "/api/v1/sessions/:id/events", {
@@ -231,6 +261,7 @@ export class Api extends HttpApi.make("poppet")
   .add(AuthGroup)
   .add(ChatGroup)
   .add(EventsGroup)
+  .add(UploadsGroup)
   .annotate(HttpApi.ParseOptions, { onExcessProperty: "error" })
   .annotate(HttpApi.HeadersParseOptions, {})
   .annotateMerge(

@@ -74,7 +74,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -184,7 +184,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -277,7 +277,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -376,7 +376,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -475,6 +475,16 @@
               }
             }
           },
+          "410": {
+            "description": "An upload expired before a message used it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoneEncoded"
+                }
+              }
+            }
+          },
           "413": {
             "description": "The request body is too large.",
             "content": {
@@ -486,7 +496,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -615,7 +625,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -708,7 +718,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -817,7 +827,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -936,7 +946,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1053,7 +1063,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1180,7 +1190,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1289,7 +1299,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1388,7 +1398,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1609,7 +1619,7 @@
             }
           },
           "415": {
-            "description": "The request body is not application/json.",
+            "description": "The request body is not application/json, or an upload is not a supported file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1640,38 +1650,122 @@
           }
         }
       }
+    },
+    "/api/v1/uploads": {
+      "post": {
+        "tags": ["Uploads"],
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "Upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first, or the access key is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Host, Origin, or fetch site is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenEncoded"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request body did not arrive in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestTimeoutEncoded"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestTooLargeEncoded"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not application/json, or an upload is not a supported file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMediaTypeEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Poppet could not complete the request. Check the worker logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        }
+      }
     }
   },
   "components": {
     "schemas": {
-      "RateLimitedEncoded": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "enum": ["rate_limited"]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": ["code", "message"],
-        "additionalProperties": false
-      },
-      "NotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "enum": ["not_found"]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": ["code", "message"],
-        "additionalProperties": false
-      },
       "InternalEncoded": {
         "type": "object",
         "properties": {
@@ -1691,7 +1785,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "enum": ["unsupported_media_type"]
+            "enum": ["unsupported_media_type", "unsupported_attachment"]
           },
           "message": {
             "type": "string"
@@ -1762,6 +1856,60 @@
           "code": {
             "type": "string",
             "enum": ["invalid_request"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": false
+      },
+      "Upload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "expiresAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["id", "name", "mediaType", "size", "expiresAt"],
+        "additionalProperties": false
+      },
+      "RateLimitedEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["rate_limited"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": false
+      },
+      "NotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["not_found"]
           },
           "message": {
             "type": "string"
@@ -2057,6 +2205,12 @@
               "$ref": "#/components/schemas/ChatApproval"
             }
           },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentInfo"
+            }
+          },
           "role": {
             "type": "string",
             "enum": ["user", "assistant"]
@@ -2066,6 +2220,24 @@
           }
         },
         "required": ["id", "runId", "role", "text"],
+        "additionalProperties": false
+      },
+      "AttachmentInfo": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["name", "mediaType", "size"],
         "additionalProperties": false
       },
       "StreamSnapshot": {
@@ -2176,7 +2348,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "enum": ["busy", "submission_conflict", "model_not_set"]
+            "enum": ["busy", "submission_conflict", "model_not_set", "upload_used"]
           },
           "message": {
             "type": "string"
@@ -2297,6 +2469,20 @@
         "required": ["card", "conversation", "action", "expiresAt"],
         "additionalProperties": false
       },
+      "GoneEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["upload_expired"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": false
+      },
       "Submission": {
         "type": "object",
         "properties": {
@@ -2317,6 +2503,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32768
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10
           }
         },
         "required": ["id", "sessionId", "text"],
@@ -2366,6 +2559,9 @@
     },
     {
       "name": "Events"
+    },
+    {
+      "name": "Uploads"
     }
   ]
 }

@@ -103,10 +103,11 @@ const displayName = (name: string) => {
     .join("");
 };
 
-const rejected = (name: string, reason: string) =>
+const rejected = (name: string, reason: string, tooLarge = false) =>
   new AgentError({
     reason: "attachment",
     message: `Cannot attach ${JSON.stringify(name)}: ${reason}`,
+    ...(tooLarge && { tooLarge }),
   });
 
 export const identifyAttachment = (input: AttachmentInput, policy: ChatPolicy) => {
@@ -115,7 +116,7 @@ export const identifyAttachment = (input: AttachmentInput, policy: ChatPolicy) =
 
   if (image !== null) {
     if (input.body.length > policy.imageBytes) {
-      throw rejected(name, `images are limited to ${readableSize(policy.imageBytes)}.`);
+      throw rejected(name, `images are limited to ${readableSize(policy.imageBytes)}.`, true);
     }
 
     return { name, mediaType: image };
@@ -129,7 +130,7 @@ export const identifyAttachment = (input: AttachmentInput, policy: ChatPolicy) =
   }
 
   if (input.body.length > policy.textFileBytes) {
-    throw rejected(name, `text files are limited to ${readableSize(policy.textFileBytes)}.`);
+    throw rejected(name, `text files are limited to ${readableSize(policy.textFileBytes)}.`, true);
   }
 
   if (!isText(input.body)) {
