@@ -25,6 +25,6 @@
     "entities": "9.0.0"
   },
   "devDependencies": {
-    "openai": "7.65.0"
+    "openai": "7.68.0"
   }
 }
