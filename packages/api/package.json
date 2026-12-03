@@ -27,6 +27,6 @@
     "@poppet/provider": "workspace:*",
     "@poppet/store": "workspace:*",
     "@poppet/tasks": "workspace:*",
-    "effect": "4.1.6"
+    "effect": "4.2.0"
   }
 }
