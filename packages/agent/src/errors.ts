@@ -27,4 +27,6 @@ export class AgentError extends Data.TaggedError("AgentError")<{
     | "memory-limit"
     | "attachment";
   readonly message: string;
+  /** Set when an attachment was refused only for its size. */
+  readonly tooLarge?: boolean;
 }> {}

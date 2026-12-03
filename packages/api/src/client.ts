@@ -13,6 +13,7 @@ import type {
   Receipt,
   SessionList,
   SessionSummary,
+  Upload,
   Submission,
 } from "#src/protocol";
 
@@ -62,14 +63,20 @@ export const createClient = (options: ClientOptions = {}) => {
 
   const request = async <T>(
     path: string,
-    init: { readonly method?: string; readonly body?: object } = {},
+    init: {
+      readonly method?: string;
+      readonly body?: object;
+      readonly file?: Blob | Uint8Array<ArrayBuffer>;
+    } = {},
   ): Promise<T> => {
     const send = options.fetch ?? globalThis.fetch;
-    const method = init.method ?? (init.body === undefined ? "GET" : "POST");
+    const sent = init.body !== undefined || init.file !== undefined;
+    const method = init.method ?? (sent ? "POST" : "GET");
 
     const headers = {
       ...(options.token !== undefined && { authorization: `Bearer ${options.token}` }),
       ...(init.body !== undefined && { "content-type": "application/json" }),
+      ...(init.file !== undefined && { "content-type": "application/octet-stream" }),
     };
 
     const response = await send(`${baseUrl}${path}`, {
@@ -77,6 +84,7 @@ export const createClient = (options: ClientOptions = {}) => {
       credentials,
       headers,
       ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+      ...(init.file !== undefined && { body: init.file }),
     });
 
     if (!response.ok) {
@@ -117,6 +125,9 @@ export const createClient = (options: ClientOptions = {}) => {
     /** One page of messages, newest first. Pass `nextBefore` back as `before` for older ones. */
     messages: (sessionId: string, query: MessagePageQuery = {}) =>
       request<MessagePage>(`/api/v1/sessions/${id(sessionId)}/messages${pageQuery(query)}`),
+    /** Uploads one file to attach to a later `submit`. Unused uploads expire after an hour. */
+    upload: (name: string, file: Blob | Uint8Array<ArrayBuffer>) =>
+      request<Upload>(`/api/v1/uploads?name=${id(name)}`, { file }),
     summary: (sessionId: string) =>
       request<SessionSummary>(`/api/v1/sessions/${id(sessionId)}/summary`),
     stop: (sessionId: string) =>

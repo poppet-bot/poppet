@@ -103,6 +103,7 @@ Every route is versioned under `/api/v1`. A breaking change gets a new version.
 | `GET /api/v1/sessions`                                     | Every session, most recent first                               |
 | `GET /api/v1/session-list?source=<origin>`                 | Sessions with one origin, plus the gateways that have sessions |
 | `POST /api/v1/submissions`                                 | Submit a message with a client ID. Returns 202.                |
+| `POST /api/v1/uploads?name=<file name>`                    | Upload one file to attach. Returns 201.                        |
 | `GET /api/v1/approvals`                                    | List pending approvals across all conversations                |
 | `POST /api/v1/approvals/<id>`                              | Decide an approval and return the stored outcome               |
 | `GET /api/v1/submissions/<id>`                             | Read a submission receipt, or 404                              |
@@ -199,7 +200,7 @@ once** or **Deny**. The authenticated decision is attributed to the web access-k
 holder. The card keeps its outcome across reloads. The worker resumes decided
 runs after disconnects or restarts and fails requests that expire.
 
-Web runs have no attachments or task destination context. The first message supplies the title. `$name` mentions work, because `Agent.send`
+Web runs have no task destination context. The first message supplies the title. `$name` mentions work, because `Agent.send`
 resolves them.
 
 ## Needs you
@@ -211,6 +212,30 @@ once** or **Deny**. Anyone signed in with the web access key can make that decis
 
 The open inbox refreshes every five seconds and after a decision. The first
 decision wins. The original channel resumes the run and delivers its reply there.
+
+## Attachments
+
+API clients attach files in two steps. `POST /api/v1/uploads?name=<file name>` takes
+the raw file as the body and returns an upload ID. A submission then lists up to
+`limits.attachmentsPerMessage` upload IDs in `attachments`. Web chat has no
+attachment picker yet.
+
+- An upload is checked like any attachment: PNG, JPEG, WebP, and GIF images up to
+  `limits.imageBytes`, and UTF-8 text files with a known extension up to
+  `limits.textFileBytes`. Too large gets 413 `request_too_large`, and any other
+  file gets 415 `unsupported_attachment`. The body must arrive within 60 seconds.
+- Uploads are saved in `api_uploads` with their owner: the web access-key holder
+  or one API token. Another owner's upload reads as 404 `not_found`.
+- An unused upload expires after an hour and then gets 410 `upload_expired`. The
+  worker removes expired uploads every minute, on each upload, and when it starts.
+- A submission claims its uploads in the transaction that saves its receipt.
+  Another submission naming them gets 409 `upload_used`.
+- The run passes the files to `Agent.send`, which saves them as attachments like
+  a gateway message. When the run ends, the uploaded bodies are cleared. Each
+  file's SHA-256 stays, so a retry that names the same uploads, or uploads the
+  same files again, matches the saved receipt.
+- Snapshots, pages, and change events list each user message's attachment names,
+  types, and sizes, but not their content.
 
 ## Event stream
 
@@ -276,5 +301,5 @@ utility classes.
 
 ## Not supported
 
-Attachments, a message queue, search, renaming, model and skill selection,
+An attachment picker, a message queue, search, renaming, model and skill selection,
 reasoning display, copy buttons, and run details.

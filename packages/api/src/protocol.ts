@@ -29,6 +29,8 @@ export const Submission = Schema.Struct({
     Schema.isMaxLength(32_768),
     Schema.makeFilter((text) => text.trim().length > 0),
   ),
+  /** Upload IDs from `POST /api/v1/uploads`, sent with the message as attachments. */
+  attachments: Schema.optionalKey(Schema.Array(RequestId).check(Schema.isMaxLength(10))),
 }).annotate({ identifier: "Submission" });
 
 export type Submission = typeof Submission.Type;
@@ -104,10 +106,18 @@ export const DecisionResult = Schema.Struct({ state: Schema.optionalKey(Approval
 
 export type DecisionResult = typeof DecisionResult.Type;
 
+export const AttachmentInfo = Schema.Struct({
+  name: Schema.String,
+  mediaType: Schema.String,
+  size: Schema.Int,
+}).annotate({ identifier: "AttachmentInfo" });
+
 export const ChatMessage = Schema.Struct({
   id: Schema.Int,
   runId: Schema.NullOr(Schema.String),
   approvals: Schema.optionalKey(Schema.Array(ChatApproval)),
+  /** The files sent with a user message. Their content is not included. */
+  attachments: Schema.optionalKey(Schema.Array(AttachmentInfo)),
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String,
 }).annotate({ identifier: "ChatMessage" });
@@ -143,6 +153,9 @@ export const ErrorCode = Schema.Literals([
   "busy",
   "submission_conflict",
   "model_not_set",
+  "upload_used",
+  "upload_expired",
+  "unsupported_attachment",
   "request_too_large",
   "unsupported_media_type",
   "rate_limited",
@@ -226,3 +239,19 @@ export const StreamEvent = Schema.Union([
 ]).annotate({ identifier: "StreamEvent" });
 
 export type StreamEvent = typeof StreamEvent.Type;
+
+export const UploadQuery = Schema.Struct({
+  /** The file name, used to recognise text files by extension. */
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+});
+
+export const Upload = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  mediaType: Schema.String,
+  size: Schema.Int,
+  /** Unix milliseconds after which an unused upload is removed. */
+  expiresAt: Schema.Int,
+}).annotate({ identifier: "Upload" });
+
+export type Upload = typeof Upload.Type;

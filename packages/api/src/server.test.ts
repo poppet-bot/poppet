@@ -29,7 +29,7 @@ import { taskSchema } from "@poppet/tasks";
 import { Deferred, Effect, Layer, ManagedRuntime, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { WebChat, WebChatLive } from "#src/chat";
+import { WebChat, WebChatLive, webCaller } from "#src/chat";
 import { ApiError, createClient } from "#src/client";
 import type {
   ActiveReply,
@@ -42,6 +42,7 @@ import type {
   SessionList,
   SessionSummary,
   StreamEvent,
+  Upload,
 } from "#src/protocol";
 import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
@@ -58,6 +59,8 @@ const settings: WebSettings = {
 
 // SAFETY: Each caller names the response type that the route under test returns.
 const json = <T>(response: Response) => response.json() as Promise<T>;
+
+const text = (size: number) => new Uint8Array(size).fill(0x61);
 
 const failureOf = async (response: Response) => [
   response.status,
@@ -201,7 +204,9 @@ const fixture = async (
 ) => {
   const release = Deferred.makeUnsafe<void>();
   const entered = Deferred.makeUnsafe<void>();
-  const state = { calls: 0, fail: false };
+  const requests: Array<Parameters<ModelOperations["stream"]>[0]> = [];
+
+  const state = { calls: 0, fail: false, requests };
 
   let model: ModelOperations = {
     description: {
@@ -210,7 +215,7 @@ const fixture = async (
       name: "Test model",
       capabilities: {
         tools: !!approvalCommands,
-        images: false,
+        images: true,
         generationSettings: [],
         contextWindow: null,
         maxOutputTokens: null,
@@ -284,6 +289,17 @@ const fixture = async (
       },
     };
   }
+
+  const respond = model.stream;
+
+  model = {
+    ...model,
+    stream: (request) => {
+      state.requests.push(request);
+
+      return respond(request);
+    },
+  };
 
   const store = storeLayer(directory);
 
@@ -1346,6 +1362,205 @@ describe("web chat", () => {
     }
   });
 
+  test("when a message carries uploaded files, the model receives them and a retry returns the saved receipt", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-uploads-"));
+    const app = await fixture(directory);
+
+    try {
+      const cookie = await app.login();
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+      const notes = new TextEncoder().encode("Total: 12.40");
+
+      const upload = async (name: string, body: Uint8Array) => {
+        const response = await app.handler(
+          new Request(`${settings.origin}/api/v1/uploads?name=${name}`, {
+            method: "POST",
+            headers: {
+              host: new URL(settings.origin).host,
+              origin: settings.origin,
+              cookie,
+              "content-type": "application/octet-stream",
+            },
+            body,
+          }),
+        );
+
+        expect(response.status).toBe(201);
+
+        return json<Upload>(response);
+      };
+
+      const image = await upload("receipt.png", png);
+      const text = await upload("notes.txt", notes);
+      expect(image).toMatchObject({ name: "receipt.png", mediaType: "image/png", size: 11 });
+
+      const submission = {
+        id: randomUUID(),
+        sessionId: null,
+        text: "What is the total?",
+        attachments: [image.id, text.id],
+      };
+
+      const sent = await app.send("/api/v1/submissions", submission, cookie);
+      expect(sent.status).toBe(202);
+      const receipt = await json<Receipt>(sent);
+      await app.runtime.runPromise(Deferred.await(app.entered));
+
+      const request = app.state.requests[0]!;
+
+      const files = [
+        { name: "receipt.png", mediaType: "image/png", size: 11 },
+        { name: "notes.txt", mediaType: "text/plain", size: notes.length },
+      ];
+
+      expect(request.messages.at(-1)).toMatchObject({ role: "user", attachments: files });
+      expect(request.attachments?.map(({ id: _, ...content }) => content)).toEqual([
+        { base64: Buffer.from(png).toString("base64") },
+        { text: "Total: 12.40" },
+      ]);
+
+      // Uploading the same files again for a retry matches the saved submission.
+      const again = [await upload("receipt.png", png), await upload("notes.txt", notes)];
+
+      for (const attachments of [submission.attachments, again.map((file) => file.id)]) {
+        const retried = await app.send(
+          "/api/v1/submissions",
+          { ...submission, attachments },
+          cookie,
+        );
+
+        expect(await json(retried)).toEqual(receipt);
+      }
+
+      await app.runtime.runPromise(Deferred.succeed(app.release, undefined));
+      expect((await app.settled(submission.id))?.status).toBe("completed");
+      expect(app.state.calls).toBe(1);
+
+      const snapshot = await app.runtime.runPromise(app.chat.snapshot(receipt.sessionId));
+      expect(snapshot.messages[0]).toMatchObject({ role: "user", attachments: files });
+
+      const bodies = await app.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<{
+            readonly used: number;
+          }>`SELECT COUNT(*) AS used FROM api_uploads WHERE submission_id IS NOT NULL AND body IS NOT NULL`;
+        }),
+      );
+
+      expect(bodies[0]?.used).toBe(0);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when uploads are oversized, unsupported, unnamed, another client's, expired, or reused, refuses them with stable codes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-uploads-"));
+    const app = await fixture(directory);
+
+    try {
+      const cookie = await app.login();
+      const { token } = await app.runtime.runPromise(createToken("phone"));
+
+      const upload = (name: string, body: Uint8Array, credential: "cookie" | "token" = "cookie") =>
+        app.handler(
+          new Request(`${settings.origin}/api/v1/uploads${name ? `?name=${name}` : ""}`, {
+            method: "POST",
+            headers: {
+              host: new URL(settings.origin).host,
+              ...(credential === "cookie"
+                ? { origin: settings.origin, cookie }
+                : { authorization: `Bearer ${token}` }),
+            },
+            body,
+          }),
+        );
+
+      const submit = (attachments: ReadonlyArray<string>) =>
+        app.send(
+          "/api/v1/submissions",
+          { id: randomUUID(), sessionId: null, text: "Look", attachments },
+          cookie,
+        );
+
+      expect(await failureOf(await upload("big.txt", text(64 * 1024 + 1)))).toEqual([
+        413,
+        "request_too_large",
+      ]);
+      expect(await failureOf(await upload("huge.txt", text(5 * 1024 * 1024 + 1)))).toEqual([
+        413,
+        "request_too_large",
+      ]);
+      expect(await failureOf(await upload("tool.exe", text(10)))).toEqual([
+        415,
+        "unsupported_attachment",
+      ]);
+      expect(await failureOf(await upload("", text(10)))).toEqual([400, "invalid_request"]);
+
+      const foreign = await json<Upload>(await upload("phone.txt", text(10), "token"));
+      expect(await failureOf(await submit([foreign.id]))).toEqual([404, "not_found"]);
+
+      const stale = await json<Upload>(await upload("stale.txt", text(10)));
+      await app.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE api_uploads SET created_at = ${Date.now() - 60 * 60 * 1000 - 1} WHERE id = ${stale.id}`;
+        }),
+      );
+      expect(await failureOf(await submit([stale.id]))).toEqual([410, "upload_expired"]);
+
+      const once = await json<Upload>(await upload("once.txt", text(10)));
+      expect((await submit([once.id])).status).toBe(202);
+      expect(await failureOf(await submit([once.id]))).toEqual([409, "upload_used"]);
+      await app.runtime.runPromise(Deferred.succeed(app.release, undefined));
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when an upload expires unused, removes it on the next upload and when the worker starts", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-uploads-"));
+    let app = await fixture(directory);
+
+    const count = () =>
+      app.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return (yield* sql<{
+            readonly uploads: number;
+          }>`SELECT COUNT(*) AS uploads FROM api_uploads`)[0]?.uploads;
+        }),
+      );
+
+    const expire = () =>
+      app.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE api_uploads SET created_at = 0`;
+        }),
+      );
+
+    try {
+      const body = new TextEncoder().encode("note");
+      await app.runtime.runPromise(app.chat.upload(webCaller, "first.txt", body));
+      await expire();
+      await app.runtime.runPromise(app.chat.upload(webCaller, "second.txt", body));
+      expect(await count()).toBe(1);
+
+      await expire();
+      await app.runtime.dispose();
+      app = await fixture(directory);
+      expect(await count()).toBe(0);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test("deduplicates concurrent sends and continues through disconnect, reconnect and restart", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
@@ -1746,6 +1961,9 @@ describe("createClient", () => {
       });
 
       expect(await integration.sessions()).toEqual([]);
+      expect(
+        await integration.upload("note.txt", new TextEncoder().encode("Remember the milk")),
+      ).toMatchObject({ name: "note.txt", mediaType: "text/plain", size: 17 });
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });
