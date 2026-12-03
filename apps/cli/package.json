@@ -35,7 +35,7 @@
     "@poppet/tasks": "workspace:*",
     "@poppet/worker": "workspace:*",
     "effect": "4.2.0",
-    "marked": "18.3.0",
+    "marked": "18.4.0",
     "marked-terminal": "8.0.1",
     "wrap-ansi": "10.0.2"
   }
