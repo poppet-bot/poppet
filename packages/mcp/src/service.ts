@@ -144,9 +144,9 @@ export const makeMCPLive = (toolBytes: number) =>
 
           resources.client.onclose = disconnected;
           resources.client.onerror = (error) => {
-            if (
-              !(error instanceof ReviewedAccountChanged || error instanceof InsufficientScopeError)
-            ) {
+            if (!(
+              error instanceof ReviewedAccountChanged || error instanceof InsufficientScopeError
+            )) {
               disconnected();
             }
           };
