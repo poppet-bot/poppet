@@ -363,4 +363,41 @@ describe("doctor", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  test("when Jev command review is enabled, reports missing and present Jev credentials without leaking secrets", async () => {
+    const directory = await fixture();
+
+    try {
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({
+          provider: "openrouter",
+          commandReview: { provider: "jev", jev: { model: "jev-1.14.0" } },
+        }),
+        { mode: 0o600 },
+      );
+
+      const missing = await Effect.runPromise(collect(directory));
+      expect(check(missing, "command-review")).toMatchObject({
+        status: "warning",
+        nextStep: "Run poppet review jev login or set POPPET_JEV_API_KEY.",
+      });
+
+      await mkdir(join(directory, "auth"), { mode: 0o700 });
+      await writeFile(
+        join(directory, "auth", "jev.json"),
+        JSON.stringify({ version: 1, provider: "jev", key: "jv_secret_doctor" }),
+        { mode: 0o600 },
+      );
+
+      const present = await Effect.runPromise(collect(directory));
+      expect(check(present, "command-review")).toMatchObject({
+        status: "ok",
+        source: "saved",
+      });
+      expect(JSON.stringify(present) + renderDoctor(present)).not.toContain("jv_secret_doctor");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

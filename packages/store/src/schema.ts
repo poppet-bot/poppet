@@ -203,6 +203,7 @@ export const ApprovalRule = Schema.Struct({
 export const ToolReview = Schema.Struct({
   decision: Schema.Literals(["pending", "allow", "needs_approval", "deny", "unavailable"]),
   reason: Schema.NonEmptyString,
+  reviewer: Schema.optionalKey(Schema.NonEmptyString),
   target: Schema.optionalKey(Schema.NonEmptyString),
   effects: Schema.optionalKey(Schema.NonEmptyString),
   approval: Schema.optionalKey(ToolApproval),

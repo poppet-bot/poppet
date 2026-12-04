@@ -25,6 +25,7 @@ import { ChatTasksLive, TaskRepositoryLive, WorkerConnections } from "@poppet/ta
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { BashLive } from "#src/bash";
+import { CommandReviewerLive } from "#src/command-review";
 import { ExternalAgentToolsLive } from "#src/commands/mcp/tools";
 import { createConnectionStatus } from "#src/connection-status";
 
@@ -144,6 +145,8 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
     Layer.provide([config, chatSettings]),
   );
 
+  const commandReviewer = CommandReviewerLive.pipe(Layer.provide([config, apiKeys]));
+
   const chat = AgentLive.pipe(
     Layer.provideMerge([
       store,
@@ -156,6 +159,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
       chatTasks,
       externalTools,
       BashLive,
+      commandReviewer,
     ]),
     Layer.provideMerge(config),
   );

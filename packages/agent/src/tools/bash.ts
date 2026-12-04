@@ -121,9 +121,32 @@ export const reviewCommand = (
     "command-review",
   );
 
+export interface CommandReviewRequest {
+  readonly model: ModelOperations;
+  readonly run: Run;
+  readonly ownerRequest: string;
+  readonly request: BashArguments;
+}
+
+export interface CommandReviewResult {
+  readonly decision: "allow" | "needs_approval" | "deny";
+  readonly reason: string;
+  readonly reviewer?: string;
+}
+
+export class CommandReviewer extends Context.Service<
+  CommandReviewer,
+  {
+    readonly review: (
+      input: CommandReviewRequest,
+    ) => Effect.Effect<CommandReviewResult, AgentError>;
+  }
+>()("poppet/CommandReviewer") {}
+
 const prepareBash = (
   call: ToolCall,
   runner: Bash["Service"],
+  reviewer: CommandReviewer["Service"] | null,
   {
     model,
     run,
@@ -147,7 +170,11 @@ const prepareBash = (
       approved: { execute: execute("owner") },
       authorize: (record) =>
         Effect.gen(function* () {
-          const review = yield* reviewCommand(model, run, ownerRequest, request).pipe(
+          const review: CommandReviewResult = yield* (
+            reviewer === null
+              ? reviewCommand(model, run, ownerRequest, request)
+              : reviewer.review({ model, run, ownerRequest, request })
+          ).pipe(
             Effect.tapError((error) => record({ decision: "unavailable", reason: error.message })),
           );
 
@@ -211,6 +238,7 @@ export const bashFailures: FailurePolicy = {
 
 export const bashTool = Effect.gen(function* () {
   const runner = Option.getOrNull(yield* Effect.serviceOption(Bash));
+  const reviewer = Option.getOrNull(yield* Effect.serviceOption(CommandReviewer));
   const { toolBytes } = yield* ChatSettings;
 
   if (runner === null) {
@@ -219,7 +247,7 @@ export const bashTool = Effect.gen(function* () {
 
   return {
     definition: bashDefinition,
-    prepare: (call, context) => prepareBash(call, runner, context, toolBytes),
+    prepare: (call, context) => prepareBash(call, runner, reviewer, context, toolBytes),
     untrustedResult: true,
     withdrawnWhenUntrusted: false,
     contextOnly: false,

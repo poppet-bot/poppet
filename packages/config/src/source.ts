@@ -35,6 +35,19 @@ export const TaskApprovalPolicy = Schema.Literals(["fail", "wait"]);
 
 export type TaskApprovalPolicy = typeof TaskApprovalPolicy.Type;
 
+export const CommandReviewProvider = Schema.Literals(["model", "jev"]);
+
+export type CommandReviewProvider = typeof CommandReviewProvider.Type;
+
+export const JevCommandReview = Schema.Struct({
+  model: Schema.optionalKey(ConfigText),
+});
+
+export const CommandReviewConfiguration = Schema.Struct({
+  provider: Schema.optionalKey(CommandReviewProvider),
+  jev: Schema.optionalKey(JevCommandReview),
+});
+
 const FileSettings = Schema.Struct({
   discord: Schema.optionalKey(DiscordConfiguration),
   slack: Schema.optionalKey(SlackConfiguration),
@@ -45,6 +58,7 @@ const FileSettings = Schema.Struct({
   mcpServers: Schema.optionalKey(MCPServers),
   gatewayPackages: Schema.optionalKey(Schema.Array(ConfigText)),
   homeGateway: Schema.optionalKey(GatewayId),
+  commandReview: Schema.optionalKey(CommandReviewConfiguration),
   tasks: Schema.optionalKey(
     Schema.Struct({
       catchUpMinutes: Schema.optionalKey(Schema.Int),
@@ -131,6 +145,8 @@ export const loadConfigSource = Effect.gen(function* () {
     gatewayPackages:
       file.gatewayPackages === undefined ? undefined : JSON.stringify(file.gatewayPackages),
     homeGateway: file.homeGateway,
+    commandReviewProvider: file.commandReview?.provider,
+    commandReviewJevModel: file.commandReview?.jev?.model,
     catchUpMinutes: file.tasks?.catchUpMinutes,
     taskApprovals: file.tasks?.approvals,
     quietHours:

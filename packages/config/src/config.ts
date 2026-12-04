@@ -2,6 +2,7 @@ import { ProviderId } from "@poppet/provider";
 import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 
 import {
+  CommandReviewProvider,
   ConfigSourceLive,
   ConfigText,
   GatewayId,
@@ -10,12 +11,15 @@ import {
 } from "#src/source";
 
 export {
+  CommandReviewConfiguration,
+  CommandReviewProvider,
   ConfigIdentity,
   ConfigSource,
   ConfigSourceLive,
   dataDirectory,
   DiscordConfiguration,
   GatewayId,
+  JevCommandReview,
   SlackConfiguration,
   TaskApprovalPolicy,
   readConfigFile,
@@ -44,6 +48,29 @@ export const taskCatchUpMinutes = Config.schema(
 
 export const taskApprovals = Config.schema(TaskApprovalPolicy, "taskApprovals").pipe(
   Config.withDefault("fail"),
+);
+
+export const defaultJevModel = "jev-latest";
+
+export type CommandReviewSettings = {
+  readonly provider: CommandReviewProvider;
+  readonly jev: {
+    readonly model: string;
+  };
+};
+
+export const commandReview = Config.all({
+  provider: Config.schema(CommandReviewProvider, "commandReviewProvider").pipe(
+    Config.withDefault("model" as const),
+  ),
+  jevModel: Config.schema(ConfigText, "commandReviewJevModel").pipe(
+    Config.withDefault(defaultJevModel),
+  ),
+}).pipe(
+  Config.map(({ provider, jevModel }): CommandReviewSettings => ({
+    provider,
+    jev: { model: jevModel },
+  })),
 );
 
 /** The owner's IANA time zone, or null when unset. */

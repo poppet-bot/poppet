@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import type { CommandReviewSettings } from "@poppet/config";
 import { isMissingFile, runBounded } from "@poppet/io";
 import { readContextFile } from "@poppet/memory";
 import { workerPaths as linuxPaths, userConfigHome } from "@poppet/platform/linux";
@@ -9,6 +10,7 @@ import { workerPaths as macPaths } from "@poppet/platform/macos";
 import type { ProviderRegistration } from "@poppet/provider";
 import { Effect } from "effect";
 
+import { inspectSavedJevKey, jevApiKeyEnv } from "#src/command-review";
 import { finding } from "#src/commands/doctor/report";
 import { workerLaunch } from "#src/commands/worker/service";
 
@@ -63,6 +65,39 @@ export const inspectAuthentication = (directory: string, provider: ProviderRegis
       saved.source === "local"
         ? "An API key is set in your environment. Doctor has not tested it."
         : "Sign-in details are saved. Doctor has not contacted the provider to test them.",
+    );
+  });
+
+export const inspectCommandReview = (directory: string, settings: CommandReviewSettings) =>
+  Effect.gen(function* () {
+    if (settings.provider !== "jev") {
+      return finding(
+        "command-review",
+        "skipped",
+        "local",
+        "Bash commands are reviewed by the active chat model.",
+      );
+    }
+
+    const saved = yield* inspectSavedJevKey(directory);
+
+    if (!saved.connected) {
+      return finding(
+        "command-review",
+        "warning",
+        saved.source,
+        `Bash command review is set to Jev (${settings.jev.model}), but no Jev API key was found.`,
+        `Run poppet review jev login or set ${jevApiKeyEnv}.`,
+      );
+    }
+
+    return finding(
+      "command-review",
+      "ok",
+      saved.source,
+      saved.source === "local"
+        ? `Jev (${settings.jev.model}) is enabled for Bash command review with an environment API key. Doctor has not tested it.`
+        : `Jev (${settings.jev.model}) is enabled for Bash command review with a saved API key. Doctor has not contacted Jev to test it.`,
     );
   });
 
