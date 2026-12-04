@@ -8,23 +8,26 @@ agent, so web replies follow the same slots, budgets, and tool rules as other
 chat. The [user guide](https://poppet.bot/docs/web-chat/) covers setup and the
 reverse proxy.
 
-| Path                                   | Owns                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------- |
-| `packages/api/src/server.ts`           | The listener, authentication, assets, sign-in, events, and route handlers |
-| `packages/api/src/chat.ts`             | Submission receipts, runs, snapshots, stop, and delete                    |
-| `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                 |
-| `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                          |
-| `packages/api/src/client.ts`           | A typed fetch client with no runtime dependencies                         |
-| `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                     |
-| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                               |
-| `apps/web/src/api/`                    | The browser's shared API client                                           |
-| `apps/web/src/stores/`                 | Nanostores chat state                                                     |
-| `apps/web/src/components/`             | UI in `auth/`, `chat/`, and `shared/`, one component per file             |
-| `apps/web/src/app/`                    | The app and its DOM tests                                                 |
-| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                                    |
-| `apps/web/src/main.tsx`                | The browser entry point                                                   |
+| Path                                   | Owns                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `packages/api/src/server.ts`           | The listener, authentication, assets, sign-in, events, and route handlers  |
+| `packages/api/src/chat.ts`             | Submission receipts, runs, snapshots, stop, and delete                     |
+| `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                  |
+| `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                           |
+| `packages/api/src/client.ts`           | A typed fetch client with no runtime dependencies                          |
+| `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                      |
+| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                                |
+| `apps/web/src/routes.ts`               | Typed `effect/ui` routes for `/` and `/chat/:id`                           |
+| `apps/web/src/services/`               | `ChatApi` (`HttpApiClient` + SSE) and browser storage/confirm services     |
+| `apps/web/src/auth/`                   | `Login` component (`SignIn` command) and shared wordmark                   |
+| `apps/web/src/approvals/`              | `ApprovalInbox` modal and `ApprovalCard` components                        |
+| `apps/web/src/markdown/`               | Lazy-loaded `MarkdownParser` + `Markdown.view` renderer                    |
+| `apps/web/src/chat/`                   | `Workspace` component, sidebar, transcript + `StickyScroll`, and composer  |
+| `apps/web/src/app.ts`                  | Root `Connecting \| SignedOut \| SignedIn` state machine and `app.test.ts` |
+| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                                     |
+| `apps/web/src/main.ts`                 | The browser entry point                                                    |
 
-Chat components are grouped into `sidebar/`, `transcript/`, and `composer/`.
+Each feature owns its `Html.component` and co-located `Command.Service`s.
 
 ## Build
 
@@ -157,10 +160,10 @@ Clients branch on `code`. Messages may change.
 ### Clients
 
 - `@poppet/api/client` is a typed `fetch` client. It imports only types, so it
-  adds no runtime dependencies to a browser bundle. Web chat uses it. Pass
-  `token` to send an API token instead of the sign-in cookie.
-- Effect programs can call `HttpApiClient.make(Api)` with `Api` from
-  `@poppet/api/contract`, which decodes every response.
+  adds no runtime dependencies to a browser bundle. Pass `token` to send an API
+  token instead of the sign-in cookie.
+- Effect programs — including web chat — can call `HttpApiClient.make(Api)` with
+  `Api` from `@poppet/api/contract`, which decodes every response.
 - Other languages can generate a client from `openapi.json`.
 
 ### Pages and summaries
@@ -279,12 +282,17 @@ client that loses part of a batch applies the repeated batch without harm.
 
 ## Frontend state
 
-Chat state lives in Nanostores, with `@nanostores/preact` for subscriptions. Each
-mounted app has its own store. Each sign-in and sign-out starts a new generation,
-so a late response cannot restore a signed-out session. Sign-out also clears the
-send state and the pending message. SSE snapshots update the store directly, and
-the session list is polled every five seconds while signed in. Nothing retries a
-submission by itself. Browser back and forward clear the error and the sidebar.
+Web chat is built with `effect/ui` and `effect/ui/html`. The root `App`
+component models authentication as a `Connecting | SignedOut | SignedIn` tagged
+union, mounting `Login` when signed out and `Workspace` only while signed in.
+Unmounting `Workspace` on sign-out automatically interrupts its in-flight
+commands, polling timer, and SSE stream; sign-out also clears the pending
+submission in session storage. Inside `Workspace`, `RefreshSessions` runs with
+`mode: "switch"` so switching sidebar filters cancels older requests, SSE
+snapshots stream through an Effect `Subscription` decoded with `effect/encoding`
+`Sse`, `BrowserRouter` owns `/` and `/chat/:id`, and the session list polls
+every five seconds while visible. Nothing retries a submission by itself.
+Browser back and forward clear the error and the sidebar.
 
 Forget recovery checks for a saved receipt first. A receipt opens its
 conversation. A missing receipt clears the tab's pending submission, which does
@@ -293,11 +301,14 @@ ID.
 
 ## Rendering
 
-`marked` renders replies with raw HTML escaped. A few plain tags such as `<br>`,
-`<sub>`, and `<kbd>` survive. Inline images and task-list checkboxes are dropped.
-Links keep only `http`, `https`, `mailto`, and relative targets, and open in a new
-tab. Markdown styles are scoped in the stylesheet, because generated HTML has no
-utility classes.
+Replies render through a lazy-loaded `Component.lazy` chunk using
+`effect/ui/html`'s `MarkdownParser.parseMarkdownLenient` and `Markdown.view`,
+producing DOM nodes directly without `innerHTML`. Raw HTML is escaped as literal
+text, except a few attribute-free inline tags (`<br>`, `<sub>`, `<kbd>`, etc.)
+rendered as structured elements. Inline images become plain alt text and
+task-list checkboxes are dropped. Links keep only `http`, `https`, `mailto`, and
+relative targets, and open in a new tab. Markdown styles are scoped in the
+stylesheet, because generated elements carry no utility classes.
 
 ## Not supported
 

@@ -23,6 +23,7 @@
           "effect/chat",
           "@effect/chat-telegram",
           "effect/cli",
+          "effect/encoding",
           "effect/http",
           "effect/http-api",
           "effect/sql",

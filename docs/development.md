@@ -112,16 +112,14 @@ Type checking also covers the configuration files.
 
 Rules adjusted for this stack:
 
-| Rule                                               | Setting and reason                                  |
-| -------------------------------------------------- | --------------------------------------------------- |
-| `react/no-unknown-property`, `react/immutability`  | Off. `apps/web` uses Preact without React Compiler. |
-| `react-hooks/rules-of-hooks`                       | Scoped to `apps/web`.                               |
-| `typescript/no-misused-promises` on JSX attributes | Scoped to `apps/web`.                               |
-| `unicorn/prefer-top-level-await`                   | Off. It flags `Effect.catch()`.                     |
-| `@nkzw/no-instanceof`                              | Off, for Web API, error, and transport narrowing.   |
-| `unicorn/catch-error-name`                         | Allows `cause` as well as `error`.                  |
-| `typescript/await-thenable` in tests               | Off. Bun types async matchers as returning `void`.  |
-| `typescript/no-unsafe-*` in tests                  | Off.                                                |
+| Rule                                 | Setting and reason                                 |
+| ------------------------------------ | -------------------------------------------------- |
+| `react-hooks/rules-of-hooks`         | Off. It flags Effect `.use()`.                     |
+| `unicorn/prefer-top-level-await`     | Off. It flags `Effect.catch()`.                    |
+| `@nkzw/no-instanceof`                | Off, for Web API, error, and transport narrowing.  |
+| `unicorn/catch-error-name`           | Allows `cause` as well as `error`.                 |
+| `typescript/await-thenable` in tests | Off. Bun types async matchers as returning `void`. |
+| `typescript/no-unsafe-*` in tests    | Off.                                               |
 
 Oxlint also enforces the generic and Effect rules from
 [anti-slop](https://github.com/dmmulroy/anti-slop), vendored under

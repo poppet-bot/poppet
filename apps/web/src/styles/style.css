@@ -1,6 +1,9 @@
 @import "tailwindcss" source(none);
-@source "../app/app.tsx";
-@source "../components";
+@source "../app.ts";
+@source "../auth";
+@source "../approvals";
+@source "../chat";
+@source "../markdown";
 
 @custom-variant mobile (@media (max-width: 720px));
 
