@@ -1,27 +1,31 @@
+import { TelegramBotApi } from "@effect/chat-telegram";
 import { GatewayError, GatewayFetch } from "@poppet/gateway";
 import type { Redacted } from "effect";
-import { Effect, Schema } from "effect";
+import { Duration, Effect, Match, Predicate, Schema } from "effect";
+import { ChatError } from "effect/chat";
+import { FetchHttpClient } from "effect/http";
 
-import { Me, TelegramApiError, telegramApi } from "#src/api";
+import { fetchFrom, Me } from "#src/api";
 
-const messages = new Map([
-  [401, "Telegram rejected the bot token."],
-  [404, "Telegram rejected the bot token."],
-  [
-    409,
-    "Another client is reading this bot's updates, such as a running worker or a webhook, so setup cannot see recent messages.",
-  ],
-]);
-
-const failure = (error: TelegramApiError | null) =>
-  new GatewayError({
-    reason:
-      error !== null && (error.code === 401 || error.code === 404) ? "permission" : "unavailable",
-    message:
-      error === null
-        ? "Telegram could not be reached."
-        : (messages.get(error.code) ?? `Telegram answered: ${error.message}`),
-  });
+const failure = (error: ChatError.ChatError | null) =>
+  Match.value(error?.reason ?? null).pipe(
+    Match.tag(
+      "Unauthenticated",
+      () => new GatewayError({ reason: "permission", message: "Telegram rejected the bot token." }),
+    ),
+    Match.orElse(
+      (reason) =>
+        new GatewayError({
+          reason: "unavailable",
+          message:
+            reason === null || Predicate.isTagged(reason, "Transport")
+              ? "Telegram could not be reached."
+              : Predicate.isTagged(reason, "InvalidRequest") && reason.detail === "conflict"
+                ? "Another client is reading this bot's updates, such as a running worker or a webhook, so setup cannot see recent messages."
+                : "Telegram refused the request.",
+        }),
+    ),
+  );
 
 const Sender = Schema.Struct({
   id: Schema.Number,
@@ -61,13 +65,24 @@ export const telegramProbe = (token: Redacted.Redacted<string>) => {
     schema: S,
   ) =>
     Effect.gen(function* () {
-      const fetch = yield* GatewayFetch;
+      const api = yield* TelegramBotApi.make({ token });
+      const result = yield* api.call(method, params, { retry: false });
 
-      return yield* Effect.tryPromise({
-        try: (signal) => telegramApi(token, fetch, 10_000)(method, params, schema, signal),
-        catch: (error) => failure(error instanceof TelegramApiError ? error : null),
-      });
-    });
+      return yield* Schema.decodeUnknownEffect(schema)(result);
+    }).pipe(
+      Effect.mapError((error) => failure(ChatError.isChatError(error) ? error : null)),
+      Effect.timeoutOrElse({
+        duration: Duration.seconds(10),
+        orElse: () => Effect.fail(failure(null)),
+      }),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideServiceEffect(
+        FetchHttpClient.Fetch,
+        Effect.gen(function* () {
+          return fetchFrom(yield* GatewayFetch);
+        }),
+      ),
+    );
 
   return {
     bot: call("getMe", {}, Me),

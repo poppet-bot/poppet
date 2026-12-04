@@ -1,15 +1,4 @@
-import { Redacted, Schema } from "effect";
-
-/** A Bot API rejection; the description comes from Telegram and never contains the token. */
-export class TelegramApiError extends Error {
-  constructor(
-    readonly code: number,
-    readonly retryAfterMs: number,
-    description: string,
-  ) {
-    super(description);
-  }
-}
+import { Schema } from "effect";
 
 const User = Schema.Struct({
   id: Schema.Number,
@@ -60,6 +49,16 @@ export const CallbackQuery = Schema.Struct({
 
 export type CallbackQuery = typeof CallbackQuery.Type;
 
+/** A forum topic service message, the only kind the normaliser leaves out that the adapter reads. */
+export const TopicEvent = Schema.Struct({
+  chat: Schema.Struct({ id: Schema.Number }),
+  message_thread_id: Schema.Number,
+  forum_topic_created: Schema.optionalKey(Schema.Struct({ name: Schema.String })),
+  forum_topic_edited: Schema.optionalKey(
+    Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+  ),
+});
+
 export const Me = Schema.Struct({ id: Schema.Number, username: Schema.String });
 
 // Each update is decoded separately so one unexpected shape cannot stall the offset.
@@ -90,46 +89,20 @@ export const Done = Schema.Literal(true);
 
 export const Edited = Schema.Union([Sent, Done]);
 
-const Envelope = Schema.Struct({
-  ok: Schema.Boolean,
-  result: Schema.optionalKey(Schema.Unknown),
-  error_code: Schema.optionalKey(Schema.Number),
-  description: Schema.optionalKey(Schema.String),
-  parameters: Schema.optionalKey(Schema.Struct({ retry_after: Schema.optionalKey(Schema.Number) })),
+/** Fields of an inbound message that the normalised event leaves out. */
+export const MessageExtras = Schema.Struct({
+  via_bot: Schema.optionalKey(Schema.Unknown),
+  chat: Schema.Struct({ is_forum: Schema.optionalKey(Schema.Boolean) }),
 });
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
-/** Calls Bot API methods with JSON bodies; callers decode only the fields they use. */
-export const telegramApi =
-  (token: Redacted.Redacted<string>, fetcher: Fetch, requestMs: number) =>
-  async <S extends Schema.ConstraintDecoder<unknown>>(
-    method: string,
-    params: Schema.JsonObject,
-    schema: S,
-    signal: AbortSignal,
-    timeoutMs = requestMs,
-  ): Promise<S["Type"]> => {
-    const response = await fetcher(
-      `https://api.telegram.org/bot${Redacted.value(token)}/${method}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(params),
-        redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-      },
-    );
-
-    const envelope = Schema.decodeUnknownSync(Envelope)(await response.json());
-
-    if (!envelope.ok) {
-      throw new TelegramApiError(
-        envelope.error_code ?? response.status,
-        (envelope.parameters?.retry_after ?? 0) * 1000,
-        envelope.description ?? "Telegram rejected the request.",
-      );
-    }
-
-    return Schema.decodeUnknownSync(schema)(envelope.result);
-  };
+/** Adapts a test-replaceable fetch to the client `FetchHttpClient` calls with a URL string. */
+export const fetchFrom = (fetcher: Fetch): typeof globalThis.fetch =>
+  Object.assign(
+    (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) =>
+      fetcher(String(input), init ?? {}),
+    {
+      preconnect: globalThis.fetch.preconnect,
+    },
+  );

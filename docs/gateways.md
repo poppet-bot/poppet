@@ -35,7 +35,7 @@ an optional `promptSetup`, and a lazy `load`. `load` returns `null` when the
 gateway is unconfigured, or a scoped `GatewayAdapter` layer. Loading settings
 must not connect to the platform, and heavy SDK code should load only when the
 layer is built. Discord and Slack export lightweight registration entries and
-load their SDKs lazily. Telegram calls the Bot API with `fetch`.
+load their SDKs lazily. Telegram uses `@effect/chat-telegram`.
 
 `apps/cli/src/commands/gateway/registry.ts` is the only CLI module that imports a
 concrete gateway package, and lint enforces it. The CLI generates setup help and

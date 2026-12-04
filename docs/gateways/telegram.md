@@ -2,9 +2,13 @@
 
 [Engineering notes](../README.md)
 
-`@poppet/gateway-telegram` calls the Bot API with `fetch` and long polling, holding each poll for
-`timeouts.telegramPollSeconds`, 30 by default. It
-has no SDK dependency and needs no public webhook. The
+`@poppet/gateway-telegram` calls the Bot API through `@effect/chat-telegram` 4.2.0 and
+long polls, holding each poll for `timeouts.telegramPollSeconds`, 30 by default. It
+needs no public webhook. The library's `TelegramBotApi` makes the calls, keeps the
+token out of spans and errors, and classifies failures. `TelegramChat.normalize`
+reads messages, and `Chat.post` sends replies. The adapter keeps its own polling
+loop for connection status and owns reactions, typing, topics, and approvals, which
+the library does not cover. Every call runs once; the gateway owns retries. The
 [user guide](https://poppet.bot/docs/gateways/telegram/) covers bot setup. See
 [gateways](../gateways.md) for the shared contract.
 
@@ -14,7 +18,7 @@ has no SDK dependency and needs no public webhook. The
 | `settings.ts`     | `channels/telegram.json` and conversation ID parsing        |
 | `setup.ts`        | Interactive setup                                           |
 | `probe.ts`        | Read-only `getMe` and `getUpdates` calls that setup uses    |
-| `api.ts`          | Bot API calls and error mapping                             |
+| `api.ts`          | Schemas for the Bot API results the adapter reads           |
 | `approvals.ts`    | HTML approval prompts, inline buttons, and callback queries |
 | `adapter.ts`      | Polling, conversations, sends, reactions, and topic naming  |
 
@@ -55,8 +59,9 @@ since. An edit by anyone else stops renaming that topic.
   asks for the IDs instead.
 - Updates queued on Telegram's side, for up to 24 hours, are processed at start.
   The inbox ignores messages it already accepted.
-- Only text messages are read. There is no `download`, so a message with files
-  gets a reply saying it cannot take them.
-- Replies are plain text, so Markdown shows as written.
+- Text, captions, and files are read. `download` fetches a file through `getFile`,
+  up to the cloud Bot API's 20 MB limit. A photo is read at its largest size.
+- Replies are rich messages (`sendRichMessage`) in Markdown, escaped by the
+  library. A reply split across several messages can split a code block.
 - Telegram has no idempotency key. A send or topic creation with no clear answer
   is uncertain, and a retry can duplicate it.

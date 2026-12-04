@@ -6,6 +6,9 @@ import { Effect, Option, Redacted, Schema, Stream } from "effect";
 
 import { telegramAdapterLayer } from "#src/adapter";
 
+const bodyOf = async (init: RequestInit) =>
+  Schema.decodeUnknownSync(Schema.Json)(await new Response(init.body).json());
+
 const token = "123456:telegram-secret";
 
 const settings = {
@@ -40,11 +43,15 @@ const fakeApi = (
   let pending = [...updates];
 
   const fetcher = async (input: string, init: RequestInit) => {
+    if (String(input).includes("/file/bot")) {
+      return new Response(new Uint8Array([1, 2, 3]));
+    }
+
     const method = new URL(input).pathname.split("/").at(-1)!;
 
     const body = Schema.decodeUnknownSync(
       Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
-    )(JSON.parse(String(init.body)));
+    )(await bodyOf(init));
 
     if (method === "getUpdates") {
       const batch = pending;
@@ -57,7 +64,7 @@ const fakeApi = (
       return Response.json({ ok: true, result: batch });
     }
 
-    calls.push({ method, body: JSON.parse(String(init.body)) });
+    calls.push({ method, body: await bodyOf(init) });
     const reply = replies.get(method);
 
     if (reply === "network") {
@@ -73,7 +80,8 @@ const fakeApi = (
       ["getChat", forum],
       ["getChatMember", { status: "administrator", can_send_messages: true }],
       ["createForumTopic", { message_thread_id: 7, name: body.name ?? "" }],
-      ["sendMessage", { message_id: 900 }],
+      ["sendRichMessage", { message_id: 900, date: 1 }],
+      ["getFile", { file_id: "photo-large", file_path: "photos/file_1.jpg", file_size: 3 }],
     ]);
 
     return Response.json({ ok: true, result: reply?.result ?? defaults.get(method) ?? true });
@@ -97,7 +105,7 @@ const run = <A, E>(
 
 const ownerMessage = (id: number, fields: { [key: string]: Schema.Json }) => ({
   update_id: id,
-  message: { message_id: id, chat: forum, from: owner, ...fields },
+  message: { message_id: id, date: 1, chat: forum, from: owner, ...fields },
 });
 
 const source: IncomingMessage = {
@@ -155,6 +163,40 @@ describe("telegramAdapterLayer", () => {
         mentioned: false,
       },
     ]);
+  });
+
+  test("accepts a captioned photo and downloads its largest size", async () => {
+    const api = fakeApi([
+      ownerMessage(1, {
+        caption: "What is this?",
+        chat: { id: -100_500, type: "supergroup" },
+        photo: [
+          { file_id: "photo-small", width: 90, height: 90, file_size: 1 },
+          { file_id: "photo-large", width: 800, height: 800, file_size: 3 },
+        ],
+      }),
+    ]);
+
+    const result = await run(api, (channel) =>
+      Effect.gen(function* () {
+        const message = Option.getOrThrow(yield* Stream.runHead(channel.messages));
+        const attachment = message.attachments![0]!;
+
+        return { message, bytes: [...(yield* channel.download!(attachment, 1024))] };
+      }),
+    );
+
+    expect(result).toEqual({
+      message: {
+        ...source,
+        messageId: "1",
+        conversationId: "-100500",
+        text: "What is this?",
+        mentioned: false,
+        attachments: [{ id: "photo-large", name: "photo.jpg", ref: "photo-large", size: 3 }],
+      },
+      bytes: [1, 2, 3],
+    });
   });
 
   test("creates, names, and renames a topic, refusing renames over an external edit", async () => {
@@ -249,11 +291,10 @@ describe("telegramAdapterLayer", () => {
 
     expect(result).toEqual({ sent: "900", parent: "-100500", outside: "permission" });
 
-    expect(api.calls.find((call) => call.method === "sendMessage")?.body).toEqual({
+    expect(api.calls.find((call) => call.method === "sendRichMessage")?.body).toEqual({
       chat_id: -100_500,
-      text: "Reply",
-      link_preview_options: { is_disabled: true },
       message_thread_id: 7,
+      rich_message: { markdown: "Reply", skip_entity_detection: true },
     });
   });
 
@@ -265,7 +306,7 @@ describe("telegramAdapterLayer", () => {
   ] as const)(
     "classifies %s while sending without exposing the token",
     async (_, reply, reason, retryAfterMs) => {
-      const api = fakeApi([], new Map([["sendMessage", reply]]));
+      const api = fakeApi([], new Map([["sendRichMessage", reply]]));
 
       const error = await run(api, (channel) =>
         channel.send("-100500", "Reply", "nonce").pipe(Effect.flip),

@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { formatApprovalPrompt, GatewayAdapter } from "@poppet/gateway";
-import { Effect, Option, Redacted, Stream } from "effect";
-import type { Schema } from "effect";
+import { Effect, Option, Redacted, Schema, Stream } from "effect";
 
 import { telegramAdapterLayer } from "#src/adapter";
 import {
@@ -12,6 +11,9 @@ import {
   approvalMarkup,
   settledMarkup,
 } from "#src/approvals";
+
+const bodyOf = async (init: RequestInit) =>
+  Schema.decodeUnknownSync(Schema.Json)(await new Response(init.body).json());
 
 const id = "a1234567-1234-1234-1234-123456789012";
 
@@ -180,7 +182,7 @@ describe("Telegram approval adapter", () => {
 
     const fetcher = async (input: string, init: RequestInit) => {
       const method = new URL(input).pathname.split("/").at(-1)!;
-      const body = JSON.parse(String(init.body));
+      const body = await bodyOf(init);
 
       if (method === "getUpdates") {
         const batch = pending;

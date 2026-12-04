@@ -1,7 +1,23 @@
+import { TelegramBotApi, TelegramChat } from "@effect/chat-telegram";
 import { GatewayAdapter, GatewayError } from "@poppet/gateway";
 import type { ApprovalAction, ApprovalPrompt, IncomingMessage } from "@poppet/gateway";
 import { timeoutSeconds } from "@poppet/io";
-import { Deferred, Duration, Effect, Layer, Option, Queue, Schedule, Schema, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Queue,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
+import { Chat as ChatRouter, ChatMessage } from "effect/chat";
+import type { ChatError } from "effect/chat";
+import { FetchHttpClient } from "effect/http";
 
 import {
   CallbackQuery,
@@ -9,13 +25,13 @@ import {
   ChatMember,
   Done,
   Edited,
+  fetchFrom,
   ForumTopic,
   Me,
-  Message,
+  MessageExtras,
   Sent,
-  TelegramApiError,
+  TopicEvent,
   Updates,
-  telegramApi,
 } from "#src/api";
 import type { Fetch } from "#src/api";
 import {
@@ -29,20 +45,6 @@ import {
 import { ConversationId } from "#src/settings";
 import type { TelegramSettings } from "#src/settings";
 
-const mentions = (message: Message, username: string, botId: number) =>
-  (message.entities ?? []).some((entity) => {
-    if (entity.type === "text_mention") {
-      return entity.user?.id === botId;
-    }
-
-    const text = message.text?.slice(entity.offset, entity.offset + entity.length) ?? "";
-
-    return (
-      (entity.type === "mention" && text.toLowerCase() === `@${username.toLowerCase()}`) ||
-      (entity.type === "bot_command" && text.toLowerCase().endsWith(`@${username.toLowerCase()}`))
-    );
-  });
-
 const withTopic = (params: { [key: string]: Schema.Json }, threadId: number | null) => {
   if (threadId !== null) {
     params["message_thread_id"] = threadId;
@@ -51,45 +53,62 @@ const withTopic = (params: { [key: string]: Schema.Json }, threadId: number | nu
   return params;
 };
 
-const failureMessage = (cause: unknown) => {
-  if (!(cause instanceof TelegramApiError)) {
-    return "Telegram operation failed. Check the network connection to api.telegram.org.";
-  }
+const conflict = (reason: ChatError.ChatErrorReason) =>
+  Predicate.isTagged(reason, "InvalidRequest") && reason.detail === "conflict";
 
-  if (cause.code === 401) {
-    return "Telegram rejected the bot token. Run gateway telegram setup again.";
-  }
+const failureMessage = (reason: ChatError.ChatErrorReason) =>
+  Match.value(reason).pipe(
+    Match.tag(
+      "Unauthenticated",
+      () => "Telegram rejected the bot token. Run gateway telegram setup again.",
+    ),
+    Match.tag("RateLimited", () => "Telegram rate limit reached; retrying later."),
+    Match.tag(
+      "Transport",
+      () => "Telegram operation failed. Check the network connection to api.telegram.org.",
+    ),
+    Match.when(
+      conflict,
+      () =>
+        "Another client or a webhook is receiving updates for this bot. Stop it or delete the webhook.",
+    ),
+    Match.orElse(
+      () => "Telegram operation failed. Check the bot's chat membership and topic permissions.",
+    ),
+  );
 
-  if (cause.code === 409) {
-    return "Another client or a webhook is receiving updates for this bot. Stop it or delete the webhook.";
-  }
+// Writes fail `uncertain` once the request may have landed; the Bot API has no idempotency key.
+const telegramFailure = (error: ChatError.ChatError) =>
+  new GatewayError({
+    reason:
+      Predicate.isTagged(error.reason, "RateLimited") ||
+      conflict(error.reason) ||
+      error.retry === "retry"
+        ? "unavailable"
+        : error.retry === "uncertain"
+          ? "uncertain"
+          : "permission",
+    message: failureMessage(error.reason),
+    retryAfterMs: error.retryAfter === undefined ? 0 : Duration.toMillis(error.retryAfter),
+  });
 
-  if (cause.code === 429) {
-    return "Telegram rate limit reached; retrying later.";
-  }
-
-  return "Telegram operation failed. Check the bot's chat membership and topic permissions.";
-};
-
-const telegramFailure = (cause: unknown, sending = false) =>
+// `target`, `authorize` and `knownName` throw only GatewayError.
+const thrown = (cause: unknown) =>
   cause instanceof GatewayError
     ? cause
-    : new GatewayError({
-        reason:
-          cause instanceof TelegramApiError
-            ? cause.code === 429 || cause.code === 409
-              ? "unavailable"
-              : cause.code < 500
-                ? "permission"
-                : sending
-                  ? "uncertain"
-                  : "unavailable"
-            : sending
-              ? "uncertain"
-              : "unavailable",
-        message: failureMessage(cause),
-        retryAfterMs: cause instanceof TelegramApiError ? cause.retryAfterMs : 0,
-      });
+    : new GatewayError({ reason: "permission", message: "Telegram operation failed." });
+
+const timedOut = (write: boolean) =>
+  new GatewayError({
+    reason: write ? "uncertain" : "unavailable",
+    message: "Telegram operation failed. Check the network connection to api.telegram.org.",
+  });
+
+const attachmentName = (attachment: ChatMessage.Attachment) =>
+  attachment.name ??
+  (attachment.contentType === undefined
+    ? "photo.jpg"
+    : `file.${attachment.contentType.split("/").at(-1)}`);
 
 // Telegram limits topic names to 128 characters; never cut an astral character to meet it.
 const topicName = (title: string) => {
@@ -108,6 +127,15 @@ const topicName = (title: string) => {
 
 const reactions = { working: "👀", completed: "👍" } as const;
 
+const platformLayer = (settings: TelegramSettings, fetcher: Fetch) =>
+  TelegramChat.layer({ token: settings.token }).pipe(
+    Layer.provideMerge(ChatRouter.layer),
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchFrom(fetcher))),
+    // The only failure is a token without a bot ID, which the settings schema already refuses.
+    Layer.orDie,
+  );
+
 export const telegramAdapterLayer = (
   settings: TelegramSettings,
   fetcher: Fetch = (input, init) => fetch(input, init),
@@ -118,7 +146,8 @@ export const telegramAdapterLayer = (
       const requestSeconds = yield* timeoutSeconds("gatewayRequestSeconds");
       const retrySeconds = yield* timeoutSeconds("gatewayRetrySeconds");
       const pollSeconds = yield* timeoutSeconds("telegramPollSeconds");
-      const call = telegramApi(settings.token, fetcher, requestSeconds * 1000);
+      const api = yield* TelegramBotApi.TelegramBotApi;
+      const chat = yield* ChatRouter.Chat;
       const chatId = Number(settings.chatId);
       const messages = yield* Queue.make<IncomingMessage>({ capacity: 64, strategy: "dropping" });
       const actions = yield* Queue.make<ApprovalAction>({ capacity: 64, strategy: "dropping" });
@@ -135,6 +164,22 @@ export const telegramAdapterLayer = (
       let offset = 0;
 
       const topic = (threadId: number) => `${settings.chatId}:${threadId}`;
+
+      // Gateway retries replace the client's own, so every call runs once and is bounded here.
+      const request = <S extends Schema.ConstraintDecoder<unknown>>(
+        method: string,
+        params: Schema.JsonObject,
+        schema: S,
+        write = false,
+        timeout = Duration.seconds(requestSeconds),
+      ) =>
+        api.call(method, params, { write, retry: false }).pipe(
+          Effect.mapError(telegramFailure),
+          Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(timedOut(write)) }),
+          Effect.flatMap((result) =>
+            Schema.decodeUnknownEffect(schema)(result).pipe(Effect.mapError(() => timedOut(write))),
+          ),
+        );
 
       const requireReady = () => {
         if (bot === null) {
@@ -162,69 +207,101 @@ export const telegramAdapterLayer = (
         });
       };
 
-      const incoming = (message: Message) => {
-        if (bot === null || message.chat.id !== chatId) {
+      // Topic names arrive only as service messages, which the normaliser leaves out.
+      const topicEvent = (update: (typeof Updates.Type)[number]) => {
+        const message = Schema.decodeUnknownOption(TopicEvent)(update.message);
+
+        if (Option.isNone(message) || message.value.chat.id !== chatId) {
           return;
         }
 
-        const threadId = message.message_thread_id;
-        const named = message.forum_topic_created?.name ?? message.forum_topic_edited?.name;
+        const {
+          message_thread_id: threadId,
+          forum_topic_created,
+          forum_topic_edited,
+        } = message.value;
 
-        if (threadId !== undefined && named !== undefined) {
-          const id = topic(threadId);
-          const previous = topicNames.get(id);
-          topicNames.set(id, named);
+        const named = forum_topic_created?.name ?? forum_topic_edited?.name;
 
-          if (message.forum_topic_edited !== undefined && previous !== named) {
-            Queue.offerUnsafe(nameChanges, id);
-          }
-
+        if (named === undefined) {
           return;
         }
 
-        const sender = message.from;
+        const id = topic(threadId);
+        const previous = topicNames.get(id);
+        topicNames.set(id, named);
+
+        if (forum_topic_edited !== undefined && previous !== named) {
+          Queue.offerUnsafe(nameChanges, id);
+        }
+      };
+
+      const incoming = (update: (typeof Updates.Type)[number]) => {
+        if (bot === null) {
+          return;
+        }
+
+        const [event] = TelegramChat.normalize(update, {
+          botId: String(bot.id),
+          botUsername: bot.username,
+        });
+
+        if (event === undefined || !Predicate.isTagged(event, "MessageCreated")) {
+          return topicEvent(update);
+        }
+
+        const { message } = event;
+        const at = Option.getOrUndefined(TelegramChat.parts(event.thread));
+        const extras = Schema.decodeUnknownOption(MessageExtras)(message.raw);
 
         if (
-          sender === undefined ||
-          sender.is_bot ||
-          String(sender.id) !== settings.ownerId ||
-          message.sender_chat !== undefined ||
-          message.via_bot !== undefined ||
-          message.text === undefined
+          at?.chatId !== settings.chatId ||
+          message.author.id !== settings.ownerId ||
+          message.author.isBot ||
+          Option.isNone(extras) ||
+          extras.value.via_bot !== undefined
         ) {
           return;
         }
 
-        const reply = message.reply_to_message;
+        const command = new RegExp(`^/\\w+@${bot.username}\\b`, "i");
 
         const mentioned =
-          message.chat.type === "private" ||
-          mentions(message, bot.username, bot.id) ||
-          // Forum messages reply to their topic's creation message unless they quote another.
-          (reply?.from?.id === bot.id && reply.forum_topic_created === undefined);
+          event.kind === "direct" ||
+          ChatMessage.mentionsSelf(message) ||
+          ChatMessage.repliesToSelf(message) ||
+          command.test(message.text);
 
         const text = message.text.replaceAll(new RegExp(`@${bot.username}\\b`, "gi"), "").trim();
 
-        if (!text || text.length > 8192) {
+        const attachments = message.attachments.slice(0, 10).map((attachment) => ({
+          id: attachment.id,
+          name: attachmentName(attachment),
+          ref: attachment.id,
+          ...(attachment.size !== undefined && { size: attachment.size }),
+        }));
+
+        if ((!text && attachments.length === 0) || text.length > 8192) {
           return;
         }
 
         const conversationId =
-          message.chat.is_forum !== true
-            ? settings.chatId
-            : message.is_topic_message === true && threadId !== undefined
-              ? topic(threadId)
-              : null;
+          at.messageThreadId !== undefined
+            ? topic(Number(at.messageThreadId))
+            : extras.value.chat.is_forum === true
+              ? null
+              : settings.chatId;
 
         if (
           !Queue.offerUnsafe(messages, {
-            messageId: String(message.message_id),
+            messageId: message.id,
             scopeId: settings.chatId,
             parentId: settings.chatId,
             conversationId,
             senderId: settings.ownerId,
             text,
             mentioned,
+            ...(attachments.length > 0 && { attachments }),
           })
         ) {
           dropped++;
@@ -236,10 +313,7 @@ export const telegramAdapterLayer = (
           connectionError = error.message;
         });
 
-      const login = Effect.tryPromise({
-        try: (signal) => call("getMe", {}, Me, signal),
-        catch: telegramFailure,
-      }).pipe(
+      const login = request("getMe", {}, Me).pipe(
         Effect.tapError(reportError),
         Effect.retry(Schedule.spaced(Duration.seconds(retrySeconds))),
         Effect.tap((me) =>
@@ -251,17 +325,15 @@ export const telegramAdapterLayer = (
       );
 
       // Each request confirms every update before its offset, so redelivery follows only a restart.
-      const poll = Effect.tryPromise({
-        try: (signal) =>
-          call(
-            "getUpdates",
-            { offset, timeout: pollSeconds, allowed_updates: ["message", "callback_query"] },
-            Updates,
-            signal,
-            (pollSeconds + requestSeconds) * 1000,
-          ),
-        catch: telegramFailure,
-      }).pipe(
+      const poll = Effect.suspend(() =>
+        request(
+          "getUpdates",
+          { offset, timeout: pollSeconds, allowed_updates: ["message", "callback_query"] },
+          Updates,
+          false,
+          Duration.seconds(pollSeconds + requestSeconds),
+        ),
+      ).pipe(
         Effect.tap((updates) =>
           Effect.sync(() => {
             connected = true;
@@ -269,11 +341,7 @@ export const telegramAdapterLayer = (
 
             for (const update of updates) {
               offset = Math.max(offset, update.update_id + 1);
-              const message = Schema.decodeUnknownOption(Message)(update.message);
-
-              if (Option.isSome(message)) {
-                incoming(message.value);
-              }
+              incoming(update);
 
               const query = Schema.decodeUnknownOption(CallbackQuery)(update.callback_query);
 
@@ -292,21 +360,7 @@ export const telegramAdapterLayer = (
         ),
       );
 
-      yield* login.pipe(
-        Effect.andThen(Effect.suspend(() => poll).pipe(Effect.forever)),
-        Effect.forkScoped,
-      );
-
-      const request = <S extends Schema.ConstraintDecoder<unknown>>(
-        method: string,
-        params: Schema.JsonObject,
-        schema: S,
-        sending = false,
-      ) =>
-        Effect.tryPromise({
-          try: (signal) => call(method, params, schema, signal),
-          catch: (cause) => telegramFailure(cause, sending),
-        });
+      yield* login.pipe(Effect.andThen(Effect.forever(poll)), Effect.forkScoped);
 
       const answerCallback = (queryId: string, text: string, showAlert = false) =>
         request(
@@ -444,7 +498,7 @@ export const telegramAdapterLayer = (
 
             return target(conversationId);
           },
-          catch: telegramFailure,
+          catch: thrown,
         }).pipe(
           Effect.flatMap((threadId) => checkChat(threadId !== null)),
           Effect.tapError(reportError),
@@ -456,7 +510,7 @@ export const telegramAdapterLayer = (
             return { id: message.conversationId, managedName: null };
           }
 
-          yield* Effect.try({ try: () => authorize(message), catch: telegramFailure });
+          yield* Effect.try({ try: () => authorize(message), catch: thrown });
           yield* checkChat(true);
 
           // Without an idempotency key, a lost acknowledgement may leave an extra topic behind.
@@ -505,12 +559,12 @@ export const telegramAdapterLayer = (
         })),
         checkAccess,
         destination: (conversationId) =>
-          Effect.try({ try: () => target(conversationId), catch: telegramFailure }).pipe(
+          Effect.try({ try: () => target(conversationId), catch: thrown }).pipe(
             Effect.flatMap((threadId) => checkChat(threadId !== null)),
             Effect.as(settings.chatId),
           ),
         mark: (message, state) =>
-          Effect.try({ try: () => authorize(message), catch: telegramFailure }).pipe(
+          Effect.try({ try: () => authorize(message), catch: thrown }).pipe(
             Effect.andThen(
               request(
                 "setMessageReaction",
@@ -525,7 +579,7 @@ export const telegramAdapterLayer = (
             Effect.asVoid,
           ),
         typing: (conversationId) =>
-          Effect.try({ try: () => target(conversationId), catch: telegramFailure }).pipe(
+          Effect.try({ try: () => target(conversationId), catch: thrown }).pipe(
             Effect.flatMap((threadId) =>
               request(
                 "sendChatAction",
@@ -541,7 +595,7 @@ export const telegramAdapterLayer = (
           changes: Stream.fromQueue(nameChanges),
           current: (message, id) =>
             checkAccess(message, id).pipe(
-              Effect.andThen(Effect.try({ try: () => knownName(id), catch: telegramFailure })),
+              Effect.andThen(Effect.try({ try: () => knownName(id), catch: thrown })),
             ),
           rename: (message, id, expected, title) =>
             checkAccess(message, id).pipe(
@@ -549,12 +603,12 @@ export const telegramAdapterLayer = (
                 Effect.gen(function* () {
                   const threadId = yield* Effect.try({
                     try: () => target(id),
-                    catch: telegramFailure,
+                    catch: thrown,
                   });
 
                   const current = yield* Effect.try({
                     try: () => knownName(id),
-                    catch: telegramFailure,
+                    catch: thrown,
                   });
 
                   if (threadId === null || current !== expected) {
@@ -579,24 +633,49 @@ export const telegramAdapterLayer = (
         },
         // Telegram has no idempotency key, so the nonce cannot prevent a duplicate after a lost reply.
         send: (conversationId, text) =>
-          Effect.try({ try: () => target(conversationId), catch: telegramFailure }).pipe(
+          Effect.try({ try: () => target(conversationId), catch: thrown }).pipe(
             Effect.flatMap((threadId) =>
-              request(
-                "sendMessage",
-                withTopic(
-                  { chat_id: chatId, text, link_preview_options: { is_disabled: true } },
-                  threadId,
+              chat
+                .post(TelegramChat.thread(settings.chatId, threadId ?? undefined), {
+                  markdown: text,
+                })
+                .pipe(
+                  ChatRouter.withoutRetries,
+                  Effect.mapError(telegramFailure),
+                  Effect.timeoutOrElse({
+                    duration: Duration.seconds(requestSeconds),
+                    orElse: () => Effect.fail(timedOut(true)),
+                  }),
                 ),
-                Sent,
-                true,
+            ),
+            Effect.map((posted) => posted.id),
+          ),
+        download: (attachment, maxBytes) =>
+          chat
+            .download(
+              TelegramChat.thread(settings.chatId),
+              {
+                id: attachment.ref,
+                ...(attachment.size !== undefined && { size: attachment.size }),
+              },
+              { maxBytes },
+            )
+            .pipe(
+              Stream.mkUint8Array,
+              ChatRouter.withoutRetries,
+              Effect.mapError((error) =>
+                Predicate.isTagged(error.reason, "TooLarge")
+                  ? new GatewayError({
+                      reason: "permission",
+                      message: `the file is larger than ${Math.round(Math.min(maxBytes, 20 * 1024 * 1024) / 1024)} KiB.`,
+                    })
+                  : telegramFailure(error),
               ),
             ),
-            Effect.map((sent) => String(sent.message_id)),
-          ),
         approvals: {
           actions: Stream.fromQueue(actions),
           send: (conversationId, prompt) =>
-            Effect.try({ try: () => target(conversationId), catch: telegramFailure }).pipe(
+            Effect.try({ try: () => target(conversationId), catch: thrown }).pipe(
               Effect.flatMap((threadId) =>
                 request(
                   "sendMessage",
@@ -651,4 +730,4 @@ export const telegramAdapterLayer = (
         },
       } satisfies GatewayAdapter["Service"];
     }),
-  );
+  ).pipe(Layer.provide(platformLayer(settings, fetcher)));
