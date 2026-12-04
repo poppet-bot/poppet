@@ -10,13 +10,7 @@ import { Console, Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { terminalKeyInput } from "#src/api-key-input";
-import {
-  findJevApiKey,
-  jevApiKeyEnv,
-  jevCredentialId,
-  removeJevApiKey,
-  saveJevApiKey,
-} from "#src/command-review";
+import { jevReviewer } from "#src/command-review";
 import type { CLIContext } from "#src/commands/context";
 import { UsageError } from "#src/commands/errors";
 import { jsonFlag } from "#src/commands/flags";
@@ -32,7 +26,7 @@ export const reviewCommand = (context: CLIContext) => {
   const status = (json: boolean) =>
     Effect.gen(function* () {
       const settings = yield* commandReview;
-      const jev = yield* findJevApiKey;
+      const jev = yield* jevReviewer.findKey;
 
       yield* printResult(
         json,
@@ -62,6 +56,7 @@ export const reviewCommand = (context: CLIContext) => {
         );
       }
 
+      const jev = provider === "jev" ? yield* jevReviewer.findKey : null;
       const { dataDirectory } = yield* AppConfig;
       const jevModel = Option.getOrUndefined(model);
 
@@ -78,14 +73,13 @@ export const reviewCommand = (context: CLIContext) => {
       }));
 
       if (provider === "jev") {
-        const jev = yield* findJevApiKey;
         const selectedModel = saved.commandReview?.jev?.model ?? defaultJevModel;
 
         yield* Console.log(`Bash command review set to jev (${selectedModel}). ${restartNote}`);
 
-        if (jev.key === null) {
+        if (jev?.key === null) {
           yield* Console.log(
-            `No Jev API key is configured yet. Run poppet review jev login or set ${jevApiKeyEnv}.`,
+            `No Jev API key is configured yet. Run poppet review jev login or set ${jevReviewer.apiKeyEnv}.`,
           );
         }
 
@@ -96,8 +90,8 @@ export const reviewCommand = (context: CLIContext) => {
     }).pipe(Effect.provide([runtime.config, runtime.apiKeys]));
 
   const jevLogin = Effect.gen(function* () {
-    yield* saveJevApiKey;
-    yield* Console.log(`API key saved for ${jevCredentialId}.`);
+    yield* jevReviewer.saveKey;
+    yield* Console.log(`API key saved for ${jevReviewer.id}.`);
 
     const settings = yield* commandReview;
 
@@ -110,17 +104,17 @@ export const reviewCommand = (context: CLIContext) => {
   );
 
   const jevStatus = (json: boolean) =>
-    findJevApiKey.pipe(
+    jevReviewer.findKey.pipe(
       Effect.flatMap(({ key, source }) =>
-        printResult(json, { provider: jevCredentialId, connected: key !== null, source }, tree),
+        printResult(json, { provider: jevReviewer.id, connected: key !== null, source }, tree),
       ),
       Effect.provide([runtime.config, runtime.apiKeys]),
     );
 
-  const jevLogout = removeJevApiKey.pipe(
+  const jevLogout = jevReviewer.removeKey.pipe(
     Effect.andThen(
       Console.log(
-        `Saved ${jevCredentialId} API key removed. An environment API key, if set, still overrides local storage. Remote keys are not revoked.`,
+        `Saved ${jevReviewer.id} API key removed. An environment API key, if set, still overrides local storage. Remote keys are not revoked.`,
       ),
     ),
     Effect.provide([runtime.config, runtime.apiKeys]),
@@ -139,7 +133,7 @@ export const reviewCommand = (context: CLIContext) => {
 
   const jevCommand = Command.make("jev").pipe(
     Command.withDescription(
-      `Manage Jev API credentials for Bash command review (${jevApiKeyEnv} overrides saved keys)`,
+      `Manage Jev API credentials for Bash command review (${jevReviewer.apiKeyEnv} overrides saved keys)`,
     ),
     Command.withShortDescription("Manage Jev API credentials"),
     Command.withSubcommands([

@@ -4,16 +4,16 @@
 
 `poppet_system.bash` runs shell commands as the OS account that runs Poppet, in
 every kind of run: CLI, web chat, gateways, and scheduled tasks. There is no
-project-directory restriction, no OS sandbox, and no sudo password. A model
-reviews every invocation before it runs. The
+project-directory restriction, no OS sandbox, and no sudo password. The
+configured reviewer inspects every invocation before it runs. The
 [user guide](https://poppet.bot/docs/commands/) explains this to owners.
 
 | Module                                              | Owns                                                   |
 | --------------------------------------------------- | ------------------------------------------------------ |
 | `packages/agent/src/tools/bash.ts`                  | Tool definition, argument schema, and command policy   |
 | `packages/agent/src/approvals/action-review.ts`     | Model-based reviewer requests for Bash and MCP actions |
-| `packages/reviewer-jev/src/jev-review.ts`           | Optional Jev System One reviewer for Bash commands     |
-| `packages/reviewer-jev/src/credentials.ts`          | Jev API key loading, inspection, and reviewer layer    |
+| `packages/reviewer-jev/src/jev-review.ts`           | Jev System One reviewer, `noul` probes, and live layer |
+| `packages/reviewer-jev/src/credentials.ts`          | Jev API key helpers and doctor inspection              |
 | `packages/agent/src/approvals/action-approval.ts`   | Owner approval requests                                |
 | `apps/cli/src/command-review.ts`                    | Reviewer selection and wiring                          |
 | `apps/cli/src/bash.ts`                              | The process runner                                     |

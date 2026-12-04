@@ -46,10 +46,8 @@ export { TaskNoteArguments, taskNoteBytes, taskNoteDefinition } from "#src/tools
 export {
   Bash,
   CommandReviewer,
-  reviewCommand,
   type BashArguments,
   type BashResult,
-  type CommandReviewRequest,
   type CommandReviewResult,
 } from "#src/tools/bash";
 

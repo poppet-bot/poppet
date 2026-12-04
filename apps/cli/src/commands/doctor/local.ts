@@ -10,7 +10,7 @@ import { workerPaths as macPaths } from "@poppet/platform/macos";
 import type { ProviderRegistration } from "@poppet/provider";
 import { Effect } from "effect";
 
-import { inspectSavedJevKey, jevApiKeyEnv } from "#src/command-review";
+import { jevReviewer } from "#src/command-review";
 import { finding } from "#src/commands/doctor/report";
 import { workerLaunch } from "#src/commands/worker/service";
 
@@ -79,7 +79,7 @@ export const inspectCommandReview = (directory: string, settings: CommandReviewS
       );
     }
 
-    const saved = yield* inspectSavedJevKey(directory);
+    const saved = yield* jevReviewer.inspectSaved(directory);
 
     if (!saved.connected) {
       return finding(
@@ -87,7 +87,7 @@ export const inspectCommandReview = (directory: string, settings: CommandReviewS
         "warning",
         saved.source,
         `Bash command review is set to Jev (${settings.jev.model}), but no Jev API key was found.`,
-        `Run poppet review jev login or set ${jevApiKeyEnv}.`,
+        `Run poppet review jev login or set ${jevReviewer.apiKeyEnv}.`,
       );
     }
 

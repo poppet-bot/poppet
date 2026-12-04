@@ -217,6 +217,29 @@ export const makeApiKeyConnection = (provider: ProviderOperations, environment: 
     } satisfies ConnectionOperations;
   });
 
+export const inspectSavedApiKey = (provider: ProviderId, environment: string, directory: string) =>
+  Effect.gen(function* () {
+    const configured = yield* environmentApiKey(provider, environment);
+
+    if (Option.isSome(configured)) {
+      return { connected: true, expiresAt: null, source: "local" as const };
+    }
+
+    const text = yield* Effect.tryPromise(() => readCredentialFile(directory, `${provider}.json`));
+
+    if (text === null) {
+      return { connected: false, expiresAt: null, source: "saved" as const };
+    }
+
+    const saved = yield* Schema.decodeUnknownEffect(SavedKey, { onExcessProperty: "error" })(text);
+
+    if (saved.provider !== provider) {
+      return yield* Effect.fail(storageError(provider));
+    }
+
+    return { connected: true, expiresAt: null, source: "saved" as const };
+  }).pipe(Effect.mapError(() => storageError(provider)));
+
 export const apiKeyProvider = (options: {
   readonly id: ProviderId;
   readonly name: string;
@@ -254,32 +277,7 @@ export const apiKeyProvider = (options: {
         apiKey: true,
         help: `Login prompts for an API key with hidden input. ${options.environment} overrides saved keys for inference.`,
       },
-      inspectSaved: (directory) =>
-        Effect.gen(function* () {
-          const configured = yield* environmentApiKey(options.id, options.environment);
-
-          if (Option.isSome(configured)) {
-            return { connected: true, expiresAt: null, source: "local" as const };
-          }
-
-          const text = yield* Effect.tryPromise(() =>
-            readCredentialFile(directory, `${options.id}.json`),
-          );
-
-          if (text === null) {
-            return { connected: false, expiresAt: null, source: "saved" as const };
-          }
-
-          const saved = yield* Schema.decodeUnknownEffect(SavedKey, { onExcessProperty: "error" })(
-            text,
-          );
-
-          if (saved.provider !== options.id) {
-            return yield* Effect.fail(storageError(options.id));
-          }
-
-          return { connected: true, expiresAt: null, source: "saved" as const };
-        }).pipe(Effect.mapError(() => storageError(options.id))),
+      inspectSaved: (directory) => inspectSavedApiKey(options.id, options.environment, directory),
       layer,
     } satisfies ProviderRegistration,
   };

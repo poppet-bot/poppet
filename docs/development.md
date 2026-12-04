@@ -246,8 +246,8 @@ packages/
     src/service.ts          Gemini catalog, capabilities, and key configuration
     src/protocol.ts         Native streaming, thought-signature continuation, and error rules
   reviewer-jev/             @poppet/reviewer-jev
-    src/jev-review.ts       Jev System One Bash command reviewer, noul risk probes, and thresholds
-    src/credentials.ts      Protected Jev API key loading, doctor inspection, and CommandReviewer layer
+    src/jev-review.ts       Jev System One Bash command reviewer, noul risk probes, thresholds, and live layer
+    src/credentials.ts      Protected Jev API key helpers and doctor inspection
   sign-in/                  @poppet/sign-in
     src/callback.ts         Scoped loopback callback with state and paste checks
     src/authorize.ts        Browser launch or printed link, pasted callbacks, and deadline

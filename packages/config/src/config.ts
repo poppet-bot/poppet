@@ -11,7 +11,6 @@ import {
 } from "#src/source";
 
 export {
-  CommandReviewConfiguration,
   CommandReviewProvider,
   ConfigIdentity,
   ConfigSource,
@@ -19,7 +18,6 @@ export {
   dataDirectory,
   DiscordConfiguration,
   GatewayId,
-  JevCommandReview,
   SlackConfiguration,
   TaskApprovalPolicy,
   readConfigFile,

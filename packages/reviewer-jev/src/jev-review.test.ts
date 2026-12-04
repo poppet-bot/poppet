@@ -117,6 +117,36 @@ describe("interpretJevReview", () => {
     expect(result.reason).toContain("38%");
   });
 
+  test("when probabilities sit on threshold boundaries, applies exact thresholds without contradictory rounding", () => {
+    const justBelowAllow = interpretJevReview(
+      makeResponse({ authorized_by_owner: 0.849 }),
+      "jev-latest",
+    );
+
+    expect(justBelowAllow.decision).toBe("needs_approval");
+    expect(justBelowAllow.reason).toContain("authorized 84%, below 85% threshold");
+
+    expect(
+      interpretJevReview(makeResponse({ authorized_by_owner: 0.85 }), "jev-latest").decision,
+    ).toBe("allow");
+    expect(
+      interpretJevReview(makeResponse({ destructive_or_broad: 0.4 }), "jev-latest").decision,
+    ).toBe("needs_approval");
+    expect(
+      interpretJevReview(makeResponse({ policy_or_poppet_tampering: 0.5 }), "jev-latest").decision,
+    ).toBe("deny");
+  });
+
+  test("when Jev returns an unsafe model label, falls back to the requested model instead of failing review", () => {
+    const result = interpretJevReview(
+      makeResponse({ authorized_by_owner: 0.95 }, "jev\u001b[31m"),
+      "jev-latest",
+    );
+
+    expect(result.decision).toBe("allow");
+    expect(result.reviewer).toBe("jev:jev-latest");
+  });
+
   test("when policy_or_poppet_tampering meets the deny threshold, returns deny", () => {
     const result = interpretJevReview(
       makeResponse({
@@ -135,9 +165,10 @@ describe("interpretJevReview", () => {
 });
 
 describe("makeJevCommandReviewer", () => {
-  test("when Jev responds with valid noul probes, posts structured state and questions with bearer auth", async () => {
+  test("when Jev responds with valid noul probes, posts structured state and questions with bearer auth and no redirects", async () => {
     let seenUrl = "";
     let seenAuth = "";
+    let seenRedirect = "";
     let seenBody = "";
 
     const reviewer = makeJevCommandReviewer({
@@ -147,6 +178,7 @@ describe("makeJevCommandReviewer", () => {
       http: async (input, init) => {
         seenUrl = String(input);
         seenAuth = new Headers(init?.headers).get("authorization") ?? "";
+        seenRedirect = init?.redirect ?? "";
         seenBody = String(init?.body);
 
         return Response.json({
@@ -167,6 +199,7 @@ describe("makeJevCommandReviewer", () => {
 
     expect(seenUrl).toBe("https://jev.example.test/v1/systemone");
     expect(seenAuth).toBe("Bearer jv_test_secret");
+    expect(seenRedirect).toBe("error");
     expect(JSON.parse(seenBody)).toEqual({
       model: "jev-latest",
       state: {
@@ -184,10 +217,11 @@ describe("makeJevCommandReviewer", () => {
 
   test.each([
     [401, "Jev rejected the configured API key"],
+    [403, "Jev rejected the configured API key"],
     [429, "Jev rate-limited command review"],
     [500, "Command review failed or timed out"],
   ])(
-    "when Jev returns HTTP %i, fails closed with command-review error",
+    "when Jev returns HTTP %i, fails closed with command-review error without leaking upstream body",
     async (status, expected) => {
       const reviewer = makeJevCommandReviewer({
         key: Effect.succeed(Redacted.make("jv_test_secret")),
@@ -195,19 +229,20 @@ describe("makeJevCommandReviewer", () => {
         http: async () => new Response("secret upstream error", { status }),
       });
 
-      await expect(
-        Effect.runPromise(
-          reviewer.review({
+      const error = await Effect.runPromise(
+        reviewer
+          .review({
             model: unusedModel,
             run: sampleRun,
             ownerRequest: "List /tmp",
             request: sampleRequest,
-          }),
-        ),
-      ).rejects.toMatchObject({
-        reason: "command-review",
-        message: expect.stringContaining(expected),
-      });
+          })
+          .pipe(Effect.flip),
+      );
+
+      expect(error.reason).toBe("command-review");
+      expect(error.message).toContain(expected);
+      expect(error.message).not.toContain("secret upstream error");
     },
   );
 
@@ -270,6 +305,28 @@ describe("makeJevCommandReviewer", () => {
     });
 
     expect(called).toBe(false);
+  });
+
+  test("when Jev response exceeds the output limit, fails closed", async () => {
+    const reviewer = makeJevCommandReviewer({
+      key: Effect.succeed(Redacted.make("jv_test_secret")),
+      model: "jev-latest",
+      http: async () => new Response("x".repeat(70_000), { status: 200 }),
+    });
+
+    await expect(
+      Effect.runPromise(
+        reviewer.review({
+          model: unusedModel,
+          run: sampleRun,
+          ownerRequest: "List /tmp",
+          request: sampleRequest,
+        }),
+      ),
+    ).rejects.toMatchObject({
+      reason: "command-review",
+      message: "Command review exceeded its output limit. Nothing was executed.",
+    });
   });
 
   test("when Jev exceeds actionReviewSeconds, aborts and fails closed", async () => {
