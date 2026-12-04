@@ -35,8 +35,9 @@ and errors all fail the check. Bun's type checker covers `@poppet/web` and the
 root tooling configs. The plugin options live in `tsconfig.base.json`. Editor
 suggestions are not enforced. The unstable `effect/cli`, `effect/http`,
 `effect/http-api`, `effect/sql`, `effect/Terminal`, `effect/reactivity`,
-`@effect/platform-bun`, and `@effect/sql-sqlite-bun` modules are allowed,
-because Poppet is built on them. TypeScript stays installed for editor support.
+`effect/ui`, `@effect/platform-bun`, and `@effect/sql-sqlite-bun` modules, along
+with the experimental `@effect/ui-opentui` package, are allowed because Poppet is
+built on them. TypeScript stays installed for editor support.
 The workspaces are listed in [architecture](architecture.md#workspaces).
 
 ## Commit hook and agent guard
