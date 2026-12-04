@@ -35,7 +35,7 @@ Commands that report data take `--json` and print the full result with
 Unix-millisecond timestamps: `api token` (`create`, `list`, and `revoke`),
 `approvals` (`list`, `approve`, `deny`, and `rules list|revoke`),
 `config`, `doctor`, `provider status` and
-`models`, `chat rename`, `delete`, `prune`, `search`, `sessions`, and `show`,
+`models`, `review status` and `review jev status`, `chat rename`, `delete`, `prune`, `search`, `sessions`, and `show`,
 `skills list` and `show`, every `memory` and `tasks` command, `mcp servers` and
 `tools`, `store status`, and `worker status`. Commands that stream answers,
 prompt for input, or confirm a setup step print text only. Chat streams the
@@ -48,17 +48,17 @@ data go to the worker when it owns the data directory, and run locally
 otherwise. They fall back to local only when the socket is absent or refuses the
 connection. See [socket transport](worker.md#socket-transport).
 
-| Command group                                                  | Needs a model | Opens the store | Uses the worker |
-| -------------------------------------------------------------- | ------------- | --------------- | --------------- |
-| `--help`, `config`, `skills`, `provider`, `gateway <id> setup` | No            | No              | No              |
-| `chat new`, `chat send`, `chat`                                | Yes           | Yes             | Yes             |
-| `chat sessions`, `show`, `search`, `rename`, `delete`, `prune` | No            | Yes             | Yes             |
-| `memory`, `store status`, `approvals`, `api token`             | No            | Yes             | Yes             |
-| `tasks`                                                        | No            | Yes             | Yes             |
-| `mcp servers`, `mcp tools`                                     | No            | No              | Yes             |
-| `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`        | No            | No              | No              |
-| `doctor`                                                       | No            | Never           | For saved work  |
-| `worker run`                                                   | Per run       | Owns it         | Is the worker   |
+| Command group                                                            | Needs a model | Opens the store | Uses the worker |
+| ------------------------------------------------------------------------ | ------------- | --------------- | --------------- |
+| `--help`, `config`, `skills`, `provider`, `review`, `gateway <id> setup` | No            | No              | No              |
+| `chat new`, `chat send`, `chat`                                          | Yes           | Yes             | Yes             |
+| `chat sessions`, `show`, `search`, `rename`, `delete`, `prune`           | No            | Yes             | Yes             |
+| `memory`, `store status`, `approvals`, `api token`                       | No            | Yes             | Yes             |
+| `tasks`                                                                  | No            | Yes             | Yes             |
+| `mcp servers`, `mcp tools`                                               | No            | No              | Yes             |
+| `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`                  | No            | No              | No              |
+| `doctor`                                                                 | No            | Never           | For saved work  |
+| `worker run`                                                             | Per run       | Owns it         | Is the worker   |
 
 `memory history` and `memory revert` need a running worker. Provider commands
 take a provider name or `--provider <id>` and default to `provider` in

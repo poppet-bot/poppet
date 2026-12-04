@@ -8,14 +8,16 @@ project-directory restriction, no OS sandbox, and no sudo password. A model
 reviews every invocation before it runs. The
 [user guide](https://poppet.bot/docs/commands/) explains this to owners.
 
-| Module                                              | Owns                                                 |
-| --------------------------------------------------- | ---------------------------------------------------- |
-| `packages/agent/src/tools/bash.ts`                  | Tool definition, argument schema, and command policy |
-| `packages/agent/src/approvals/action-review.ts`     | Reviewer requests for Bash and MCP actions           |
-| `packages/agent/src/approvals/action-approval.ts`   | Owner approval requests                              |
-| `apps/cli/src/bash.ts`                              | The process runner                                   |
-| `packages/gateway/src/approvals/approvals.ts`       | Pending approvals in the gateway                     |
-| `packages/gateway/src/approvals/approval-format.ts` | Shared approval view model and Markdown formatting   |
+| Module                                              | Owns                                                   |
+| --------------------------------------------------- | ------------------------------------------------------ |
+| `packages/agent/src/tools/bash.ts`                  | Tool definition, argument schema, and command policy   |
+| `packages/agent/src/approvals/action-review.ts`     | Model-based reviewer requests for Bash and MCP actions |
+| `packages/agent/src/approvals/jev-review.ts`        | Optional Jev System One reviewer for Bash commands     |
+| `packages/agent/src/approvals/action-approval.ts`   | Owner approval requests                                |
+| `apps/cli/src/command-review.ts`                    | Reviewer selection and Jev credential loading          |
+| `apps/cli/src/bash.ts`                              | The process runner                                     |
+| `packages/gateway/src/approvals/approvals.ts`       | Pending approvals in the gateway                       |
+| `packages/gateway/src/approvals/approval-format.ts` | Shared approval view model and Markdown formatting     |
 
 ## Arguments
 
@@ -24,11 +26,24 @@ The tool takes a command, an absolute working directory, and a timeout of 1 to
 
 ## Review
 
-Before each invocation, `reviewAction` sends a separate request to the run's
-resolved provider and model. The reviewer gets only the owner's current message,
-or the saved prompt in a scheduled run, plus the command, working directory, and
-timeout. It has no tools, history, or continuation. It must return a valid
-decision within `timeouts.actionReviewSeconds`, 30 seconds by default:
+Before each invocation, Poppet reviews the command through the configured
+`CommandReviewer` (`commandReview.provider`, defaulting to `"model"`):
+
+- `model` (default): `reviewAction` sends a separate request to the run's
+  resolved provider and model.
+- `jev` (opt-in): `makeJevCommandReviewer` calls TypeSafe AI's System One
+  endpoint (`POST https://api.typesafe.ai/v1/systemone`) with the owner's Jev
+  API key (`POPPET_JEV_API_KEY` or `auth/jev.json`, saved via
+  `poppet review jev login`). Jev evaluates structured `verdict` and `category`
+  choices in one request and maps probabilities conservatively into `allow`,
+  `needs_approval`, or `deny` (requiring high confidence and a routine category
+  for `allow`, and escalating borderline cases to `needs_approval`). Missing
+  keys or Jev failures stop the run without falling back to the chat model.
+
+Both reviewers get only the owner's current message, or the saved prompt in a
+scheduled run, plus the command, working directory, and timeout. They have no
+tools, history, or continuation, and must return a valid decision within
+`timeouts.actionReviewSeconds`, 30 seconds by default:
 
 - `allow` runs this exact invocation once.
 - `needs_approval` parks the run and asks the owner in the originating gateway

@@ -14,7 +14,7 @@ import { Agent } from "#src/service";
 import type { ChatPolicy } from "#src/settings";
 import { Skills } from "#src/skills/skills";
 import { agentHarness, optionalService, testModel } from "#src/test/harness";
-import { Bash, commandReviewInstructions } from "#src/tools/bash";
+import { Bash, CommandReviewer, commandReviewInstructions } from "#src/tools/bash";
 import { ExternalTools } from "#src/tools/external-tools";
 import type { ExternalTool } from "#src/tools/external-tools";
 import { ChatTasks } from "#src/tools/task-tools";
@@ -74,6 +74,7 @@ const fixture = async (
     readonly externalTools?: ExternalTools["Service"];
     readonly skills?: Skills["Service"];
     readonly bash?: Bash["Service"];
+    readonly commandReviewer?: CommandReviewer["Service"];
   } = {},
 ) => {
   const harness = await agentHarness(options.policy);
@@ -87,6 +88,7 @@ const fixture = async (
     optionalService(ExternalTools, options.externalTools),
     optionalService(Skills, options.skills),
     optionalService(Bash, options.bash),
+    optionalService(CommandReviewer, options.commandReviewer),
   );
 
   return {
@@ -2345,6 +2347,69 @@ describe("saved approval rules", () => {
             ),
           ).toMatchObject({ reason: "command-approval-required" });
           expect(executed).toEqual([]);
+        }),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
+  test("when a custom CommandReviewer is provided, reviews Bash commands without calling the chat model for review", async () => {
+    const check = { command: "systemctl status app", cwd: "/tmp", timeoutSeconds: 5 };
+    const executed: Array<string> = [];
+    let reviewerCalls = 0;
+
+    const state = await fixture(
+      (request) => {
+        expect(request.instructions).not.toBe(commandReviewInstructions);
+
+        return request.messages.at(-1)?.role === "tool"
+          ? final()
+          : completed([tool("bash", JSON.stringify(check), "status", "poppet_system")]);
+      },
+      {
+        bash: {
+          run: (request) =>
+            Effect.sync(() => {
+              executed.push(request.command);
+
+              return { stdout: "active", stderr: "", exitCode: 0, truncated: false };
+            }),
+        },
+        commandReviewer: {
+          review: ({ ownerRequest, request }) =>
+            Effect.sync(() => {
+              reviewerCalls++;
+              expect(ownerRequest).toBe("Show app status");
+              expect(request).toEqual(check);
+
+              return {
+                decision: "allow",
+                reason: "Routine status check (Jev allow 97%).",
+                reviewer: "jev:jev-1.14.0",
+              };
+            }),
+        },
+      },
+    );
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const store = yield* Store;
+          const session = yield* store.createSession("test-provider", "test-model");
+          yield* Stream.runDrain((yield* Agent).send(session.id, "Show app status"));
+
+          const run = (yield* store.runs(session.id)).at(-1)!;
+          const calls = yield* store.toolCalls(run.id);
+
+          expect(reviewerCalls).toBe(1);
+          expect(executed).toEqual([check.command]);
+          expect(calls[0]?.review).toEqual({
+            decision: "allow",
+            reason: "Routine status check (Jev allow 97%).",
+            reviewer: "jev:jev-1.14.0",
+          });
         }),
       );
     } finally {

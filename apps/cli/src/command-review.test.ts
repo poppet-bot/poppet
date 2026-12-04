@@ -1,0 +1,164 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { CommandReviewer } from "@poppet/agent";
+import { ConfigSourceLive } from "@poppet/config";
+import { ApiKeyStore, ApiKeyStoreLive } from "@poppet/credentials";
+import { ProviderEnvironment } from "@poppet/provider";
+import type { ModelOperations } from "@poppet/provider";
+import type { Run } from "@poppet/store";
+import { ConfigProvider, Effect, Layer, Redacted } from "effect";
+
+import { jevApiKeyEnv, jevCredentialId, makeCommandReviewerLive } from "#src/command-review";
+
+const runRecord = {
+  id: "run-1",
+  sessionId: "session-1",
+  provider: "test-provider",
+  model: "test-model",
+  status: "running",
+  createdAt: 0,
+  startedAt: 0,
+  finishedAt: null,
+  result: null,
+  failureReason: null,
+} satisfies Run;
+
+const unusedModel = {
+  description: {
+    provider: "test-provider",
+    id: "test-model",
+    name: "Test Model",
+    capabilities: {
+      tools: true,
+      images: false,
+      generationSettings: [],
+      contextWindow: null,
+      maxOutputTokens: null,
+    },
+  },
+  stream: () => {
+    throw new Error("Chat model should not be called.");
+  },
+} satisfies ModelOperations;
+
+describe("makeCommandReviewerLive", () => {
+  test("when Jev is configured, uses POPPET_JEV_API_KEY over saved credentials and fails when unset", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-jev-reviewer-"));
+
+    try {
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({ commandReview: { provider: "jev", jev: { model: "jev-1.14.0" } } }),
+        { mode: 0o600 },
+      );
+
+      const seenAuth: Array<string> = [];
+      const seenModels: Array<string> = [];
+
+      const http = async (_input: string | URL | Request, init?: RequestInit) => {
+        seenAuth.push(new Headers(init?.headers).get("authorization") ?? "");
+        const body = JSON.parse(String(init?.body));
+        seenModels.push(String(body.model));
+
+        return Response.json({
+          model: "jev-1.14.0",
+          answers: {
+            verdict: {
+              type: "choice",
+              choice: "allow",
+              probabilities: { allow: 0.95, needs_approval: 0.04, deny: 0.01 },
+              confidence: 0.95,
+            },
+            category: {
+              type: "choice",
+              choice: "routine_authorized",
+              probabilities: { routine_authorized: 0.96 },
+              confidence: 0.96,
+            },
+          },
+        });
+      };
+
+      const buildLayer = (env: Record<string, string>) => {
+        const envLayer = Layer.succeed(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromEnv({ env, preserveEmptyStrings: true }),
+        );
+
+        const config = ConfigSourceLive.pipe(Layer.provide(envLayer));
+
+        const providerEnv = Layer.succeed(ProviderEnvironment, {
+          applicationName: "Poppet",
+          dataDirectory: directory,
+        });
+
+        const apiKeys = ApiKeyStoreLive.pipe(Layer.provide(providerEnv));
+
+        return Layer.mergeAll(
+          apiKeys,
+          makeCommandReviewerLive({ http }).pipe(Layer.provide([config, apiKeys])),
+        );
+      };
+
+      await expect(
+        Effect.runPromise(
+          CommandReviewer.use((reviewer) =>
+            reviewer.review({
+              model: unusedModel,
+              run: runRecord,
+              ownerRequest: "Check current directory",
+              request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
+            }),
+          ).pipe(Effect.provide(buildLayer({ POPPET_DATA_DIR: directory }))),
+        ),
+      ).rejects.toMatchObject({
+        reason: "command-review",
+        message: expect.stringContaining(jevApiKeyEnv),
+      });
+
+      const savedDecision = await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* ApiKeyStore.use((store) =>
+            store.write(jevCredentialId, Redacted.make("jv_saved_key")),
+          );
+
+          return yield* CommandReviewer.use((reviewer) =>
+            reviewer.review({
+              model: unusedModel,
+              run: runRecord,
+              ownerRequest: "Check current directory",
+              request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
+            }),
+          );
+        }).pipe(Effect.provide(buildLayer({ POPPET_DATA_DIR: directory }))),
+      );
+
+      expect(savedDecision.decision).toBe("allow");
+      expect(savedDecision.reviewer).toBe("jev:jev-1.14.0");
+      expect(seenAuth).toEqual(["Bearer jv_saved_key"]);
+      expect(seenModels).toEqual(["jev-1.14.0"]);
+
+      await Effect.runPromise(
+        CommandReviewer.use((reviewer) =>
+          reviewer.review({
+            model: unusedModel,
+            run: runRecord,
+            ownerRequest: "Check current directory",
+            request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
+          }),
+        ).pipe(
+          Effect.provide(
+            buildLayer({ POPPET_DATA_DIR: directory, [jevApiKeyEnv]: "jv_env_override" }),
+          ),
+        ),
+      );
+
+      expect(seenAuth).toEqual(["Bearer jv_saved_key", "Bearer jv_env_override"]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});

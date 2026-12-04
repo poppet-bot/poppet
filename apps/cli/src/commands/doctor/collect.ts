@@ -6,6 +6,7 @@ import {
   ConfigIdentity,
   ConfigSource,
   ConfigSourceLive,
+  commandReview,
   dataDirectory,
   gatewayPackages,
   taskCatchUpMinutes,
@@ -18,6 +19,7 @@ import { Effect, Layer, Match, Result, Schema } from "effect";
 import type { CLIContext } from "#src/commands/context";
 import {
   inspectAuthentication,
+  inspectCommandReview,
   inspectContext,
   inspectService,
   fileInfo,
@@ -264,6 +266,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
       return {
         config,
         source,
+        review: yield* commandReview,
         servers: yield* mcpServers,
         identity: yield* ConfigIdentity,
       };
@@ -314,7 +317,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
     ];
 
     if (Result.isSuccess(configuration)) {
-      const { config, source, servers } = configuration.success;
+      const { config, source, review, servers } = configuration.success;
       checks.push(
         finding(
           "configuration",
@@ -339,6 +342,11 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
       }
 
       basic.push(
+        inspectCheck(
+          "command-review",
+          "Check auth/jev.json permissions and POPPET_JEV_API_KEY, or run poppet review jev status.",
+          inspectCommandReview(directory, review),
+        ),
         inspectCheck(
           "mcp",
           "Run poppet mcp servers and check enabled commands and permissions.",
@@ -377,7 +385,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
           "Check config.json against docs/configuration.md.",
           true,
         ),
-        ...["authentication", "mcp"].map((id) =>
+        ...["authentication", "command-review", "mcp"].map((id) =>
           finding(
             id,
             "skipped",

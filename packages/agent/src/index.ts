@@ -43,7 +43,24 @@ export { toolArguments, BoundedText } from "#src/tools/tool-schema";
 
 export { TaskNoteArguments, taskNoteBytes, taskNoteDefinition } from "#src/tools/task-note";
 
-export { Bash, type BashArguments, type BashResult } from "#src/tools/bash";
+export {
+  Bash,
+  CommandReviewer,
+  reviewCommand,
+  type BashArguments,
+  type BashResult,
+  type CommandReviewRequest,
+  type CommandReviewResult,
+} from "#src/tools/bash";
+
+export {
+  defaultJevBaseUrl,
+  interpretJevReview,
+  jevCommandReviewQuestions,
+  makeJevCommandReviewer,
+  type JevCommandReviewerOptions,
+  type JevReviewResponse,
+} from "#src/approvals/jev-review";
 
 export { ActionApproval, escapedApprovalJSON } from "#src/approvals/action-approval";
 

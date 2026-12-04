@@ -7,7 +7,7 @@ import { limit, timeoutSeconds } from "@poppet/io";
 import { mcpServers } from "@poppet/mcp/config";
 import { Config, ConfigProvider, Context, Effect, Schema } from "effect";
 
-import { loadConfig, quietHours, taskCatchUpMinutes, timeZone } from "#src/config";
+import { commandReview, loadConfig, quietHours, taskCatchUpMinutes, timeZone } from "#src/config";
 import { ConfigSource, loadConfigSource, updateConfigFile } from "#src/source";
 
 const load = (environment: Record<string, string>) =>
@@ -268,6 +268,41 @@ describe("loadConfigSource", () => {
       await expect(
         Effect.runPromise(updateConfigFile(real, (file) => ({ ...file, model: "m" }))),
       ).rejects.toHaveProperty("_tag", "ConfigError");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when commandReview is configured, validates provider and Jev model or falls back to defaults", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-config-command-review-"));
+
+    try {
+      const initial = await Effect.runPromise(load({ POPPET_DATA_DIR: directory }));
+      expect(await Effect.runPromise(commandReview.pipe(Effect.provide(initial.context)))).toEqual({
+        provider: "model",
+        jev: { model: "jev-latest" },
+      });
+
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({ commandReview: { provider: "jev", jev: { model: "jev-1.14.0" } } }),
+      );
+      const configured = await Effect.runPromise(load({ POPPET_DATA_DIR: directory }));
+      expect(
+        await Effect.runPromise(commandReview.pipe(Effect.provide(configured.context))),
+      ).toEqual({
+        provider: "jev",
+        jev: { model: "jev-1.14.0" },
+      });
+
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({ commandReview: { provider: "unknown" } }),
+      );
+      await expect(Effect.runPromise(load({ POPPET_DATA_DIR: directory }))).rejects.toHaveProperty(
+        "_tag",
+        "ConfigError",
+      );
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

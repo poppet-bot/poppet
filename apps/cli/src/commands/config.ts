@@ -2,6 +2,7 @@ import { ChatSettings } from "@poppet/agent";
 import {
   AppConfig,
   ConfigSource,
+  commandReview,
   quietHours,
   taskApprovals,
   taskCatchUpMinutes,
@@ -31,6 +32,7 @@ const showConfig = (json: boolean) =>
         mcpServers: yield* mcpServers,
         gatewayPackages: yield* gatewayPackages,
         homeGateway: yield* homeGateway,
+        commandReview: yield* commandReview,
         chat: {
           logReasoning,
           logTimings,
