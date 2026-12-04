@@ -28,11 +28,9 @@ export default defineConfig({
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
   ],
   rules: {
-    // apps/web uses Preact (HTML attributes like `class`, no React Compiler), Effect code uses `.use()` / `.catch()`,
-    // and runtime narrowing legitimately uses `instanceof` for Web APIs (Request, URLSearchParams) and error/transport classes.
+    // Effect code uses `.use()` / `.catch()`, and runtime narrowing legitimately uses `instanceof`
+    // for Web APIs (Request, URLSearchParams) and error/transport classes.
     "@nkzw/no-instanceof": "off",
-    "react/immutability": "off",
-    "react/no-unknown-property": "off",
     "react-hooks/rules-of-hooks": "off",
     "unicorn/catch-error-name": ["error", { ignore: ["^cause$"] }],
     "unicorn/prefer-top-level-await": "off",
@@ -55,15 +53,6 @@ export default defineConfig({
       // Standalone hook scripts write protocol JSON and refusal messages to stdio.
       files: ["tools/hooks/**/*.ts"],
       rules: { "no-console": "off" },
-    },
-    {
-      // Enforce hook rules in the Preact web app without triggering on Effect `.use()` elsewhere.
-      // Allow async store handlers on JSX attributes (errors are handled inside the store).
-      files: ["apps/web/**/*.{ts,tsx}"],
-      rules: {
-        "react-hooks/rules-of-hooks": "error",
-        "typescript/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
-      },
     },
     {
       // Bun types its async matchers, such as `expect(...).rejects`, as returning void.

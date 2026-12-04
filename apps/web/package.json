@@ -3,22 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
   "scripts": {
-    "build": "rm -rf ./.generated ./dist && bun --bun tailwindcss -i ./src/styles/style.css -o ./.generated/style.css --minify && bun build ./index.html --outdir ./dist --target browser --splitting --public-path / --minify && bun ./scripts/compress.ts",
-    "typecheck": "bun --check",
+    "build": "rm -rf ./.generated ./dist && bun --bun tailwindcss -i ./src/styles/style.css -o ./.generated/style.css --minify && bun build ./index.html --outdir ./dist --target browser --splitting --public-path / --minify --conditions=production && bun ./scripts/compress.ts",
+    "typecheck": "effect-tsgo tsc",
     "test": "bun --no-env-file ../../tools/testing/run.ts"
   },
   "dependencies": {
-    "@nanostores/preact": "1.1.1",
     "@poppet/api": "workspace:*",
-    "marked": "18.4.0",
-    "nanostores": "1.5.5",
-    "preact": "11.2.0"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
-    "@types/jsdom": "30.0.0",
-    "jsdom": "31.0.1",
     "tailwindcss": "4.3.5"
   }
 }
