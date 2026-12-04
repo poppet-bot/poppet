@@ -55,4 +55,11 @@ when behaviour changes, and the website page when users would notice.
 - [OpenRouter](providers/openrouter.md): catalog capabilities and routing rules.
 - [Gemini](providers/gemini.md): catalog filtering, native streaming, and thought signatures.
 
+## Reviewers
+
+- [Reviewers](reviewers.md): the `CommandReviewer` contract, fail-closed rules,
+  configuration, and adding a reviewer.
+- [Jev](reviewers/jev.md): TypeSafe AI System One `noul` probes, probability
+  thresholds, and protected Jev credentials.
+
 Planned work is tracked in [GitHub issues](https://github.com/poppet-bot/poppet/issues).

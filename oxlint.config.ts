@@ -105,13 +105,22 @@ export default defineConfig({
                 message:
                   "Use the shared gateway interface. Concrete gateways may only be imported by the registration list.",
               },
+              {
+                group: ["@poppet/reviewer-*", "@poppet/reviewer-*/**"],
+                message:
+                  "Use the shared CommandReviewer interface. Concrete reviewers may only be imported by command-review wiring.",
+              },
             ],
           },
         ],
       },
     },
     {
-      files: ["apps/cli/src/providers.ts", "apps/cli/src/commands/gateway/registry.ts"],
+      files: [
+        "apps/cli/src/providers.ts",
+        "apps/cli/src/commands/gateway/registry.ts",
+        "apps/cli/src/command-review.ts",
+      ],
       rules: { "no-restricted-imports": "off" },
     },
     {

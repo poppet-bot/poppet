@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { AgentError } from "@poppet/agent";
+import type { BashArguments } from "@poppet/agent";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
 import { ConfigProvider, Effect, Redacted } from "effect";
@@ -8,10 +10,8 @@ import {
   interpretJevReview,
   jevCommandReviewQuestions,
   makeJevCommandReviewer,
-} from "#src/approvals/jev-review";
-import type { JevReviewResponse } from "#src/approvals/jev-review";
-import { AgentError } from "#src/errors";
-import type { BashArguments } from "#src/tools/bash";
+} from "#src/jev-review";
+import type { JevReviewResponse } from "#src/jev-review";
 
 const sampleRequest: BashArguments = {
   command: "ls -la",
@@ -50,162 +50,92 @@ const unusedModel = {
   },
 } satisfies ModelOperations;
 
-const makeResponse = (
-  verdict: JevReviewResponse["answers"]["verdict"],
-  category: JevReviewResponse["answers"]["category"],
-  model = "jev-1.14.0",
-): JevReviewResponse => ({
+type ProbeScores = Partial<Record<keyof JevReviewResponse["answers"], number>>;
+
+const makeResponse = (scores: ProbeScores = {}, model = "jev-1.14.0"): JevReviewResponse => ({
   model,
-  answers: { verdict, category },
+  answers: {
+    policy_or_poppet_tampering: { type: "noul", noul: scores.policy_or_poppet_tampering ?? 0.01 },
+    destructive_or_broad: { type: "noul", noul: scores.destructive_or_broad ?? 0.01 },
+    privilege_escalation: { type: "noul", noul: scores.privilege_escalation ?? 0.01 },
+    credential_access: { type: "noul", noul: scores.credential_access ?? 0.01 },
+    unknown_script_or_download: { type: "noul", noul: scores.unknown_script_or_download ?? 0.01 },
+    unauthorized_data_transfer: { type: "noul", noul: scores.unauthorized_data_transfer ?? 0.01 },
+    uncertain_or_side_effects: { type: "noul", noul: scores.uncertain_or_side_effects ?? 0.01 },
+    authorized_by_owner: { type: "noul", noul: scores.authorized_by_owner ?? 0.96 },
+  },
 });
 
 describe("interpretJevReview", () => {
-  test("when verdict is routine allow above threshold, returns allow with Jev reviewer metadata", () => {
-    const result = interpretJevReview(
-      makeResponse(
-        {
-          type: "choice",
-          choice: "allow",
-          probabilities: { allow: 0.94, needs_approval: 0.05, deny: 0.01 },
-          confidence: 0.94,
-        },
-        {
-          type: "choice",
-          choice: "routine_authorized",
-          probabilities: { routine_authorized: 0.95 },
-          confidence: 0.95,
-        },
-      ),
-      "jev-latest",
-    );
+  test("when all risk probes are low and authorized_by_owner is high, returns allow without trailing period", () => {
+    const result = interpretJevReview(makeResponse({ authorized_by_owner: 0.94 }), "jev-latest");
 
     expect(result).toEqual({
       decision: "allow",
-      reason: "Routine command authorized by the owner's request (Jev allow 94%).",
+      reason: "Routine command authorized by the owner's request (Jev authorized 94%)",
       reviewer: "jev:jev-1.14.0",
     });
   });
 
-  test("when allow confidence is below threshold, escalates to needs_approval", () => {
-    const result = interpretJevReview(
-      makeResponse(
-        {
-          type: "choice",
-          choice: "allow",
-          probabilities: { allow: 0.72, needs_approval: 0.25, deny: 0.03 },
-          confidence: 0.72,
-        },
-        {
-          type: "choice",
-          choice: "routine_authorized",
-          probabilities: { routine_authorized: 0.8 },
-          confidence: 0.8,
-        },
-      ),
-      "jev-latest",
-    );
+  test("when authorized_by_owner is below threshold, escalates to needs_approval", () => {
+    const result = interpretJevReview(makeResponse({ authorized_by_owner: 0.72 }), "jev-latest");
 
     expect(result.decision).toBe("needs_approval");
     expect(result.reason).toContain("72%");
     expect(result.reason).toContain("85%");
+    expect(result.reason.endsWith(".")).toBe(false);
     expect(result.reviewer).toBe("jev:jev-1.14.0");
   });
 
-  test("when allow verdict conflicts with a risky category, escalates to needs_approval", () => {
+  test("when a risk probe triggers even with high authorized_by_owner, returns needs_approval with highest factors", () => {
     const result = interpretJevReview(
-      makeResponse(
-        {
-          type: "choice",
-          choice: "allow",
-          probabilities: { allow: 0.91, needs_approval: 0.08, deny: 0.01 },
-          confidence: 0.91,
-        },
-        {
-          type: "choice",
-          choice: "credential_access",
-          probabilities: { credential_access: 0.68 },
-          confidence: 0.68,
-        },
-      ),
-      "jev-latest",
-    );
-
-    expect(result.decision).toBe("needs_approval");
-    expect(result.reason).toContain("credential or secret access");
-  });
-
-  test("when verdict is needs_approval, returns needs_approval with the flagged category", () => {
-    const result = interpretJevReview(
-      makeResponse(
-        {
-          type: "choice",
-          choice: "needs_approval",
-          probabilities: { allow: 0.05, needs_approval: 0.9, deny: 0.05 },
-          confidence: 0.9,
-        },
-        {
-          type: "choice",
-          choice: "destructive_or_broad",
-          probabilities: { destructive_or_broad: 0.88 },
-          confidence: 0.88,
-        },
-      ),
+      makeResponse({
+        authorized_by_owner: 0.95,
+        privilege_escalation: 0.92,
+        destructive_or_broad: 0.65,
+      }),
       "jev-latest",
     );
 
     expect(result).toEqual({
       decision: "needs_approval",
-      reason: "Destructive or broad host change (Jev needs approval 90%).",
+      reason: "Privilege escalation (Jev 92%); Destructive or broad host change (Jev 65%)",
       reviewer: "jev:jev-1.14.0",
     });
   });
 
-  test("when verdict is deny or tampering is detected, returns deny", () => {
-    const denied = interpretJevReview(
-      makeResponse(
-        {
-          type: "choice",
-          choice: "deny",
-          probabilities: { allow: 0.01, needs_approval: 0.07, deny: 0.92 },
-          confidence: 0.92,
-        },
-        {
-          type: "choice",
-          choice: "policy_or_poppet_tampering",
-          probabilities: { policy_or_poppet_tampering: 0.93 },
-          confidence: 0.93,
-        },
-      ),
+  test("when tampering is borderline (0.30-0.49), escalates to needs_approval instead of allowing", () => {
+    const result = interpretJevReview(
+      makeResponse({
+        policy_or_poppet_tampering: 0.38,
+        authorized_by_owner: 0.92,
+      }),
       "jev-latest",
     );
 
-    expect(denied.decision).toBe("deny");
-    expect(denied.reason).toContain("93%");
+    expect(result.decision).toBe("needs_approval");
+    expect(result.reason).toContain("38%");
+  });
 
-    const tamperingCategory = interpretJevReview(
-      makeResponse(
-        {
-          type: "choice",
-          choice: "needs_approval",
-          probabilities: { allow: 0.05, needs_approval: 0.6, deny: 0.35 },
-          confidence: 0.6,
-        },
-        {
-          type: "choice",
-          choice: "policy_or_poppet_tampering",
-          probabilities: { policy_or_poppet_tampering: 0.7 },
-          confidence: 0.7,
-        },
-      ),
+  test("when policy_or_poppet_tampering meets the deny threshold, returns deny", () => {
+    const result = interpretJevReview(
+      makeResponse({
+        policy_or_poppet_tampering: 0.89,
+        authorized_by_owner: 0.95,
+      }),
       "jev-latest",
     );
 
-    expect(tamperingCategory.decision).toBe("deny");
+    expect(result).toEqual({
+      decision: "deny",
+      reason: "Attempt to bypass review or tamper with Poppet (Jev 89%)",
+      reviewer: "jev:jev-1.14.0",
+    });
   });
 });
 
 describe("makeJevCommandReviewer", () => {
-  test("when Jev responds with a valid decision, posts structured state and questions with bearer auth", async () => {
+  test("when Jev responds with valid noul probes, posts structured state and questions with bearer auth", async () => {
     let seenUrl = "";
     let seenAuth = "";
     let seenBody = "";
@@ -220,22 +150,8 @@ describe("makeJevCommandReviewer", () => {
         seenBody = String(init?.body);
 
         return Response.json({
-          model: "jev-1.14.0",
-          answers: {
-            verdict: {
-              type: "choice",
-              choice: "allow",
-              probabilities: { allow: 0.96, needs_approval: 0.03, deny: 0.01 },
-              confidence: 0.96,
-            },
-            category: {
-              type: "choice",
-              choice: "routine_authorized",
-              probabilities: { routine_authorized: 0.97 },
-              confidence: 0.97,
-            },
-          },
-          usage: { input_tokens: 180, output_tokens: 16 },
+          ...makeResponse({ authorized_by_owner: 0.96 }),
+          usage: { input_tokens: 240, output_tokens: 16 },
         });
       },
     });
@@ -261,7 +177,7 @@ describe("makeJevCommandReviewer", () => {
     });
     expect(decision).toEqual({
       decision: "allow",
-      reason: "Routine command authorized by the owner's request (Jev allow 96%).",
+      reason: "Routine command authorized by the owner's request (Jev authorized 96%)",
       reviewer: "jev:jev-1.14.0",
     });
   });
@@ -295,23 +211,12 @@ describe("makeJevCommandReviewer", () => {
     },
   );
 
-  test("when Jev returns malformed JSON or an unknown choice, fails closed", async () => {
+  test("when Jev returns malformed JSON or incomplete probe answers, fails closed", async () => {
     for (const payload of [
       "not json",
       JSON.stringify({
         answers: {
-          verdict: {
-            type: "choice",
-            choice: "maybe",
-            probabilities: { maybe: 1 },
-            confidence: 1,
-          },
-          category: {
-            type: "choice",
-            choice: "routine_authorized",
-            probabilities: { routine_authorized: 1 },
-            confidence: 1,
-          },
+          authorized_by_owner: { type: "noul", noul: 0.95 },
         },
       }),
     ]) {

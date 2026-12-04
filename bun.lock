@@ -38,6 +38,7 @@
         "@poppet/provider-openai": "workspace:*",
         "@poppet/provider-opencode": "workspace:*",
         "@poppet/provider-openrouter": "workspace:*",
+        "@poppet/reviewer-jev": "workspace:*",
         "@poppet/sign-in": "workspace:*",
         "@poppet/store": "workspace:*",
         "@poppet/tasks": "workspace:*",
@@ -260,6 +261,20 @@
         "@poppet/provider": "workspace:*",
         "effect": "4.2.0",
         "openai": "7.68.0",
+      },
+    },
+    "packages/reviewer-jev": {
+      "name": "@poppet/reviewer-jev",
+      "version": "0.0.0",
+      "dependencies": {
+        "@poppet/agent": "workspace:*",
+        "@poppet/credentials": "workspace:*",
+        "@poppet/io": "workspace:*",
+        "@poppet/provider": "workspace:*",
+        "effect": "4.2.0",
+      },
+      "devDependencies": {
+        "@poppet/store": "workspace:*",
       },
     },
     "packages/sign-in": {
@@ -582,6 +597,8 @@
     "@poppet/provider-opencode": ["@poppet/provider-opencode@workspace:packages/provider-opencode"],
 
     "@poppet/provider-openrouter": ["@poppet/provider-openrouter@workspace:packages/provider-openrouter"],
+
+    "@poppet/reviewer-jev": ["@poppet/reviewer-jev@workspace:packages/reviewer-jev"],
 
     "@poppet/sign-in": ["@poppet/sign-in@workspace:packages/sign-in"],
 
