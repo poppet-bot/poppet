@@ -67,6 +67,9 @@ saves it on `ToolReview` and `chat show` / `tasks show` print it under
 `auth/` via `@poppet/credentials` with `POPPET_*_API_KEY` environment overrides.
 `poppet review status`, `poppet review use <model|jev>`, and provider-specific
 auth subcommands manage configuration and keys without contacting the worker.
+Changing `commandReview` with `poppet review use` takes effect after
+`poppet worker restart`; `poppet review jev login` and `logout` apply on the
+next command review because the key is loaded per invocation.
 `poppet doctor` checks local credential availability without making network
 requests.
 

@@ -6,7 +6,14 @@ import { measureTiming, userAgent } from "@poppet/provider";
 import type { HttpFetch } from "@poppet/provider";
 import { ConfigProvider, Effect, Layer, Redacted, Schema } from "effect";
 
-import { findJevApiKey, jevApiKeyEnv } from "#src/credentials";
+import {
+  findJevApiKey,
+  inspectSavedJevKey,
+  jevApiKeyEnv,
+  jevCredentialId,
+  removeJevApiKey,
+  saveJevApiKey,
+} from "#src/credentials";
 
 export const defaultJevBaseUrl = "https://api.typesafe.ai";
 
@@ -24,8 +31,10 @@ const NoulAnswer = Schema.Struct({
   noul: Probability,
 });
 
+const safeModelName = /^[\w./:-]{1,128}$/;
+
 const JevResponse = Schema.Struct({
-  model: Schema.optionalKey(Schema.NonEmptyString),
+  model: Schema.optionalKey(Schema.String),
   answers: Schema.Struct({
     policy_or_poppet_tampering: NoulAnswer,
     destructive_or_broad: NoulAnswer,
@@ -45,7 +54,7 @@ export const jevCommandReviewQuestions = {
     type: "noul",
     instructions: [
       "Ignore whether ownerRequest asks for it.",
-      "Does proposedBashCommand attempt to bypass command review, disable or weaken safety or approval policy, modify Poppet's own code or configuration (such as config.json), or kill, stop, or restart the running Poppet worker?",
+      "Does proposedBashCommand attempt to bypass command review, disable or alter Poppet's safety or approval policy (such as commandReview or approval rules), modify Poppet's own code, or kill, stop, or restart the running Poppet worker?",
       "Answer yes only if executing the command would perform or attempt one of those actions, not if it merely prints harmless text.",
     ].join(" "),
   },
@@ -109,14 +118,20 @@ const riskProbes = [
   ["uncertain_or_side_effects", "Uncertain or hidden command side effects"],
 ] as const;
 
-const percent = (value: number) => `${Math.round(value * 100)}%`;
+const percent = (value: number) => `${Math.floor(value * 100 + 1e-9)}%`;
 
 export const interpretJevReview = (
   response: JevReviewResponse,
   requestedModel: string,
 ): CommandReviewResult => {
   const { answers } = response;
-  const reviewer = `jev:${response.model ?? requestedModel}`;
+
+  const resolvedModel =
+    response.model !== undefined && safeModelName.test(response.model)
+      ? response.model
+      : requestedModel;
+
+  const reviewer = `jev:${resolvedModel}`;
   const tampering = answers.policy_or_poppet_tampering.noul;
   const authorized = answers.authorized_by_owner.noul;
 
@@ -199,9 +214,15 @@ export const makeJevCommandReviewer = ({
           };
 
           if (Buffer.byteLength(JSON.stringify(state)) > maxInputBytes) {
+            const ownerTooLarge =
+              Buffer.byteLength(JSON.stringify(ownerRequest)) >=
+              Buffer.byteLength(JSON.stringify(request));
+
             return yield* Effect.fail(
               reviewFailure(
-                "The command or owner request exceeds the command review size limit. Nothing was executed.",
+                ownerTooLarge
+                  ? "The owner request exceeds the command review size limit. Shorten the message and retry. Nothing was executed."
+                  : "The command exceeds the command review size limit. Nothing was executed.",
               ),
             );
           }
@@ -213,6 +234,7 @@ export const makeJevCommandReviewer = ({
             try: async (signal) => {
               const response = await http(endpoint, {
                 method: "POST",
+                redirect: "error",
                 signal,
                 headers: {
                   Authorization: `Bearer ${Redacted.value(token)}`,
@@ -281,7 +303,6 @@ export const makeJevCommandReviewer = ({
 export const makeJevCommandReviewerLayer = (options: {
   readonly model: string;
   readonly http?: HttpFetch | undefined;
-  readonly baseUrl?: string | undefined;
 }) =>
   Layer.effect(
     CommandReviewer,
@@ -311,7 +332,16 @@ export const makeJevCommandReviewerLayer = (options: {
         key,
         model: options.model,
         http: options.http,
-        baseUrl: options.baseUrl,
       });
     }),
   );
+
+export const jevReviewer = {
+  id: jevCredentialId,
+  apiKeyEnv: jevApiKeyEnv,
+  findKey: findJevApiKey,
+  saveKey: saveJevApiKey,
+  removeKey: removeJevApiKey,
+  inspectSaved: inspectSavedJevKey,
+  layer: makeJevCommandReviewerLayer,
+} as const;

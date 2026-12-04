@@ -33,7 +33,7 @@ export const renderReviewedCall = (call: typeof ReviewedCall.Type) => {
       ],
       ["Arguments", call.arguments === undefined ? "-" : escapedApprovalJSON(call.arguments)],
       ["Review", review.decision],
-      review.reviewer === undefined ? null : ["Reviewer", review.reviewer],
+      review.reviewer === undefined ? null : ["Reviewer", escapedApprovalJSON(review.reviewer)],
       ["Reason", escapedApprovalJSON(review.reason)],
       ["Target", review.target === undefined ? "-" : escapedApprovalJSON(review.target)],
       [

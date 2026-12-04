@@ -396,6 +396,34 @@ describe("doctor", () => {
         source: "saved",
       });
       expect(JSON.stringify(present) + renderDoctor(present)).not.toContain("jv_secret_doctor");
+
+      const envPresent = await Effect.runPromise(
+        collectDoctor(context, service).pipe(
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromUnknown({
+              POPPET_DATA_DIR: directory,
+              POPPET_JEV_API_KEY: "jv_env_secret_doctor",
+            }),
+          ),
+        ),
+      );
+
+      expect(check(envPresent, "command-review")).toMatchObject({
+        status: "ok",
+        source: "local",
+      });
+      expect(JSON.stringify(envPresent) + renderDoctor(envPresent)).not.toContain(
+        "jv_env_secret_doctor",
+      );
+
+      await writeFile(join(directory, "auth", "jev.json"), "not-json", { mode: 0o600 });
+
+      const corrupted = await Effect.runPromise(collect(directory));
+      expect(check(corrupted, "command-review")).toMatchObject({
+        status: "error",
+        incomplete: true,
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

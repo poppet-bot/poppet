@@ -7,7 +7,7 @@ import { stripVTControlCharacters } from "node:util";
 import { ConfigProvider, Console, Effect } from "effect";
 
 import { makeCLI } from "#src/cli";
-import { jevApiKeyEnv } from "#src/command-review";
+import { jevReviewer } from "#src/command-review";
 import { providers } from "#src/providers";
 
 const invoke = async (args: ReadonlyArray<string>, environment: Record<string, string>) => {
@@ -59,6 +59,14 @@ describe("reviewCommand", () => {
         jev: { model: "jev-latest", connected: false, source: null },
       });
 
+      const invalidEnvKey = await invoke(["review", "use", "jev"], {
+        ...env,
+        [jevReviewer.apiKeyEnv]: "bad key with spaces",
+      });
+
+      expect(invalidEnvKey.exitCode).toBe(1);
+      await expect(readFile(join(directory, "config.json"), "utf8")).rejects.toThrow();
+
       const useJev = await invoke(["review", "use", "jev", "--model", "jev-1.14.0"], env);
       expect(useJev.exitCode).toBe(0);
       expect(useJev.stdout).toContain("Bash command review set to jev (jev-1.14.0).");
@@ -72,7 +80,7 @@ describe("reviewCommand", () => {
 
       const withEnvKey = await invoke(["review", "status", "--json"], {
         ...env,
-        [jevApiKeyEnv]: "jv_secret_value",
+        [jevReviewer.apiKeyEnv]: "jv_secret_value",
       });
 
       expect(withEnvKey.exitCode).toBe(0);

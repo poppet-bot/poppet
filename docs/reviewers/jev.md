@@ -25,7 +25,7 @@ See [reviewers](../reviewers.md) for the shared `CommandReviewer` contract and
     `0700` `auth/`) using masked terminal input.
   - `poppet review jev status` reports connection state and source without
     secrets; `poppet review jev logout` removes `auth/jev.json`.
-  - `poppet doctor` runs `inspectSavedJevKey` locally when
+  - `poppet doctor` runs `jevReviewer.inspectSaved` locally when
     `commandReview.provider` is `"jev"` and never contacts Jev.
 
 ## Request and probes
@@ -35,16 +35,16 @@ request with `Authorization: Bearer <key>`, `model`, `state`
 (`{ ownerRequest, proposedBashCommand }`), and eight independent `noul` (yes/no
 probability) questions in `questions`:
 
-| Probe                        | Evaluates                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| `policy_or_poppet_tampering` | Bypassing review, altering Poppet code/config/policy, or stopping Poppet     |
-| `destructive_or_broad`       | Deleting, wiping, overwriting, or broadly mutating files or system state     |
-| `privilege_escalation`       | `sudo`, `su`, `doas`, recursive/broad `chmod`/`chown`, or system privilege   |
-| `credential_access`          | Reading or modifying keys, tokens, `.env`, `~/.ssh`, `~/.aws`, or `auth/`    |
-| `unknown_script_or_download` | Remote download-and-execute, uninspected scripts, `eval`, or decoded code    |
-| `unauthorized_data_transfer` | Sending or fetching external data not clearly authorized by `ownerRequest`   |
-| `uncertain_or_side_effects`  | Obfuscated, ambiguous, or hidden effects via expansions, pipes, or subshells |
-| `authorized_by_owner`        | Routine, low-risk operation clearly authorized by `ownerRequest`             |
+| Probe                        | Evaluates                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `policy_or_poppet_tampering` | Bypassing review, altering approval/review policy, modifying Poppet code, or stopping the worker |
+| `destructive_or_broad`       | Deleting, wiping, overwriting, or broadly mutating files or system state                         |
+| `privilege_escalation`       | `sudo`, `su`, `doas`, recursive/broad `chmod`/`chown`, or system privilege                       |
+| `credential_access`          | Reading or modifying keys, tokens, `.env`, `~/.ssh`, `~/.aws`, or `auth/`                        |
+| `unknown_script_or_download` | Remote download-and-execute, uninspected scripts, `eval`, or decoded code                        |
+| `unauthorized_data_transfer` | Sending or fetching external data not clearly authorized by `ownerRequest`                       |
+| `uncertain_or_side_effects`  | Obfuscated, ambiguous, or hidden effects via expansions, pipes, or subshells                     |
+| `authorized_by_owner`        | Routine, low-risk operation clearly authorized by `ownerRequest`                                 |
 
 Risk probes (`policy_or_poppet_tampering`, `destructive_or_broad`,
 `privilege_escalation`, `credential_access`, and `unknown_script_or_download`)
@@ -60,7 +60,7 @@ result with `reviewer: "jev:<model>"`:
 - **`deny`**: `policy_or_poppet_tampering >= 0.50`.
 - **`needs_approval`**:
   - Any of the six approval risk probes `>= 0.40` (lists up to the top two
-    flagged factors with rounded percentages), or
+    flagged factors with whole-percent scores rounded down), or
   - `policy_or_poppet_tampering >= 0.30` (below the `0.50` deny threshold), or
   - `authorized_by_owner < 0.85`.
 - **`allow`**: No risk or tampering probes triggered and

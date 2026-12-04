@@ -9,9 +9,9 @@ import { ApiKeyStore, ApiKeyStoreLive } from "@poppet/credentials";
 import { ProviderEnvironment } from "@poppet/provider";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
-import { ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect";
 
-import { jevApiKeyEnv, jevCredentialId, makeCommandReviewerLive } from "#src/command-review";
+import { jevReviewer, makeCommandReviewerLive } from "#src/command-review";
 
 const runRecord = {
   id: "run-1",
@@ -99,36 +99,36 @@ describe("makeCommandReviewerLive", () => {
         );
       };
 
+      const reviewOnce = Effect.gen(function* () {
+        const reviewer = Option.getOrThrowWith(
+          yield* Effect.serviceOption(CommandReviewer),
+          () => new Error("Expected CommandReviewer to be provided."),
+        );
+
+        return yield* reviewer.review({
+          model: unusedModel,
+          run: runRecord,
+          ownerRequest: "Check current directory",
+          request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
+        });
+      });
+
       await expect(
         Effect.runPromise(
-          CommandReviewer.use((reviewer) =>
-            reviewer.review({
-              model: unusedModel,
-              run: runRecord,
-              ownerRequest: "Check current directory",
-              request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
-            }),
-          ).pipe(Effect.provide(buildLayer({ POPPET_DATA_DIR: directory }))),
+          reviewOnce.pipe(Effect.provide(buildLayer({ POPPET_DATA_DIR: directory }))),
         ),
       ).rejects.toMatchObject({
         reason: "command-review",
-        message: expect.stringContaining(jevApiKeyEnv),
+        message: expect.stringContaining(jevReviewer.apiKeyEnv),
       });
 
       const savedDecision = await Effect.runPromise(
         Effect.gen(function* () {
           yield* ApiKeyStore.use((store) =>
-            store.write(jevCredentialId, Redacted.make("jv_saved_key")),
+            store.write(jevReviewer.id, Redacted.make("jv_saved_key")),
           );
 
-          return yield* CommandReviewer.use((reviewer) =>
-            reviewer.review({
-              model: unusedModel,
-              run: runRecord,
-              ownerRequest: "Check current directory",
-              request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
-            }),
-          );
+          return yield* reviewOnce;
         }).pipe(Effect.provide(buildLayer({ POPPET_DATA_DIR: directory }))),
       );
 
@@ -138,21 +138,28 @@ describe("makeCommandReviewerLive", () => {
       expect(seenModels).toEqual(["jev-1.14.0"]);
 
       await Effect.runPromise(
-        CommandReviewer.use((reviewer) =>
-          reviewer.review({
-            model: unusedModel,
-            run: runRecord,
-            ownerRequest: "Check current directory",
-            request: { command: "pwd", cwd: "/tmp", timeoutSeconds: 5 },
-          }),
-        ).pipe(
+        reviewOnce.pipe(
           Effect.provide(
-            buildLayer({ POPPET_DATA_DIR: directory, [jevApiKeyEnv]: "jv_env_override" }),
+            buildLayer({ POPPET_DATA_DIR: directory, [jevReviewer.apiKeyEnv]: "jv_env_override" }),
           ),
         ),
       );
 
       expect(seenAuth).toEqual(["Bearer jv_saved_key", "Bearer jv_env_override"]);
+
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({ commandReview: { provider: "model" } }),
+        { mode: 0o600 },
+      );
+
+      const defaultReviewer = await Effect.runPromise(
+        Effect.serviceOption(CommandReviewer).pipe(
+          Effect.provide(buildLayer({ POPPET_DATA_DIR: directory })),
+        ),
+      );
+
+      expect(Option.isNone(defaultReviewer)).toBe(true);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
