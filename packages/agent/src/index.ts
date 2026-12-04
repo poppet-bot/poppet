@@ -53,15 +53,6 @@ export {
   type CommandReviewResult,
 } from "#src/tools/bash";
 
-export {
-  defaultJevBaseUrl,
-  interpretJevReview,
-  jevCommandReviewQuestions,
-  makeJevCommandReviewer,
-  type JevCommandReviewerOptions,
-  type JevReviewResponse,
-} from "#src/approvals/jev-review";
-
 export { ActionApproval, escapedApprovalJSON } from "#src/approvals/action-approval";
 
 export {

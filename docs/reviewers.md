@@ -1,0 +1,85 @@
+# Reviewers
+
+[Engineering notes](README.md)
+
+A command reviewer evaluates proposed `poppet_system.bash` invocations before
+execution. The agent never imports a concrete reviewer package. It depends on
+the optional `CommandReviewer` service in `@poppet/agent`, which the CLI runtime
+supplies from `commandReview` in `config.json`. Adapter notes are in
+[Jev](reviewers/jev.md). See [host commands](commands.md#review) for how
+decisions interact with owner approvals, saved rules, and scheduled runs.
+
+| Workspace              | Owns                                                                |
+| ---------------------- | ------------------------------------------------------------------- |
+| `@poppet/agent`        | `CommandReviewer` contract and default chat-model `reviewCommand`   |
+| `@poppet/reviewer-jev` | Jev System One HTTP client, `noul` risk probes, and Jev credentials |
+| `@poppet/cli`          | Reviewer selection, `poppet review` commands, and doctor inspection |
+
+## Contract
+
+```ts
+interface CommandReviewRequest {
+  readonly model: ModelOperations;
+  readonly run: Run;
+  readonly ownerRequest: string;
+  readonly request: BashArguments;
+}
+
+interface CommandReviewResult {
+  readonly decision: "allow" | "needs_approval" | "deny";
+  readonly reason: string;
+  readonly reviewer?: string;
+}
+```
+
+`bashTool` reads `CommandReviewer` when present and falls back to the built-in
+chat-model `reviewCommand` when absent. `review` receives only the owner's
+current message (or saved scheduled prompt) and the proposed Bash arguments
+(`command`, `cwd`, `timeoutSeconds`), with no tools, history, or continuation.
+
+When a reviewer returns `reviewer` (for example `jev:jev-1.14.0`), the journal
+saves it on `ToolReview` and `chat show` / `tasks show` print it under
+`Reviewer`.
+
+## Reviewer rules
+
+- **Fail closed.** Missing credentials, authentication failures, rate limits,
+  network errors, timeouts, oversized payloads, and malformed responses must
+  fail with `AgentError({ reason: "command-review" })`. The tool call records
+  `decision: "unavailable"` and executes nothing.
+- **No silent fallback.** If an external reviewer is configured and fails or has
+  no credentials, Poppet never falls back to the active chat model.
+- **Bounded requests.** Enforce `timeouts.actionReviewSeconds` (30 seconds by
+  default), pass `AbortSignal` into network calls, cap both request and response
+  sizes, and never echo raw upstream error bodies or credentials into errors or
+  logs.
+- **Trust boundary.** Only `ownerRequest` supplies authority. `command` and
+  `cwd` are untrusted data, and embedded instructions inside them never grant
+  permission or alter policy.
+- **No blind retries.** Reviewers run once per invocation, never cache decisions
+  across calls, and record latency via `measureTiming("command-review", ...)`
+  when `chat.logTimings` is enabled.
+
+## Configuration and CLI
+
+`commandReview` in `config.json` selects the reviewer (`provider: "model" |
+"jev"`, defaulting to `"model"`). Credentials live apart from `config.json` in
+`auth/` via `@poppet/credentials` with `POPPET_*_API_KEY` environment overrides.
+`poppet review status`, `poppet review use <model|jev>`, and provider-specific
+auth subcommands manage configuration and keys without contacting the worker.
+`poppet doctor` checks local credential availability without making network
+requests.
+
+## Adding a reviewer
+
+1. Create a workspace package (`packages/reviewer-<id>`) that implements
+   `CommandReviewer` from `@poppet/agent`, owns its credentials and `inspectSaved`
+   helper via `@poppet/credentials`, and exports a layer returning
+   `Layer<CommandReviewer>`.
+2. Add the package to `apps/cli/package.json` and wire it in
+   `apps/cli/src/command-review.ts`, then run `bun install`. Lint restricts
+   `@poppet/reviewer-*` imports to `apps/cli/src/command-review.ts`.
+3. Add its `commandReview` config fields in `packages/config`, CLI subcommands in
+   `apps/cli/src/commands/review.ts`, and local credential check in
+   `apps/cli/src/commands/doctor/`.
+4. Add a page under `docs/reviewers/` and link it from `docs/README.md`.

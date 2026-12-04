@@ -5,13 +5,18 @@ import {
   defaultJevModel,
   updateConfigFile,
 } from "@poppet/config";
-import { ApiKeyStore, findApiKey, saveApiKey } from "@poppet/credentials";
 import { CredentialInput } from "@poppet/provider";
 import { Console, Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { terminalKeyInput } from "#src/api-key-input";
-import { jevApiKeyEnv, jevCredentialId } from "#src/command-review";
+import {
+  findJevApiKey,
+  jevApiKeyEnv,
+  jevCredentialId,
+  removeJevApiKey,
+  saveJevApiKey,
+} from "#src/command-review";
 import type { CLIContext } from "#src/commands/context";
 import { UsageError } from "#src/commands/errors";
 import { jsonFlag } from "#src/commands/flags";
@@ -27,7 +32,7 @@ export const reviewCommand = (context: CLIContext) => {
   const status = (json: boolean) =>
     Effect.gen(function* () {
       const settings = yield* commandReview;
-      const jev = yield* findApiKey(jevCredentialId, jevApiKeyEnv);
+      const jev = yield* findJevApiKey;
 
       yield* printResult(
         json,
@@ -73,7 +78,7 @@ export const reviewCommand = (context: CLIContext) => {
       }));
 
       if (provider === "jev") {
-        const jev = yield* findApiKey(jevCredentialId, jevApiKeyEnv);
+        const jev = yield* findJevApiKey;
         const selectedModel = saved.commandReview?.jev?.model ?? defaultJevModel;
 
         yield* Console.log(`Bash command review set to jev (${selectedModel}). ${restartNote}`);
@@ -91,7 +96,7 @@ export const reviewCommand = (context: CLIContext) => {
     }).pipe(Effect.provide([runtime.config, runtime.apiKeys]));
 
   const jevLogin = Effect.gen(function* () {
-    yield* saveApiKey(jevCredentialId);
+    yield* saveJevApiKey;
     yield* Console.log(`API key saved for ${jevCredentialId}.`);
 
     const settings = yield* commandReview;
@@ -105,14 +110,14 @@ export const reviewCommand = (context: CLIContext) => {
   );
 
   const jevStatus = (json: boolean) =>
-    findApiKey(jevCredentialId, jevApiKeyEnv).pipe(
+    findJevApiKey.pipe(
       Effect.flatMap(({ key, source }) =>
         printResult(json, { provider: jevCredentialId, connected: key !== null, source }, tree),
       ),
       Effect.provide([runtime.config, runtime.apiKeys]),
     );
 
-  const jevLogout = ApiKeyStore.use((store) => store.remove(jevCredentialId)).pipe(
+  const jevLogout = removeJevApiKey.pipe(
     Effect.andThen(
       Console.log(
         `Saved ${jevCredentialId} API key removed. An environment API key, if set, still overrides local storage. Remote keys are not revoked.`,

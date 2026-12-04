@@ -61,6 +61,7 @@ and libraries in `packages/`.
 | `@poppet/provider-openrouter` | OpenRouter catalog, model capabilities, and secret configuration                                                       | Provider contract, credentials, protocol adapters                                                   |
 | `@poppet/provider-gemini`     | Gemini catalog, native streaming inference, and secret configuration                                                   | Provider contract, credentials, I/O helpers, protocol adapters                                      |
 | `@poppet/provider-openai`     | OpenAI sign-in, credential lifecycle, model catalog, subscription inference                                            | Credentials, sign-in, provider contract, protocol adapters                                          |
+| `@poppet/reviewer-jev`        | Optional Jev System One Bash command reviewer, `noul` risk probes, and protected Jev API-key management                | Agent contract, credentials, I/O helpers, provider contract                                         |
 | `@poppet/sign-in`             | Browser authorization: loopback callback, pasted callbacks, deadline                                                   | Effect                                                                                              |
 
 Each workspace declares its own dependencies and has its own `tsconfig.json`
@@ -69,7 +70,8 @@ workspaces import only those. Internal imports use `#src/*`, mapped to
 `./src/*.ts` in each `package.json`, which Bun and TypeScript resolve without
 `tsconfig` paths. Test fixtures stay internal. The root package exposes `poppet`
 through its `bin` entry. Lint restricts concrete provider imports to
-`apps/cli/src/providers.ts` and concrete gateway imports to the gateway registry.
+`apps/cli/src/providers.ts`, concrete gateway imports to the gateway registry,
+and concrete reviewer imports to `apps/cli/src/command-review.ts`.
 
 ## Composition
 

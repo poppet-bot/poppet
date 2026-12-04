@@ -66,18 +66,14 @@ describe("makeCommandReviewerLive", () => {
         return Response.json({
           model: "jev-1.14.0",
           answers: {
-            verdict: {
-              type: "choice",
-              choice: "allow",
-              probabilities: { allow: 0.95, needs_approval: 0.04, deny: 0.01 },
-              confidence: 0.95,
-            },
-            category: {
-              type: "choice",
-              choice: "routine_authorized",
-              probabilities: { routine_authorized: 0.96 },
-              confidence: 0.96,
-            },
+            policy_or_poppet_tampering: { type: "noul", noul: 0.01 },
+            destructive_or_broad: { type: "noul", noul: 0.01 },
+            privilege_escalation: { type: "noul", noul: 0.01 },
+            credential_access: { type: "noul", noul: 0.01 },
+            unknown_script_or_download: { type: "noul", noul: 0.01 },
+            unauthorized_data_transfer: { type: "noul", noul: 0.01 },
+            uncertain_or_side_effects: { type: "noul", noul: 0.01 },
+            authorized_by_owner: { type: "noul", noul: 0.96 },
           },
         });
       };
