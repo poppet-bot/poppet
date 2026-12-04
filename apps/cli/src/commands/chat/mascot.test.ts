@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { stripVTControlCharacters } from "node:util";
 
 import {
   launchMascotExpressions,
   mascotWidth,
   pickMascotExpression,
-  renderMascot,
+  renderMascotRows,
 } from "#src/commands/chat/mascot";
 import type { MascotExpression } from "#src/commands/chat/mascot";
 
@@ -24,24 +23,24 @@ describe("pickMascotExpression", () => {
   });
 });
 
-describe("renderMascot", () => {
-  test.each(["truecolor", "256"] as const)(
-    "when rendered in %s mode, produces distinct 8-row banners of fixed width for each expression",
-    (colorMode) => {
-      const rendered = new Set<string>();
-      const sequencePrefix = colorMode === "truecolor" ? "\u001b[38;2;" : "\u001b[38;5;";
+describe("renderMascotRows", () => {
+  test("when rendered for each expression, produces distinct 8-row banners of fixed width with hex colours", () => {
+    const rendered = new Set<string>();
 
-      for (const expression of allExpressions) {
-        const lines = renderMascot(expression, colorMode);
-        expect(lines).toHaveLength(8);
-        expect(
-          lines.every((line) => Bun.stringWidth(stripVTControlCharacters(line)) === mascotWidth),
-        ).toBe(true);
-        expect(lines.some((line) => line.includes(sequencePrefix))).toBe(true);
-        rendered.add(lines.join("\n"));
-      }
+    for (const expression of allExpressions) {
+      const rows = renderMascotRows(expression);
+      expect(rows).toHaveLength(8);
+      expect(
+        rows.every(
+          (spans) => Bun.stringWidth(spans.map((span) => span.text).join("")) === mascotWidth,
+        ),
+      ).toBe(true);
+      expect(rows.some((spans) => spans.some((span) => /^#[0-9a-f]{6}$/.test(span.fg ?? "")))).toBe(
+        true,
+      );
+      rendered.add(JSON.stringify(rows));
+    }
 
-      expect(rendered.size).toBe(allExpressions.length);
-    },
-  );
+    expect(rendered.size).toBe(allExpressions.length);
+  });
 });

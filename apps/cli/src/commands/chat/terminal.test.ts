@@ -1,634 +1,630 @@
-import { describe, expect, jest, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 
+import { OpenTuiPlay, OpenTuiTest } from "@effect/ui-opentui/testing";
+import { TextAttributes } from "@opentui/core";
 import { WorkerRequestError } from "@poppet/worker";
-import { Console, Effect } from "effect";
+import { Effect, Layer, Queue, Stream } from "effect";
+import { Locator, TestHost } from "effect/ui/testing";
 
-import type { ChatCommand } from "#src/commands/chat/chat";
-import { renderMascot } from "#src/commands/chat/mascot";
-import type { MascotExpression } from "#src/commands/chat/mascot";
-import { interactiveChat } from "#src/commands/chat/prompt";
-import { ChatTerminal } from "#src/commands/chat/terminal";
+import type { ChatHistoryMessage } from "#src/commands/chat/history";
+import {
+  ChatTerminalApp,
+  ChatTerminalBackend,
+  markdownRenderables,
+} from "#src/commands/chat/terminal";
+import type {
+  ChatAppProps,
+  ChatTerminalBackendService,
+  ChatTurnRequest,
+} from "#src/commands/chat/terminal";
 
-const fixture = (color = false, expression?: MascotExpression) => {
-  let frame = "";
-  let exits = 0;
+interface HarnessOptions {
+  readonly props?: Partial<ChatAppProps>;
+  readonly loadHistory?: ChatTerminalBackendService["loadHistory"];
+  readonly sendTurn?: ChatTerminalBackendService["sendTurn"];
+}
 
-  const output = {
-    columns: 50,
-    rows: 18,
-    hasColors: () => true,
-    // SAFETY: the fake writer accepts the string frames used by ChatTerminal.
-    write: ((text: string) => {
-      frame = text;
+const makeHarness = (options: HarnessOptions = {}) => {
+  const sessions: Array<string> = [];
+  const fatals: Array<{ readonly message: string }> = [];
 
-      return true;
-    }) as NodeJS.WriteStream["write"],
+  const props: ChatAppProps = {
+    sessionId: null,
+    skill: null,
+    color: false,
+    supportsMascot: false,
+    expression: "happy",
+    initialWidth: 60,
+    initialHeight: 20,
+    ...options.props,
   };
 
-  const terminal = new ChatTerminal(
-    output,
-    () => {
-      exits++;
-    },
-    color,
-    undefined,
-    expression,
-  );
+  return Effect.gen(function* () {
+    const diagnostics = yield* Queue.unbounded<string>();
 
-  return {
-    terminal,
-    output,
-    exits: () => exits,
-    frame: () => frame,
-    screen: () => {
-      terminal.render();
+    const backendLayer = Layer.succeed(ChatTerminalBackend, {
+      loadHistory: options.loadHistory ?? (() => Effect.succeed([])),
+      sendTurn: options.sendTurn ?? (() => Effect.void),
+      diagnostics: Stream.fromQueue(diagnostics),
+      onSession: (id) => {
+        sessions.push(id);
+      },
+      onFatal: (error) => {
+        fatals.push(error);
+      },
+    });
 
-      return stripVTControlCharacters(frame);
-    },
-  };
+    return {
+      props,
+      backendLayer,
+      sessions,
+      fatals,
+      emitDiagnostic: (line: string) => Queue.offer(diagnostics, line),
+    };
+  });
 };
 
-describe("ChatTerminal", () => {
-  test.each([false, true])(
-    "animates thinking and responding with colour=%j and stops on completion, errors, and exit",
-    async (color) => {
-      jest.useFakeTimers();
-      const { terminal, frame, screen } = fixture(color);
+describe("ChatTerminalApp", () => {
+  test("when streaming a turn, animates thinking and responding, renders Markdown, and keeps user input literal", async () => {
+    const turnStarted = Promise.withResolvers<void>();
+    const releaseReasoning = Promise.withResolvers<void>();
+    const sentReasoning = Promise.withResolvers<void>();
+    const releaseFirstChunk = Promise.withResolvers<void>();
+    const sentFirstChunk = Promise.withResolvers<void>();
+    const releaseSecondChunk = Promise.withResolvers<void>();
+    const turnFinished = Promise.withResolvers<void>();
 
-      try {
-        Effect.runSync(terminal.begin("Hello"));
-        terminal.input("next draft");
-        screen();
-        const first = frame();
-        jest.advanceTimersByTime(350);
-        expect(frame()).not.toBe(first);
-        expect(stripVTControlCharacters(frame())).toContain("next draft");
-        expect(stripVTControlCharacters(frame())).toContain("Thinking");
-        expect(frame().includes("\u001b[38;5;")).toBe(color);
-        Effect.runSync(terminal.answer(""));
-        jest.advanceTimersByTime(350);
-        expect(stripVTControlCharacters(frame())).toContain("Thinking");
-        Effect.runSync(terminal.answer("Hello back"));
-        jest.advanceTimersByTime(20);
-        const answered = frame();
-        jest.advanceTimersByTime(400);
-        expect(frame()).not.toBe(answered);
-        expect(stripVTControlCharacters(frame())).toContain("Responding");
-        expect(stripVTControlCharacters(frame())).not.toContain("Thinking");
-        expect(stripVTControlCharacters(frame())).toContain("next draft");
-        expect(frame().includes("\u001b[38;5;")).toBe(color);
-        const read = Effect.runPromise(terminal.read);
-        jest.advanceTimersByTime(20);
-        const completed = frame();
-        jest.advanceTimersByTime(400);
-        expect(frame()).toBe(completed);
-        expect(stripVTControlCharacters(frame())).toContain("Ready");
-        terminal.input("\r");
-        await read;
-        Effect.runSync(terminal.begin("Again"));
-        expect(screen()).toContain("Thinking");
-        Effect.runSync(terminal.answer("Partial answer"));
-        Effect.runSync(terminal.error("Unavailable"));
-        jest.advanceTimersByTime(20);
-        const failed = frame();
-        jest.advanceTimersByTime(400);
-        expect(frame()).toBe(failed);
-        expect(stripVTControlCharacters(frame())).toContain("Request failed");
-        Effect.runSync(terminal.begin("Last try"));
-        Effect.runSync(terminal.answer("Another answer"));
-        terminal.close();
-        const closed = frame();
-        jest.advanceTimersByTime(400);
-        expect(frame()).toBe(closed);
-      } finally {
-        terminal.close();
-        jest.useRealTimers();
-      }
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            props: { color: true, supportsMascot: true, initialWidth: 70, initialHeight: 28 },
+            sendTurn: (_command, onSession, output) =>
+              Effect.gen(function* () {
+                yield* onSession("session-1");
+                turnStarted.resolve();
+                yield* Effect.promise(() => releaseReasoning.promise);
+                yield* output.reasoning({ type: "reasoning-delta", text: "Checking details" });
+                sentReasoning.resolve();
+                yield* Effect.promise(() => releaseFirstChunk.promise);
+                yield* output.answer("## Saved answer\n\n```js\nconst value = 1;\n");
+                sentFirstChunk.resolve();
+                yield* Effect.promise(() => releaseSecondChunk.promise);
+                yield* output.answer("```\n\nUse **this command**.");
+                turnFinished.resolve();
+              }),
+          });
+
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 70,
+            height: 28,
+            renderables: markdownRenderables(true),
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* app.typeText("Keep **my input** literal");
+          yield* app.pressEnter;
+          yield* Effect.promise(() => turnStarted.promise);
+          yield* app.settle;
+
+          const thinkingFrame = yield* app.render;
+          expect(thinkingFrame).toContain("Session: session-1");
+          expect(thinkingFrame).toContain("Keep **my input** literal");
+          expect(thinkingFrame).toContain("Thinking");
+
+          releaseReasoning.resolve();
+          yield* Effect.promise(() => sentReasoning.promise);
+          yield* app.settle;
+          const reasoningFrame = yield* app.render;
+          expect(reasoningFrame).toContain("Checking details");
+
+          releaseFirstChunk.resolve();
+          yield* Effect.promise(() => sentFirstChunk.promise);
+          yield* app.settle;
+          const streamingFrame = yield* app.render;
+          expect(streamingFrame).toContain("Responding");
+          expect(streamingFrame).toContain("Saved answer");
+          expect(streamingFrame).toContain("const value = 1;");
+          expect(streamingFrame).not.toContain("## Saved answer");
+          expect(streamingFrame).not.toContain("```js");
+
+          releaseSecondChunk.resolve();
+          yield* Effect.promise(() => turnFinished.promise);
+          yield* app.settle;
+          const doneFrame = yield* app.render;
+          expect(doneFrame).toContain("Ready");
+          expect(doneFrame).toContain("Use this command.");
+          expect(doneFrame).not.toContain("**this command**");
+          expect(harness.sessions).toEqual(["session-1"]);
+          expect(harness.fatals).toEqual([]);
+        }),
+      ),
+    );
+  });
+
+  test.each([true, false] as const)(
+    "when rendering Markdown headings and lists with colour=%j, applies distinct heading and list styles only when colour is enabled",
+    async (color) => {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* makeHarness({
+              props: {
+                sessionId: "saved-session",
+                color,
+                supportsMascot: false,
+                initialWidth: 60,
+                initialHeight: 24,
+              },
+              loadHistory: () =>
+                Effect.succeed([
+                  {
+                    role: "assistant",
+                    text: '# Colours\n\n## Primary\n\n### Warm\n\n- Red\n\n```go\nfmt.Println("hi")\n```',
+                  },
+                ]),
+            });
+
+            const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+              width: 60,
+              height: 24,
+              renderables: markdownRenderables(color),
+            }).pipe(Effect.provide(harness.backendLayer));
+
+            const frame = yield* app.render;
+            expect(frame).toContain(" go ");
+            expect(frame).toContain('fmt.Println("hi")');
+            expect(frame).toContain("╭─ go ─");
+
+            const captured = app.setup.captureSpans();
+
+            const spanFor = (needle: string) =>
+              captured.lines
+                .flatMap((line) => line.spans)
+                .find((span) => span.text.includes(needle));
+
+            const h1 = spanFor("Colours");
+            const h2 = spanFor("Primary");
+            const h3 = spanFor("Warm");
+
+            const bullet = captured.lines
+              .find((line) => line.spans.some((span) => span.text.includes("Red")))
+              ?.spans.find((span) => span.text.includes("-"));
+
+            expect(h1).toBeDefined();
+            expect(h2).toBeDefined();
+            expect(h3).toBeDefined();
+            expect(bullet).toBeDefined();
+
+            if (color) {
+              expect((h1!.attributes & TextAttributes.BOLD) !== 0).toBe(true);
+              expect((h1!.attributes & TextAttributes.UNDERLINE) !== 0).toBe(true);
+              expect((h2!.attributes & TextAttributes.BOLD) !== 0).toBe(true);
+              expect((h2!.attributes & TextAttributes.UNDERLINE) !== 0).toBe(false);
+              expect((h3!.attributes & TextAttributes.BOLD) !== 0).toBe(true);
+              expect(h2!.fg.equals(h3!.fg)).toBe(false);
+              expect(bullet!.fg.equals(h2!.fg)).toBe(true);
+            } else {
+              expect(h1!.attributes).toBe(0);
+              expect(h2!.attributes).toBe(0);
+              expect(h3!.attributes).toBe(0);
+            }
+          }),
+        ),
+      );
     },
   );
 
-  test("service diagnostics enter the conversation without writing over the input cursor", () => {
-    const { terminal, frame, screen } = fixture(true);
-    const directWrites: Array<Array<unknown>> = [];
-
-    const base = {
-      ...console,
-      error: (...values: Array<unknown>) => {
-        directWrites.push(values);
-      },
-    };
-
-    try {
-      Effect.runSync(terminal.begin("Hello"));
-      terminal.input("my next draft");
-      screen();
-      const before = frame();
-      Effect.runSync(
-        Console.error(
-          "Optional session naming failed; the saved answer and fallback title are unchanged.",
-        ).pipe(Effect.provideService(Console.Console, terminal.console(base))),
-      );
-      expect(directWrites).toEqual([]);
-      expect(frame()).toBe(before);
-      expect(screen()).toContain("Optional session naming failed");
-      expect(screen()).toContain("my next draft");
-      expect(frame()).not.toContain("\u001b[31m");
-    } finally {
-      terminal.close();
-    }
-  });
-
-  test("queues edited messages in order while streaming and preserves a separate draft through resize", async () => {
-    const { terminal, output, screen } = fixture();
-
-    try {
-      const first = Effect.runPromise(terminal.read);
-      terminal.input("Hello\r");
-      expect(await first).toEqual({ text: "Hello", attachments: [] });
-      Effect.runSync(terminal.begin("Hello"));
-      terminal.input("next\u001b[D\u007fX");
-      Effect.runSync(terminal.answer("First part"));
-      terminal.input("\r");
-      terminal.input("third\runfinished draft");
-      Effect.runSync(terminal.answer(" and second part"));
-      expect(screen()).toContain("First part and second part");
-      expect(screen()).toContain("1. neXt");
-      expect(screen()).toContain("2. third");
-      expect(screen()).toContain("unfinished draft");
-      expect(screen()).not.toContain("Draft below");
-      output.columns = 24;
-      output.rows = 12;
-      const lines = screen().split("\r\n");
-      expect(lines).toHaveLength(12);
-      expect(lines.every((line) => Bun.stringWidth(line) <= 23)).toBe(true);
-
-      const second = Effect.runPromise(terminal.read);
-      expect(await second).toEqual({ text: "neXt", attachments: [] });
-      expect(await Effect.runPromise(terminal.read)).toEqual({ text: "third", attachments: [] });
-      const fourth = Effect.runPromise(terminal.read);
-      terminal.input("\r");
-      expect(await fourth).toEqual({ text: "unfinished draft", attachments: [] });
-    } finally {
-      terminal.close();
-    }
-  });
-
-  test.each(["retry", "resume"])(
-    "pauses queued turns after failure and %s keeps session, order, and attachments",
+  test.each(["retry", "resume"] as const)(
+    "when a turn fails with queued messages, pauses the queue and /queue %s keeps session, order, and attachments",
     async (action) => {
-      const { terminal, output, screen } = fixture();
-      output.rows = 30;
+      const commands: Array<ChatTurnRequest> = [];
       const started = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
       const release = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
-      const failed = Promise.withResolvers<void>();
-      const commands: Array<ChatCommand> = [];
       const total = action === "retry" ? 4 : 3;
 
-      const program = interactiveChat(
-        {},
-        (command, acknowledge) =>
+      await Effect.runPromise(
+        Effect.scoped(
           Effect.gen(function* () {
-            const index = commands.length;
-            commands.push(command);
-            yield* acknowledge("saved-session");
-            started[index]!.resolve();
-            yield* Effect.promise(() => release[index]!.promise);
+            const harness = yield* makeHarness({
+              props: { initialWidth: 70, initialHeight: 28 },
+              sendTurn: (command, onSession, output) =>
+                Effect.gen(function* () {
+                  const index = commands.length;
+                  commands.push(command);
+                  yield* onSession("saved-session");
+                  started[index]?.resolve();
+                  yield* Effect.promise(() => release[index]?.promise ?? Promise.resolve());
 
-            if (index === 0) {
-              return yield* Effect.fail(new WorkerRequestError({ message: "Try again later" }));
+                  if (index === 0) {
+                    return yield* Effect.fail(
+                      new WorkerRequestError({ message: "Try again later" }),
+                    );
+                  }
+
+                  yield* output.answer(`Answer ${index}`);
+                }),
+            });
+
+            const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+              width: 70,
+              height: 28,
+              renderables: markdownRenderables(false),
+            }).pipe(Effect.provide(harness.backendLayer));
+
+            yield* app.typeText("/attach first.md");
+            yield* app.pressEnter;
+            yield* app.typeText("First");
+            yield* app.pressEnter;
+            yield* Effect.promise(() => started[0]!.promise);
+
+            yield* app.typeText("/attach removed.md");
+            yield* app.pressEnter;
+            yield* app.typeText("Remove me");
+            yield* app.pressEnter;
+            yield* app.typeText("/attach second.md");
+            yield* app.pressEnter;
+            yield* app.typeText("Second");
+            yield* app.pressEnter;
+            yield* app.typeText("Third");
+            yield* app.pressEnter;
+            yield* app.typeText("/queue remove 1");
+            yield* app.pressEnter;
+            yield* app.typeText("/attach draft.md");
+            yield* app.pressEnter;
+            yield* app.typeText("still drafting");
+
+            const queuedFrame = yield* app.render;
+            expect(commands).toHaveLength(1);
+            expect(queuedFrame).toContain("1. [1 attached] Second");
+            expect(queuedFrame).not.toContain("Remove me");
+            expect(queuedFrame).toContain("still drafting");
+
+            release[0]!.resolve();
+            yield* app.settle;
+
+            const pausedFrame = yield* app.render;
+            expect(commands).toHaveLength(1);
+            expect(pausedFrame).toContain("Queue paused");
+            expect(pausedFrame).toContain("Try again later");
+
+            yield* app.pressKey("u", { ctrl: true });
+            yield* app.typeText(`/queue ${action}`);
+            yield* app.pressEnter;
+
+            for (let index = 1; index < total; index++) {
+              yield* Effect.promise(() => started[index]!.promise);
+              expect(commands).toHaveLength(index + 1);
+              release[index]!.resolve();
+              yield* app.settle;
             }
 
-            yield* terminal.answer(`Answer ${index}`);
+            const finalFrame = yield* app.render;
+            expect(commands).toEqual([
+              { action: "new", text: "First", attachments: ["first.md"] },
+              ...(action === "retry"
+                ? [
+                    {
+                      action: "send" as const,
+                      id: "saved-session",
+                      text: "First",
+                      attachments: ["first.md"],
+                    },
+                  ]
+                : []),
+              { action: "send", id: "saved-session", text: "Second", attachments: ["second.md"] },
+              { action: "send", id: "saved-session", text: "Third" },
+            ]);
+            expect(finalFrame).not.toContain("Queued");
+            expect(finalFrame).toContain("1 attached");
           }),
-        Effect.suspend(() => (commands.length === total ? Effect.succeed(null) : terminal.read)),
-        {
-          welcome: terminal.welcome,
-          session: terminal.session,
-          begin: terminal.begin,
-          info: terminal.info,
-          error: (text) =>
-            terminal.error(text).pipe(Effect.andThen(Effect.sync(() => failed.resolve()))),
-          finish: Effect.void,
-        },
+        ),
       );
-
-      const done = Effect.runPromise(program.pipe(Effect.timeout("2 seconds")));
-
-      try {
-        terminal.input("/attach first.md\rFirst\r");
-        await started[0]!.promise;
-        terminal.input("/attach removed.md\rRemove me\r/attach second.md\rSecond\rThird\r");
-        terminal.input("/queue remove 1\r/attach draft.md\rstill drafting");
-        expect(commands).toHaveLength(1);
-        expect(screen()).toContain("1. [1 attached] Second");
-        expect(screen()).not.toContain("Remove me");
-        release[0]!.resolve();
-        await failed.promise;
-        await Effect.runPromise(Effect.yieldNow);
-        expect(commands).toHaveLength(1);
-        expect(screen()).toContain("Queue paused");
-        terminal.input(`\u0015/queue ${action}\r`);
-
-        for (let index = 1; index < total; index++) {
-          await started[index]!.promise;
-          expect(commands).toHaveLength(index + 1);
-          release[index]!.resolve();
-        }
-
-        await done;
-        expect(commands).toEqual([
-          { action: "new", text: "First", attachments: ["first.md"] },
-          ...(action === "retry"
-            ? [
-                {
-                  action: "send" as const,
-                  id: "saved-session",
-                  text: "First",
-                  attachments: ["first.md"],
-                },
-              ]
-            : []),
-          { action: "send", id: "saved-session", text: "Second", attachments: ["second.md"] },
-          { action: "send", id: "saved-session", text: "Third" },
-        ]);
-        expect(screen()).not.toContain("Queued");
-        expect(screen()).toContain("1 attached");
-      } finally {
-        release.forEach((gate) => gate.resolve());
-        terminal.close();
-        await done.catch(() => {});
-      }
     },
   );
 
-  test.each(["\u001b[13;2u", "\u001b[27;2;13~", "\u001b[13;66u"])(
-    "Shift+Enter %j inserts a newline without submitting, including split reports",
-    async (key) => {
-      const { terminal } = fixture();
+  test("when typing Shift+Enter, pasting multiline text, and recalling history, preserves newlines and drafts", async () => {
+    const submitted: Array<string> = [];
 
-      try {
-        const read = Effect.runPromise(terminal.read);
-        terminal.input("first" + key.slice(0, 4));
-        terminal.input(key.slice(4) + "second");
-        terminal.input("\u001b[97;5u!\u001b[101;5u\n\u001b[106;5uend\r");
-        expect(await read).toEqual({ text: "!first\nsecondend", attachments: [] });
-      } finally {
-        terminal.close();
-      }
-    },
-  );
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            props: { initialWidth: 70, initialHeight: 24 },
+            sendTurn: (command, onSession, output) =>
+              Effect.gen(function* () {
+                submitted.push(command.text);
+                yield* onSession("session-1");
+                yield* output.answer("ok");
+              }),
+          });
 
-  test("buffers bracketed multiline paste across chunks without submitting it, and recalls history", async () => {
-    const { terminal, screen } = fixture();
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 70,
+            height: 24,
+            kittyKeyboard: true,
+            renderables: markdownRenderables(false),
+          }).pipe(Effect.provide(harness.backendLayer));
 
-    try {
-      const read = Effect.runPromise(terminal.read);
-      terminal.input("\u001b[20");
-      terminal.input("0~first\r\nsecond\n/exit\u001b[20");
-      terminal.input("1~");
-      expect(screen()).toContain("second");
-      terminal.input("\u001b[13;2ulast\r");
-      expect(await read).toEqual({ text: "first\nsecond\n/exit\nlast", attachments: [] });
+          yield* Effect.promise(() =>
+            app.setup.mockInput.pasteBracketedText("first\r\nsecond\n/exit"),
+          );
+          yield* app.settle;
+          yield* Effect.sync(() => {
+            app.setup.mockInput.pressEnter({ shift: true });
+          });
+          yield* app.settle;
+          yield* app.typeText("last");
+          yield* app.pressEnter;
 
-      const next = Effect.runPromise(terminal.read);
-      terminal.input("draft\u001b[A");
-      expect(screen()).toContain("second");
-      terminal.input("\u001b[B\r");
-      expect(await next).toEqual({ text: "draft", attachments: [] });
-    } finally {
-      terminal.close();
-    }
+          expect(submitted).toEqual(["first\nsecond\n/exit\nlast"]);
+
+          yield* app.typeText("draft");
+          yield* app.pressArrow("up");
+          expect(yield* app.render).toContain("second");
+
+          yield* app.pressArrow("down");
+          yield* app.pressEnter;
+          expect(submitted).toEqual(["first\nsecond\n/exit\nlast", "draft"]);
+        }),
+      ),
+    );
   });
 
-  test.each(["\u0003", "\u001b[99;5u"])(
-    "when Ctrl-C arrives as %j during an unfinished bracketed paste, exits",
-    (key) => {
-      const { terminal, exits } = fixture();
+  test("when resuming a session with history, loads messages and scrolls with PageUp and PageDown", async () => {
+    const history: ReadonlyArray<ChatHistoryMessage> = Array.from({ length: 30 }, (_, index) => ({
+      role: "user" as const,
+      text: `Earlier message ${index}`,
+    }));
 
-      try {
-        terminal.input("\u001b[200~unfinished");
-        terminal.input(key);
-        expect(exits()).toBe(1);
-      } finally {
-        terminal.close();
-      }
-    },
-  );
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            props: { sessionId: "saved-session", initialWidth: 60, initialHeight: 18 },
+            loadHistory: () => Effect.succeed(history),
+          });
 
-  test.each(["\u001b[\r", "\u001b[\u007f", "\u001b[99:67;5u", "\u001b[<5u"])(
-    "when %j arrives as an interrupted or extended escape sequence, still handles later keys",
-    (sequence) => {
-      const { terminal, exits } = fixture();
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 60,
+            height: 18,
+            renderables: markdownRenderables(false),
+          }).pipe(Effect.provide(harness.backendLayer));
 
-      try {
-        terminal.input(sequence);
-        terminal.input("\u0003");
-        expect(exits()).toBe(1);
-      } finally {
-        terminal.close();
-      }
-    },
-  );
+          const initial = yield* app.render;
+          expect(initial).toContain("Earlier message 29");
+          expect(initial).toContain("Ready");
+          expect(initial).not.toContain("Thinking");
 
-  test("loads earlier messages into the scrollable conversation without starting a turn", () => {
-    const { terminal, screen } = fixture();
+          yield* app.pressKey("\u001b[5~");
+          const scrolledUp = yield* app.render;
+          expect(scrolledUp).not.toContain("Earlier message 29");
 
-    try {
-      const history = Array.from({ length: 30 }, (_, index) => ({
-        role: "user" as const,
-        text: `Earlier message ${index}`,
-      }));
-
-      Effect.runSync(terminal.showHistory(history));
-      expect(screen()).toContain("Earlier message 29");
-      expect(screen()).toContain("Ready");
-      expect(screen()).not.toContain("Thinking");
-      terminal.input("\u001b[5~");
-      expect(screen()).not.toContain("Earlier message 29");
-      expect(screen()).toContain("Earlier message 23");
-      terminal.input("\u001b[6~");
-      Effect.runSync(terminal.begin("New message"));
-      Effect.runSync(terminal.answer("New answer"));
-      expect(screen()).toContain("Earlier message 29");
-      expect(screen()).toContain("New answer");
-    } finally {
-      terminal.close();
-    }
+          yield* app.pressKey("\u001b[6~");
+          const scrolledDown = yield* app.render;
+          expect(scrolledDown).toContain("Earlier message 29");
+        }),
+      ),
+    );
   });
 
-  test("renders saved and streamed assistant Markdown while keeping user input literal", () => {
-    const { terminal, output, screen } = fixture(true);
-    output.rows = 30;
+  test("when welcome renders with mascot support enabled or disabled, adapts to width and omits mascot under NO_COLOR or 16 colours", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const happyHarness = yield* makeHarness({
+            props: {
+              color: true,
+              supportsMascot: true,
+              expression: "happy",
+              initialWidth: 70,
+              initialHeight: 20,
+            },
+          });
 
-    try {
-      Effect.runSync(
-        terminal.showHistory([
-          { role: "user", text: "Keep **my input** literal" },
-          { role: "assistant", text: "## Saved answer\n\nUse **this command**." },
-        ]),
-      );
-      expect(screen()).toContain("**my input**");
-      expect(screen()).toContain("Saved answer");
-      expect(screen()).not.toContain("## Saved answer");
-      expect(screen()).not.toContain("**this command**");
-      Effect.runSync(terminal.begin("Continue"));
-      terminal.input("**draft**");
-      Effect.runSync(terminal.answer("```js\nconst value = 1;"));
-      expect(screen()).toContain("const value = 1;");
-      expect(screen()).not.toContain("```js");
-      Effect.runSync(terminal.answer("\n```\n\n**Done.**"));
-      expect(screen()).toContain("Done.");
-      expect(screen()).not.toContain("**Done.**");
-      expect(screen()).toContain("**draft**");
-    } finally {
-      terminal.close();
-    }
+          const noMascotHarness = yield* makeHarness({
+            props: {
+              color: false,
+              supportsMascot: false,
+              expression: "happy",
+              initialWidth: 70,
+              initialHeight: 20,
+            },
+          });
+
+          const happy = yield* OpenTuiTest.mount(ChatTerminalApp, happyHarness.props, {
+            width: 70,
+            height: 20,
+            renderables: markdownRenderables(true),
+          }).pipe(Effect.provide(happyHarness.backendLayer));
+
+          const plain = yield* OpenTuiTest.mount(ChatTerminalApp, noMascotHarness.props, {
+            width: 70,
+            height: 20,
+            renderables: markdownRenderables(false),
+          }).pipe(Effect.provide(noMascotHarness.backendLayer));
+
+          const wideFrame = yield* happy.render;
+          expect(wideFrame).toContain("/attach <path> adds a file");
+          expect(wideFrame).toContain("▀");
+
+          const plainFrame = yield* plain.render;
+          expect(plainFrame).toContain("/attach <path> adds a file");
+          expect(plainFrame).not.toContain("▀");
+
+          yield* happy.resize(20, 14);
+          const narrowFrame = yield* happy.render;
+          expect(narrowFrame).not.toContain("▀");
+
+          yield* happy.resize(8, 5);
+          expect(yield* happy.render).toContain("Resize");
+        }),
+      ),
+    );
   });
 
-  test("wraps wide text, scrolls history, and retains input through resize", () => {
-    const { terminal, output, screen, frame } = fixture();
+  test("when diagnostics and control sequences arrive, displays neutral info safely and keeps errors distinct", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            props: { color: true, supportsMascot: false, initialWidth: 70, initialHeight: 22 },
+            sendTurn: (_command, onSession, output) =>
+              Effect.gen(function* () {
+                yield* onSession("session-1");
+                yield* output.answer("Safe\u001b[2J text\u001b]0;bad title\u0007");
+              }),
+          });
 
-    try {
-      Effect.runSync(terminal.begin("A long conversation"));
-      Effect.runSync(terminal.answer(Array.from({ length: 40 }, (_, i) => `Line ${i}`).join("\n")));
-      terminal.input("界".repeat(30) + "👩‍💻");
-      expect(screen()).toContain("Line 39");
-      terminal.input("\u001b[5~");
-      expect(screen()).not.toContain("Line 39");
-      terminal.input("\u001b[6~");
-      output.columns = 24;
-      output.rows = 12;
-      const lines = screen().split("\r\n");
-      expect(lines).toHaveLength(12);
-      expect(lines.every((line) => Bun.stringWidth(line) <= 23)).toBe(true);
-      expect(screen()).toContain("👩‍💻");
-      // oxlint-disable-next-line no-control-regex
-      expect(frame()).not.toMatch(/\u001b\[[\d;]*m/);
-      output.columns = 5;
-      output.rows = 2;
-      expect(screen()).toBe("Resi");
-      output.columns = 80;
-      output.rows = 24;
-      expect(screen()).toContain("界".repeat(30) + "👩‍💻");
-    } finally {
-      terminal.close();
-    }
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 70,
+            height: 22,
+            renderables: markdownRenderables(true),
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* harness.emitDiagnostic("Optional session naming failed");
+          yield* app.typeText("Hello");
+          yield* app.pressEnter;
+          yield* app.settle;
+
+          const frame = yield* app.render;
+          expect(frame).toContain("Optional session naming failed");
+          expect(frame).toContain("Safe text");
+          expect(frame).not.toContain("bad title");
+        }),
+      ),
+    );
   });
 
-  test("keeps information neutral, marks errors, and rejects output control sequences", () => {
-    const { terminal, screen, frame } = fixture(true);
+  test("when Ctrl-D is pressed in the FFI-free play harness, ignores it with a draft and quits when empty and idle", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness();
 
-    try {
-      Effect.runSync(terminal.info("Attached notes.md"));
-      terminal.input("/attach notes.md\r");
-      Effect.runSync(terminal.answer("Safe\u001b[2J text\u001b]0;bad title\u0007"));
-      expect(screen()).toContain("Safe text");
-      expect(screen()).toContain("1 attached");
-      expect(frame()).not.toContain("\u001b[31m");
-      expect(frame()).not.toContain("\u001b[2J");
-      expect(frame()).not.toContain("bad title");
-      Effect.runSync(terminal.error("Request failed"));
-      terminal.render();
-      expect(frame()).toContain("\u001b[31mError");
-    } finally {
-      terminal.close();
-    }
-  });
+          const play = yield* OpenTuiPlay.make(ChatTerminalApp, harness.props).pipe(
+            Effect.provide(Layer.merge(TestHost.layer(), harness.backendLayer)),
+          );
 
-  test("Ctrl-D only exits at an empty idle composer and Ctrl-C also exits during inference", async () => {
-    const { terminal, exits } = fixture();
+          yield* play.type("draft");
+          yield* play.expect(Locator.tag("textarea")).toHaveValue("draft");
+          yield* play.pressKey("d", { ctrl: true });
+          yield* play.expectIgnored();
+          expect(play.root.model()?.draft).toBe("draft");
 
-    try {
-      terminal.input("draft\u0004");
-      expect(exits()).toBe(0);
-      const read = Effect.runPromise(terminal.read);
-      terminal.input("\r\u0004");
-      expect(await read).toEqual({ text: "draft", attachments: [] });
-      expect(exits()).toBe(0);
-      terminal.input("\u0003");
-      expect(exits()).toBe(1);
-    } finally {
-      terminal.close();
-    }
-  });
-
-  test("when welcome renders with colour enabled, shows the chosen mascot expression and adapts to width", () => {
-    const happy = fixture(true, "happy");
-    const wink = fixture(true, "wink");
-
-    try {
-      happy.output.columns = 70;
-      happy.output.rows = 20;
-      wink.output.columns = 70;
-      wink.output.rows = 20;
-
-      Effect.runSync(happy.terminal.welcome("/attach <path> adds a file."));
-      Effect.runSync(wink.terminal.welcome("/attach <path> adds a file."));
-
-      expect(happy.screen()).toContain("/attach <path> adds a file.");
-      expect(wink.screen()).toContain("/attach <path> adds a file.");
-      expect(happy.frame()).toContain(` ${renderMascot("happy", "truecolor")[2]!}`);
-      expect(wink.frame()).toContain(` ${renderMascot("wink", "truecolor")[2]!}`);
-      expect(happy.frame()).not.toBe(wink.frame());
-
-      happy.output.columns = 30;
-      const stacked = happy.screen().split("\r\n");
-      expect(stacked.every((line) => Bun.stringWidth(line) <= 29)).toBe(true);
-      expect(happy.frame()).toContain(` ${renderMascot("happy", "truecolor")[0]!}`);
-
-      happy.output.columns = 22;
-      const narrow = happy.screen().split("\r\n");
-      expect(narrow.every((line) => Bun.stringWidth(line) <= 21)).toBe(true);
-      expect(happy.frame()).not.toContain("█");
-    } finally {
-      happy.terminal.close();
-      wink.terminal.close();
-    }
-  });
-
-  test("when colour is disabled or limited to 16 colours, omits the mascot from the welcome banner", () => {
-    const noColor = fixture(false, "happy");
-    const basicColor = fixture(true, "happy");
-    basicColor.output.hasColors = (count?: number) => (count ?? 16) <= 16;
-
-    try {
-      Effect.runSync(noColor.terminal.welcome("/attach <path> adds a file."));
-      Effect.runSync(basicColor.terminal.welcome("/attach <path> adds a file."));
-
-      expect(noColor.screen()).toContain("/attach <path> adds a file.");
-      expect(noColor.frame()).not.toContain("▀");
-      expect(basicColor.screen()).toContain("/attach <path> adds a file.");
-      expect(basicColor.frame()).not.toContain("▀");
-    } finally {
-      noColor.terminal.close();
-      basicColor.terminal.close();
-    }
-  });
-  test("when the terminal has hung up, closes without throwing", () => {
-    const { terminal, output } = fixture();
-
-    output.write = () => {
-      throw Object.assign(new Error("write EIO"), { code: "EIO" });
-    };
-
-    expect(() => terminal.close()).not.toThrow();
+          yield* play.fire(Locator.tag("textarea"), "input", { value: "" });
+          yield* play.pressKey("d", { ctrl: true });
+          expect(play.root.model()?.draft).toBe("");
+        }),
+      ),
+    );
   });
 });
 
-test.each(["cancel", "exit", "eof", "empty", "raw mode restore error"])(
-  "when a real terminal closes after %s, restores listeners and screen",
-  async (mode) => {
-    let transcript = "";
-    let submitted = false;
-    let cancelled = false;
-    const finished = Promise.withResolvers<void>();
+describe("runChatTerminal", () => {
+  test.each(["cancel", "exit", "eof", "empty"] as const)(
+    "when a real terminal closes after %s, restores alternate screen and prints the resume summary",
+    async (mode) => {
+      let transcript = "";
+      let submitted = false;
+      let cancelled = false;
+      const finished = Promise.withResolvers<void>();
 
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "--eval",
-        `
-    import { Effect } from "effect";
-    import { openChatTerminal } from "./terminal.ts";
-    const before = process.stdin.listenerCount("data");
-    let interrupted = false;
-    if (${JSON.stringify(mode)} === "raw mode restore error") {
-      const setRawMode = process.stdin.setRawMode.bind(process.stdin);
-      process.stdin.setRawMode = (raw) => {
-        const input = setRawMode(raw);
-        if (!raw) throw new Error("PTY closed");
-        return input;
-      };
-    }
-    await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const { terminal, stopped } = yield* openChatTerminal;
-      const chat = Effect.gen(function* () {
-        yield* terminal.welcome("/attach <path> adds a file to the next message.");
-        if (${JSON.stringify(mode)} !== "empty") yield* terminal.session("saved-session");
-        const text = yield* terminal.read;
-        if (text === null) return;
-        yield* terminal.begin(text.text);
-        yield* terminal.answer("STREAMING");
-        yield* Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => { interrupted = true; })));
-      });
-      yield* Effect.raceFirst(chat, stopped);
-    })));
-    console.log("RESULT " + JSON.stringify({ interrupted, raw: process.stdin.isRaw, listeners: process.stdin.listenerCount("data") - before }));
-    `,
-      ],
-      {
-        cwd: import.meta.dirname,
-        env: { PATH: process.env.PATH ?? "", TERM: "xterm-256color", NO_COLOR: "1" },
-        terminal: {
-          cols: 60,
-          rows: 20,
-          data(terminal, data) {
-            transcript += new TextDecoder().decode(data);
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "--eval",
+          `
+import { Effect } from "effect";
+import { runChatTerminal } from "./terminal.ts";
+let interrupted = false;
+await Effect.runPromise(
+  runChatTerminal({
+    sessionId: ${JSON.stringify(mode === "empty" ? undefined : "saved-session")},
+    loadHistory: () => Effect.succeed([]),
+    send: (_command, onSession, output) =>
+      Effect.gen(function* () {
+        yield* onSession("saved-session");
+        yield* output.answer("STREAMING");
+        yield* Effect.never.pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              interrupted = true;
+            }),
+          ),
+        );
+      }),
+  }),
+);
+console.log("RESULT " + JSON.stringify({ interrupted, raw: process.stdin.isRaw }));
+`,
+        ],
+        {
+          cwd: import.meta.dirname,
+          env: { PATH: process.env.PATH ?? "", TERM: "xterm-256color", NO_COLOR: "1" },
+          terminal: {
+            cols: 60,
+            rows: 20,
+            data(terminal, data) {
+              transcript += new TextDecoder().decode(data);
 
-            if (!submitted && transcript.includes("/attach <path>")) {
-              submitted = true;
-              terminal.write(
-                {
-                  exit: "/exit\r",
-                  eof: "\u0004",
-                  empty: "\u0004",
-                  cancel: "Hello\r",
-                  "raw mode restore error": "/exit\r",
-                }[mode],
-              );
-            }
+              if (!submitted && transcript.includes("/attach <path>")) {
+                submitted = true;
+                terminal.write(
+                  {
+                    exit: "/exit\r",
+                    eof: "\u0004",
+                    empty: "\u0004",
+                    cancel: "Hello\r",
+                  }[mode],
+                );
+              }
 
-            if (!cancelled && transcript.includes("STREAMING")) {
-              cancelled = true;
-              terminal.resize(40, 12);
-              terminal.write("queued message\rnext draft\u001b[99;5u");
-            }
+              if (!cancelled && transcript.includes("STREAMING")) {
+                cancelled = true;
+                terminal.resize(40, 12);
+                terminal.write("\u0003");
+              }
+            },
+            exit: () => finished.resolve(),
           },
-          exit: () => finished.resolve(),
         },
-      },
-    );
-
-    try {
-      const [code] = await Effect.runPromise(
-        Effect.promise(() => Promise.all([child.exited, finished.promise])).pipe(
-          Effect.timeout("3 seconds"),
-        ),
       );
 
-      expect(code).toBe(0);
-      expect(JSON.parse(transcript.match(/RESULT (.+)/)?.[1] ?? "null")).toEqual({
-        interrupted: mode === "cancel",
-        raw: false,
-        listeners: 0,
-      });
-      expect(transcript).toContain("\u001b[>1u");
-      expect(transcript).toContain("\u001b[<u");
-      expect(transcript).toContain("\u001b[?2004l");
-      expect(transcript).toContain("\u001b[?1049l");
+      try {
+        const [code] = await Effect.runPromise(
+          Effect.promise(() => Promise.all([child.exited, finished.promise])).pipe(
+            Effect.timeout("8 seconds"),
+          ),
+        );
 
-      const [screen, scrollback] = transcript.split("\u001b[?1049l");
-      expect(screen).toContain("/attach <path>");
-      expect(scrollback).not.toContain("/attach <path>");
+        expect(code).toBe(0);
 
-      expect(scrollback).not.toContain("STREAMING");
-      expect(scrollback).not.toContain("Hello");
-      expect(scrollback).not.toContain("queued message");
+        const plainTranscript = stripVTControlCharacters(transcript);
 
-      if (mode === "empty") {
-        expect(scrollback).toContain("No session was created.");
-        expect(scrollback).not.toContain("Resume this session");
-      } else {
-        expect(scrollback).toContain("poppet chat saved-session");
+        expect(JSON.parse(plainTranscript.match(/RESULT (\{.*\})/)?.[1] ?? "null")).toEqual({
+          interrupted: mode === "cancel",
+          raw: false,
+        });
+        expect(transcript).toContain("\u001b[?1049l");
+
+        const parts = transcript.split("\u001b[?1049l");
+        const scrollback = stripVTControlCharacters(parts.at(-1) ?? "");
+
+        if (mode === "empty") {
+          expect(scrollback).toContain("No session was created.");
+          expect(scrollback).not.toContain("Resume this session");
+        } else {
+          expect(scrollback).toContain("poppet chat saved-session");
+        }
+      } catch (error) {
+        process.stderr.write(`${transcript}\n`);
+        throw error;
+      } finally {
+        child.kill("SIGKILL");
+        child.terminal?.close();
+        await child.exited;
       }
-    } catch (error) {
-      process.stderr.write(`${transcript}\n`);
-      throw error;
-    } finally {
-      child.kill("SIGKILL");
-      child.terminal?.close();
-      await child.exited;
-    }
-  },
-);
+    },
+  );
+});

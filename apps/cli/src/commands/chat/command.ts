@@ -19,8 +19,8 @@ import {
   interactiveChat,
   interactiveChatOutput,
 } from "#src/commands/chat/prompt";
-import { openChatTerminal } from "#src/commands/chat/terminal";
-import type { ChatTerminal } from "#src/commands/chat/terminal";
+import { runChatTerminal } from "#src/commands/chat/terminal";
+import type { ChatTurnOutput } from "#src/commands/chat/terminal";
 import type { CLIContext } from "#src/commands/context";
 import { attachFlag, booleanFlag, jsonFlag, skillFlag, textArgument } from "#src/commands/flags";
 
@@ -46,12 +46,12 @@ export const chatCommand = (context: CLIContext) => {
     command: Extract<ChatCommand, { action: "new" | "send" }>,
     onSession: ChatWriter = () => Effect.void,
     interactive = false,
-    terminal?: ChatTerminal,
+    terminalOutput?: ChatTurnOutput,
   ) => {
     return Effect.scoped(
       Effect.gen(function* () {
         const baseOutput =
-          terminal ??
+          terminalOutput ??
           (interactive || command.action === "new"
             ? yield* interactiveChatOutput(write, writeThinking)
             : undefined);
@@ -95,22 +95,23 @@ export const chatCommand = (context: CLIContext) => {
     );
   };
 
-  const loadHistory = (id: string, terminal?: ChatTerminal) =>
+  const fetchHistory = (id: string) =>
     Effect.gen(function* () {
-      yield* terminal?.loadingHistory ?? Effect.void;
       const inspection = yield* inspect({ action: "show", id });
-      const messages = yield* readChatHistory(inspection, id);
 
-      if (terminal) {
-        yield* terminal.showHistory(messages);
-      } else {
-        yield* Effect.forEach(
-          messages,
-          (message) =>
-            Console.log(`\n${message.role === "user" ? "You" : "Poppet"}\n\n${message.text}\n`),
-          { discard: true },
-        );
-      }
+      return yield* readChatHistory(inspection, id);
+    });
+
+  const loadHistory = (id: string) =>
+    Effect.gen(function* () {
+      const messages = yield* fetchHistory(id);
+
+      yield* Effect.forEach(
+        messages,
+        (message) =>
+          Console.log(`\n${message.role === "user" ? "You" : "Poppet"}\n\n${message.text}\n`),
+        { discard: true },
+      );
     });
 
   return Command.make(
@@ -143,26 +144,12 @@ export const chatCommand = (context: CLIContext) => {
             );
           }
 
-          const { terminal, stopped } = yield* openChatTerminal;
-
-          const chat = interactiveChat(
-            options,
-            (command, onSession) => runChat(command, onSession, true, terminal),
-            terminal.read,
-            {
-              welcome: terminal.welcome,
-              session: terminal.session,
-              info: terminal.info,
-              error: terminal.error,
-              begin: terminal.begin,
-              finish: Effect.void,
-            },
-            (sessionId) => loadHistory(sessionId, terminal),
-          );
-
-          yield* Effect.raceFirst(chat, stopped).pipe(
-            Effect.provideService(Console.Console, terminal.console(yield* Console.Console)),
-          );
+          return yield* runChatTerminal({
+            sessionId: options.sessionId,
+            skill: options.skill,
+            send: (command, onSession, output) => runChat(command, onSession, true, output),
+            loadHistory: fetchHistory,
+          });
         }),
       ),
   ).pipe(

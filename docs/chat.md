@@ -320,14 +320,15 @@ naming. Gateways can rename the platform thread too. See
 stdout must be terminals. `TERM=dumb` falls back to a single-line `You>` prompt
 without a queue.
 
-- `terminal.ts` owns raw mode, the alternate screen, the enhanced keyboard
-  protocol for Shift+Enter, bracketed paste, resize, and restoring the terminal on
-  exit or a hung-up PTY.
-- `prompt.ts` owns the composer, the per-invocation input history, and the
-  message queue. The queue lives in memory and pauses after a failed turn until
-  the owner runs `/queue retry` or `/queue resume`.
-- `markdown.ts` renders answers and highlights code. Stored text stays Markdown.
-  `NO_COLOR` turns off styling.
+- `terminal.ts` and `tui/` (`state.ts`, `backend.ts`, `view.ts`, `markdown.ts`)
+  render the interactive TUI with `effect/ui` and `@effect/ui-opentui`
+  (alternate screen, Kitty keyboard protocol for Shift+Enter, bracketed paste,
+  scrolling, streaming Markdown, per-invocation input history, and in-memory
+  message queue that pauses after a failed turn until `/queue retry` or
+  `/queue resume`). `NO_COLOR` turns off styling and omits the mascot.
+- `prompt.ts` provides the `TERM=dumb` single-line `You>` fallback and the
+  streaming status output used by `chat new`.
+- `mascot.ts` produces structured colour spans for the welcome banner.
 - `history.ts` loads a resumed session's saved text through the worker when one
   runs, without calling the provider or replaying tools.
 

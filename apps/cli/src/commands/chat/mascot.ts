@@ -9,7 +9,11 @@ export type MascotExpression =
   | "focused"
   | "oops";
 
-export type MascotColorMode = "truecolor" | "256";
+export interface MascotSpan {
+  readonly text: string;
+  readonly fg?: string | undefined;
+  readonly bg?: string | undefined;
+}
 
 export const launchMascotExpressions: ReadonlyArray<MascotExpression> = [
   "friendly",
@@ -25,9 +29,6 @@ export const launchMascotExpressions: ReadonlyArray<MascotExpression> = [
 export const mascotWidth = 21;
 
 type Rgb = readonly [number, number, number];
-
-const escape = "\u001b[";
-const reset = `${escape}0m`;
 
 // R, S and M are the apricot, slate and sand edges of the mascot, face and mug.
 const baseRows: ReadonlyArray<string> = [
@@ -153,48 +154,8 @@ const pixelColor = (
   return null;
 };
 
-const cubeLevels = [0, 95, 135, 175, 215, 255] as const;
-
-const nearestXterm256 = (rgb: Rgb): number => {
-  let best = 16;
-  let bestDistance = Infinity;
-
-  for (const [red, redLevel] of cubeLevels.entries()) {
-    for (const [green, greenLevel] of cubeLevels.entries()) {
-      for (const [blue, blueLevel] of cubeLevels.entries()) {
-        const dr = rgb[0] - redLevel;
-        const dg = rgb[1] - greenLevel;
-        const db = rgb[2] - blueLevel;
-        const distance = dr * dr + dg * dg + db * db;
-
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = 16 + 36 * red + 6 * green + blue;
-        }
-      }
-    }
-  }
-
-  for (let step = 0; step < 24; step++) {
-    const level = 8 + step * 10;
-    const dr = rgb[0] - level;
-    const dg = rgb[1] - level;
-    const db = rgb[2] - level;
-    const distance = dr * dr + dg * dg + db * db;
-
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = 232 + step;
-    }
-  }
-
-  return best;
-};
-
-const encodeColor = (rgb: Rgb, mode: MascotColorMode, layer: 38 | 48) =>
-  mode === "truecolor"
-    ? `${layer};2;${rgb[0]};${rgb[1]};${rgb[2]}`
-    : `${layer};5;${nearestXterm256(rgb)}`;
+const rgbHex = (rgb: Rgb) =>
+  `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 
 const sameColor = (first: Rgb | null, second: Rgb | null) =>
   first !== null &&
@@ -239,17 +200,15 @@ export const pickMascotExpression = (random: () => number = Math.random): Mascot
   return launchMascotExpressions[index] ?? "friendly";
 };
 
-export const renderMascot = (
+export const renderMascotRows = (
   expression: MascotExpression = "friendly",
-  colorMode: MascotColorMode = "truecolor",
-): Array<string> => {
+): ReadonlyArray<ReadonlyArray<MascotSpan>> => {
   const rows = composeRows(expression);
   const height = rows.length;
-  const rendered: Array<string> = [];
+  const rendered: Array<Array<MascotSpan>> = [];
 
   for (let row = 0; row < height; row += 2) {
-    let line = "";
-    let activeStyle = "";
+    const spans: Array<MascotSpan> = [];
 
     for (let column = 0; column < mascotWidth; column++) {
       const top = pixelColor(rows[row]?.[column] ?? ".", column, row, mascotWidth, height);
@@ -262,38 +221,37 @@ export const renderMascot = (
         height,
       );
 
-      let style = "";
+      let fg: string | undefined;
+      let bg: string | undefined;
       let glyph = " ";
 
       if (top !== null && bottom !== null) {
         if (sameColor(top, bottom)) {
-          style = encodeColor(top, colorMode, 38);
+          fg = rgbHex(top);
           glyph = "█";
         } else {
-          style = `${encodeColor(top, colorMode, 38)};${encodeColor(bottom, colorMode, 48)}`;
+          fg = rgbHex(top);
+          bg = rgbHex(bottom);
           glyph = "▀";
         }
       } else if (top !== null) {
-        style = encodeColor(top, colorMode, 38);
+        fg = rgbHex(top);
         glyph = "▀";
       } else if (bottom !== null) {
-        style = encodeColor(bottom, colorMode, 38);
+        fg = rgbHex(bottom);
         glyph = "▄";
       }
 
-      if (style !== activeStyle) {
-        line += style === "" ? reset : `${activeStyle === "" ? "" : reset}${escape}${style}m`;
-        activeStyle = style;
+      const previous = spans.at(-1);
+
+      if (previous !== undefined && previous.fg === fg && previous.bg === bg) {
+        spans[spans.length - 1] = { ...previous, text: previous.text + glyph };
+      } else {
+        spans.push({ text: glyph, fg, bg });
       }
-
-      line += glyph;
     }
 
-    if (activeStyle !== "") {
-      line += reset;
-    }
-
-    rendered.push(line);
+    rendered.push(spans);
   }
 
   return rendered;

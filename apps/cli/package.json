@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@effect/platform-bun": "4.2.0",
+    "@effect/ui-opentui": "4.2.0",
+    "@opentui/core": "0.9.13",
     "@poppet/agent": "workspace:*",
     "@poppet/api": "workspace:*",
     "@poppet/config": "workspace:*",
@@ -35,9 +37,6 @@
     "@poppet/store": "workspace:*",
     "@poppet/tasks": "workspace:*",
     "@poppet/worker": "workspace:*",
-    "effect": "4.2.0",
-    "marked": "18.4.0",
-    "marked-terminal": "8.0.1",
-    "wrap-ansi": "10.0.2"
+    "effect": "4.2.0"
   }
 }
