@@ -86,6 +86,7 @@ export default defineConfig({
     {
       files: ["packages/**/*.ts", "apps/cli/src/**/*.ts"],
       rules: {
+        "poppet/require-fetch-redirect": "error",
         "no-restricted-imports": [
           "error",
           {
@@ -117,6 +118,12 @@ export default defineConfig({
         "apps/cli/src/command-review.ts",
       ],
       rules: { "no-restricted-imports": "off" },
+    },
+    {
+      files: ["**/*.test.ts", "**/*.test.tsx", "packages/*/src/test/**/*.ts"],
+      rules: {
+        "poppet/require-fetch-redirect": "off",
+      },
     },
     {
       files: ["packages/provider-openai/src/test/fixtures/**/*.ts"],

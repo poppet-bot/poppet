@@ -28,6 +28,7 @@ const call = <S extends Schema.Top>(
       try: (signal) =>
         fetch(`https://slack.com/api/${method}${query === "" ? "" : `?${query}`}`, {
           method: init.method,
+          redirect: "error",
           headers: { Authorization: `Bearer ${Redacted.value(token)}` },
           signal: AbortSignal.any([signal, AbortSignal.timeout(requestSeconds * 1000)]),
         }),

@@ -138,7 +138,8 @@ const platformLayer = (settings: TelegramSettings, fetcher: Fetch) =>
 
 export const telegramAdapterLayer = (
   settings: TelegramSettings,
-  fetcher: Fetch = (input, init) => fetch(input, init),
+  fetcher: Fetch = (input, init) =>
+    fetch(input, { ...init, redirect: init.redirect === "manual" ? "manual" : "error" }),
 ) =>
   Layer.effect(
     GatewayAdapter,

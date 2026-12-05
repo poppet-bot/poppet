@@ -30,6 +30,7 @@ export const discordProbe = (token: Redacted.Redacted<string>) => {
       const response = yield* Effect.tryPromise({
         try: (signal) =>
           fetch(`${api}${path}`, {
+            redirect: "error",
             headers: { Authorization: `Bot ${Redacted.value(token)}` },
             signal: AbortSignal.any([signal, AbortSignal.timeout(requestSeconds * 1000)]),
           }),
