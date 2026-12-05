@@ -1,3 +1,4 @@
+import { escapeDisplayText } from "@poppet/io";
 import { Data, Schema } from "effect";
 
 import { AgentError } from "#src/errors";
@@ -23,10 +24,7 @@ export type ActionApproval = typeof ActionApproval.Type;
 
 // Keep data on one line and prevent code-span breaks or invisible directional changes.
 export const escapedApprovalJSON = (value: Schema.Json) =>
-  JSON.stringify(value).replaceAll(
-    /[`\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu,
-    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+  escapeDisplayText(JSON.stringify(value), "json");
 
 // Raised by a reviewed tool when the run should wait for the owner instead of blocking.
 // The loop saves the approval and ends the run's stream; the call stays pending.

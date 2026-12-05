@@ -5,6 +5,7 @@ import type {
   ApprovalSettlement,
   ApprovalState,
 } from "@poppet/gateway";
+import { textPrefix } from "@poppet/io";
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -31,7 +32,7 @@ const MAX_FIELD_VALUE = 1024;
 const MAX_DESCRIPTION = 4096;
 
 const clamp = (text: string, limit: number) =>
-  text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - 1))}…`;
+  text.length <= limit ? text : `${textPrefix(text, limit - 1)}…`;
 
 const settledColor = (state: ApprovalState) => {
   switch (state) {
