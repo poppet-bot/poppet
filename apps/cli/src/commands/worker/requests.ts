@@ -127,7 +127,7 @@ export const WorkerRequestsLive = Layer.effect(
           const emitFrame = (frame: Frame) => Queue.offer(frames, frame).pipe(Effect.asVoid);
 
           const onAbort = () => {
-            void Effect.runFork(Scope.close(owned, Exit.void));
+            void Effect.runForkWith(services)(Scope.close(owned, Exit.void));
           };
 
           request.signal.addEventListener("abort", onAbort, { once: true });

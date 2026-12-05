@@ -7,7 +7,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { ApiKeyStore } from "@poppet/credentials";
 import { limit, readableSize, timeoutSeconds } from "@poppet/io";
-import { Data, Effect, Redacted, Ref } from "effect";
+import { Data, Effect, MutableRef, Redacted, Ref } from "effect";
 
 import { isHTTPServer } from "#src/config";
 import type { MCPReference, MCPServer } from "#src/config";
@@ -121,7 +121,7 @@ export const closeConnection = <ToolEntry>(connection: Connection<ToolEntry>): P
 };
 
 export const requireLogin = <ToolEntry>(connection: Connection<ToolEntry>, message: string) => {
-  Effect.runSync(Ref.set(connection.state, { status: "needs-login", diagnostic: message }));
+  MutableRef.set(connection.state.ref, { status: "needs-login", diagnostic: message });
 
   return closeConnection(connection);
 };
@@ -137,14 +137,12 @@ export const invalidateConnection = <ToolEntry>(
       return requireLogin(connection, connection.signIn.message);
     }
 
-    Effect.runSync(
-      Ref.set(connection.state, {
-        status: "unavailable",
-        diagnostic: message,
-        failedAt: connection.now(),
-        retries: state.status === "idle" ? state.retries : 0,
-      }),
-    );
+    MutableRef.set(connection.state.ref, {
+      status: "unavailable",
+      diagnostic: message,
+      failedAt: connection.now(),
+      retries: state.status === "idle" ? state.retries : 0,
+    });
   }
 
   return closeConnection(connection);

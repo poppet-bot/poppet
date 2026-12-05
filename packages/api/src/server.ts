@@ -70,22 +70,28 @@ class ListenerError extends Data.TaggedError("ListenerError")<{
 const failure = (status: number, code: ErrorCode, message: string) =>
   Response.json({ code, message } satisfies Failure, { status });
 
-const run = async <A, E>(effect: Effect.Effect<A, E>) => {
-  const exit = await Effect.runPromiseExit(effect);
+type Run = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-  if (Exit.isSuccess(exit)) {
-    return exit.value;
-  }
+const runWith = (services: Context.Context<never>): Run => {
+  const run: Run = async (effect) => {
+    const exit = await Effect.runPromiseExitWith(services)(effect);
 
-  const error = Option.getOrNull(Cause.findErrorOption(exit.cause));
+    if (Exit.isSuccess(exit)) {
+      return exit.value;
+    }
 
-  throw isApiFailure(error)
-    ? new ListenerError({
-        status: failureStatusOf(error),
-        code: error.code,
-        message: error.message,
-      })
-    : new ListenerError({ status: 500, code: "internal", message: internalMessage });
+    const error = Option.getOrNull(Cause.findErrorOption(exit.cause));
+
+    throw isApiFailure(error)
+      ? new ListenerError({
+          status: failureStatusOf(error),
+          code: error.code,
+          message: error.message,
+        })
+      : new ListenerError({ status: 500, code: "internal", message: internalMessage });
+  };
+
+  return run;
 };
 
 // Reads a JSON body within the size and time limits, before any route decodes it.
@@ -298,7 +304,7 @@ const assetResponse = (asset: WebAsset, acceptEncoding: string | null) => {
 const connected = ": connected\n\n";
 
 // Full-snapshot mode: each change resends the whole conversation.
-const snapshotSource = async (chat: WebChat["Service"], id: string) => {
+const snapshotSource = async (chat: WebChat["Service"], id: string, run: Run) => {
   let marker = await run(chat.marker(id));
   let previous = JSON.stringify(await run(chat.snapshot(id)));
   let first = true;
@@ -336,7 +342,12 @@ const changeFrames = (batch: {
         .join("");
 
 // Changes mode: a snapshot, or the changes since `Last-Event-ID`, then typed changes.
-const changesSource = async (chat: WebChat["Service"], id: string, lastEventId: string | null) => {
+const changesSource = async (
+  chat: WebChat["Service"],
+  id: string,
+  lastEventId: string | null,
+  run: Run,
+) => {
   let marker = await run(chat.marker(id));
   const opened = await run(chat.advanceStream(id, lastEventId));
   let eventId = opened.eventId;
@@ -372,8 +383,10 @@ export const webHandler = (
   tokens: ApiTokens["Service"],
   assets: ReadonlyMap<string, WebAsset>,
   overrides: Partial<typeof defaultWebLimits> = {},
+  services: Context.Context<never> = Context.empty(),
 ) => {
   const limits = { ...defaultWebLimits, ...overrides };
+  const run = runWith(services);
   const logins = new Map<string, number>();
   const attempts = new Map<string, { count: number; windowStarted: number }>();
   let globalAttempts = { count: 0, windowStarted: 0 };
@@ -596,8 +609,8 @@ export const webHandler = (
       try {
         poll =
           mode === "changes"
-            ? await changesSource(chat, id, request.headers.get("last-event-id"))
-            : await snapshotSource(chat, id);
+            ? await changesSource(chat, id, request.headers.get("last-event-id"), run)
+            : await snapshotSource(chat, id, run);
       } catch (cause) {
         streams--;
         throw cause;
@@ -778,9 +791,9 @@ export const serveWebChat = (assetDirectory: string) =>
         }),
     });
 
-    const services = yield* Layer.build(Layer.mergeAll(WebChatLive, ApiTokensLive));
-    const chat = Context.get(services, WebChat);
-    const tokens = Context.get(services, ApiTokens);
+    const context = yield* Layer.build(Layer.mergeAll(WebChatLive, ApiTokensLive));
+    const chat = Context.get(context, WebChat);
+    const tokens = Context.get(context, ApiTokens);
 
     const limits = {
       sessions: yield* limit("webSessions"),
@@ -793,8 +806,10 @@ export const serveWebChat = (assetDirectory: string) =>
       streams: yield* limit("webChatStreams"),
     };
 
+    const services = yield* Effect.context();
+
     const handler = yield* Effect.acquireRelease(
-      Effect.sync(() => webHandler(settings, chat, tokens, assets, limits)),
+      Effect.sync(() => webHandler(settings, chat, tokens, assets, limits, services)),
       (handler) => Effect.promise(() => handler.dispose()),
     );
 

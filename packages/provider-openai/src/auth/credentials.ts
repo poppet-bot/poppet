@@ -33,6 +33,7 @@ const storageError = () =>
     message: "Cannot read or write Poppet's protected authentication storage.",
   });
 
+// oxlint-disable-next-line poppet/no-effect-run-in-services -- process-lifetime owner lock shared across credential-store layers
 const owners = Effect.runSync(
   RcMap.make({
     lookup: (lockPath: string) =>

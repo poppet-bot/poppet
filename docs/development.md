@@ -128,8 +128,10 @@ Cloudflare preset builds on, already ships as `quality/*` come from there, so
 only the rest are vendored. Keep `@oxlint/plugins` and Oxlint on the same pinned
 version. The [upstream record](../tools/oxlint/anti-slop/UPSTREAM.md) has the
 source revision and update notes. Project-specific rules live in
-`tools/oxlint/poppet/`, starting with `poppet/require-fetch-redirect` to require
-an explicit `redirect` (`"error"` or `"manual"`) on outbound `fetch()` calls.
+`tools/oxlint/poppet/`. `poppet/use-configured-bounds` enforces configured
+limits and timeouts, `poppet/require-fetch-redirect` requires an explicit
+`redirect` (`"error"` or `"manual"`) on outbound `fetch()` calls, and
+`poppet/no-effect-run-in-services` enforces the Effect process boundary.
 Vendored code and agent tooling are excluded from linting and formatting.
 
 ## Source layout
