@@ -1,23 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 
-import { OpenTuiPlay, OpenTuiTest } from "@effect/ui-opentui/testing";
+import { OpenTui } from "@effect/ui-opentui";
+import { OpenTuiPlay, OpenTuiTest, TestOpenTuiEvents } from "@effect/ui-opentui/testing";
 import { TextAttributes } from "@opentui/core";
+import { createTestRenderer } from "@opentui/core/testing";
+import { AgentError } from "@poppet/agent";
 import { WorkerRequestError } from "@poppet/worker";
-import { Effect, Layer, Queue, Stream } from "effect";
+import { Effect, Layer, Predicate, Queue, Stream } from "effect";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { ChatHistoryMessage } from "#src/commands/chat/history";
-import {
-  ChatTerminalApp,
-  ChatTerminalBackend,
-  markdownRenderables,
-} from "#src/commands/chat/terminal";
-import type {
-  ChatAppProps,
-  ChatTerminalBackendService,
-  ChatTurnRequest,
-} from "#src/commands/chat/terminal";
+import { ChatTerminalApp } from "#src/commands/chat/terminal";
+import { ChatTerminalBackend } from "#src/commands/chat/tui/backend";
+import type { ChatTerminalBackendService, ChatTurnRequest } from "#src/commands/chat/tui/backend";
+import { markdownRenderables } from "#src/commands/chat/tui/markdown";
+import type { ChatAppProps } from "#src/commands/chat/tui/state";
 
 interface HarnessOptions {
   readonly props?: Partial<ChatAppProps>;
@@ -33,7 +31,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     sessionId: null,
     skill: null,
     color: false,
-    supportsMascot: false,
+    richColor: false,
     expression: "happy",
     initialWidth: 60,
     initialHeight: 20,
@@ -79,7 +77,7 @@ describe("ChatTerminalApp", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* makeHarness({
-            props: { color: true, supportsMascot: true, initialWidth: 70, initialHeight: 28 },
+            props: { color: true, richColor: true, initialWidth: 70, initialHeight: 28 },
             sendTurn: (_command, onSession, output) =>
               Effect.gen(function* () {
                 yield* onSession("session-1");
@@ -152,7 +150,7 @@ describe("ChatTerminalApp", () => {
               props: {
                 sessionId: "saved-session",
                 color,
-                supportsMascot: false,
+                richColor: false,
                 initialWidth: 60,
                 initialHeight: 24,
               },
@@ -214,6 +212,27 @@ describe("ChatTerminalApp", () => {
       );
     },
   );
+
+  test("when constructing the Markdown renderable with an initial code block, renders it without throwing", async () => {
+    const setup = await createTestRenderer({ width: 60, height: 12 });
+
+    try {
+      const MarkdownNode = markdownRenderables(true).markdown;
+
+      const node = new MarkdownNode(setup.renderer.root.ctx, {
+        content: "```js\nconst value = 1;\n```",
+      });
+
+      setup.renderer.root.add(node);
+      await setup.renderOnce();
+
+      const frame = setup.captureCharFrame();
+      expect(frame).toContain("╭─ js ─");
+      expect(frame).toContain("const value = 1;");
+    } finally {
+      await setup.dispose();
+    }
+  });
 
   test.each(["retry", "resume"] as const)(
     "when a turn fails with queued messages, pauses the queue and /queue %s keeps session, order, and attachments",
@@ -415,7 +434,7 @@ describe("ChatTerminalApp", () => {
           const happyHarness = yield* makeHarness({
             props: {
               color: true,
-              supportsMascot: true,
+              richColor: true,
               expression: "happy",
               initialWidth: 70,
               initialHeight: 20,
@@ -425,7 +444,7 @@ describe("ChatTerminalApp", () => {
           const noMascotHarness = yield* makeHarness({
             props: {
               color: false,
-              supportsMascot: false,
+              richColor: false,
               expression: "happy",
               initialWidth: 70,
               initialHeight: 20,
@@ -463,22 +482,34 @@ describe("ChatTerminalApp", () => {
     );
   });
 
-  test("when diagnostics and control sequences arrive, displays neutral info safely and keeps errors distinct", async () => {
+  test("when diagnostics and errors arrive, strips control sequences and styles errors distinctly from neutral info", async () => {
+    let calls = 0;
+
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* makeHarness({
-            props: { color: true, supportsMascot: false, initialWidth: 70, initialHeight: 22 },
+            props: { color: true, richColor: false, initialWidth: 70, initialHeight: 32 },
             sendTurn: (_command, onSession, output) =>
               Effect.gen(function* () {
+                calls++;
                 yield* onSession("session-1");
-                yield* output.answer("Safe\u001b[2J text\u001b]0;bad title\u0007");
+
+                if (calls === 1) {
+                  yield* output.answer("Safe\u001b[2J text\u001b]0;bad title\u0007");
+
+                  return;
+                }
+
+                return yield* Effect.fail(
+                  new WorkerRequestError({ message: "Provider rate limit" }),
+                );
               }),
           });
 
           const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
             width: 70,
-            height: 22,
+            height: 32,
             renderables: markdownRenderables(true),
           }).pipe(Effect.provide(harness.backendLayer));
 
@@ -487,38 +518,268 @@ describe("ChatTerminalApp", () => {
           yield* app.pressEnter;
           yield* app.settle;
 
+          yield* app.typeText("Trigger error");
+          yield* app.pressEnter;
+          yield* app.settle;
+
           const frame = yield* app.render;
           expect(frame).toContain("Optional session naming failed");
           expect(frame).toContain("Safe text");
           expect(frame).not.toContain("bad title");
+          expect(frame).toContain("Error");
+          expect(frame).toContain("Provider rate limit");
+
+          const captured = app.setup.captureSpans();
+
+          const spanFor = (needle: string) =>
+            captured.lines.flatMap((line) => line.spans).find((span) => span.text.includes(needle));
+
+          const infoLabel = spanFor("Info");
+          const errorLabel = spanFor("Error");
+          expect(infoLabel).toBeDefined();
+          expect(errorLabel).toBeDefined();
+          expect(errorLabel!.fg.equals(infoLabel!.fg)).toBe(false);
         }),
       ),
     );
   });
 
-  test("when Ctrl-D is pressed in the FFI-free play harness, ignores it with a draft and quits when empty and idle", async () => {
+  test("when a queued message exceeds the terminal width, truncates single-line queue and footer text without wrapping", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const harness = yield* makeHarness();
+          const harness = yield* makeHarness({
+            props: { initialWidth: 50, initialHeight: 18 },
+            sendTurn: (_command, onSession) =>
+              Effect.gen(function* () {
+                yield* onSession("session-1");
+                started.resolve();
+                yield* Effect.promise(() => release.promise);
+              }),
+          });
+
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 50,
+            height: 18,
+            renderables: markdownRenderables(false),
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* app.typeText("First");
+          yield* app.pressEnter;
+          yield* Effect.promise(() => started.promise);
+
+          const longQueued = "Queued item " + "word ".repeat(20) + "TAILMARKER";
+          yield* app.typeText(longQueued);
+          yield* app.pressEnter;
+
+          const frame = yield* app.render;
+          const lines = frame.trimEnd().split("\n");
+          const queueRowIndex = lines.findIndex((line) => line.includes("1. Queued item"));
+          expect(queueRowIndex).toBeGreaterThanOrEqual(0);
+          expect(lines[queueRowIndex] ?? "").toContain("...");
+          expect(lines[queueRowIndex + 1]?.trim()).toBe("/queue remove N");
+          expect(lines.at(-1) ?? "").toContain("Enter send/queue");
+          expect(lines.at(-1) ?? "").toContain("...");
+          expect(lines.at(-1) ?? "").toContain("Ctrl-C exit");
+
+          release.resolve();
+          yield* app.settle;
+        }),
+      ),
+    );
+  });
+
+  test("when Ctrl-D is pressed, ignores it with a draft or active turn and quits when empty while idle or failed", async () => {
+    const turnStarted = Promise.withResolvers<void>();
+    const releaseTurn = Promise.withResolvers<void>();
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const recorder = TestOpenTuiEvents.makeHostRecorder();
+
+          const harness = yield* makeHarness({
+            props: { sessionId: "saved-session" },
+            sendTurn: () =>
+              Effect.gen(function* () {
+                turnStarted.resolve();
+                yield* Effect.promise(() => releaseTurn.promise);
+
+                return yield* Effect.fail(new WorkerRequestError({ message: "Turn failed" }));
+              }),
+          });
 
           const play = yield* OpenTuiPlay.make(ChatTerminalApp, harness.props).pipe(
-            Effect.provide(Layer.merge(TestHost.layer(), harness.backendLayer)),
+            Effect.provide(
+              Layer.mergeAll(
+                TestHost.layer(),
+                harness.backendLayer,
+                Layer.succeed(OpenTui.Host, recorder),
+              ),
+            ),
           );
+
+          const isQuit = Predicate.isTagged("Quit");
 
           yield* play.type("draft");
           yield* play.expect(Locator.tag("textarea")).toHaveValue("draft");
           yield* play.pressKey("d", { ctrl: true });
           yield* play.expectIgnored();
-          expect(play.root.model()?.draft).toBe("draft");
+          expect(recorder.actions.some(isQuit)).toBe(false);
 
           yield* play.fire(Locator.tag("textarea"), "input", { value: "" });
           yield* play.pressKey("d", { ctrl: true });
-          expect(play.root.model()?.draft).toBe("");
+          expect(recorder.actions.some(isQuit)).toBe(true);
+
+          recorder.clear();
+          yield* play.fire(Locator.tag("textarea"), "submit", { value: "Run and fail" });
+          yield* Effect.promise(() => turnStarted.promise);
+          expect(play.root.model()?.phase).toBe("thinking");
+
+          yield* play.pressKey("d", { ctrl: true });
+          yield* play.expectIgnored();
+          expect(recorder.actions.some(isQuit)).toBe(false);
+
+          releaseTurn.resolve();
+          yield* Effect.sleep("20 millis");
+          yield* play.pressKey("d", { ctrl: true });
+          expect(play.root.model()?.phase).toBe("failed");
+          expect(recorder.actions.some(isQuit)).toBe(true);
         }),
       ),
     );
   });
+
+  test("when a queued turn starts after the active turn finishes, scrolls the transcript to the bottom", async () => {
+    const firstStarted = Promise.withResolvers<void>();
+    const releaseFirst = Promise.withResolvers<void>();
+    const secondStarted = Promise.withResolvers<void>();
+    let calls = 0;
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const recorder = TestOpenTuiEvents.makeHostRecorder();
+
+          const harness = yield* makeHarness({
+            sendTurn: (_command, onSession) =>
+              Effect.gen(function* () {
+                calls++;
+                yield* onSession("session-1");
+
+                if (calls === 1) {
+                  firstStarted.resolve();
+                  yield* Effect.promise(() => releaseFirst.promise);
+                } else {
+                  secondStarted.resolve();
+                }
+              }),
+          });
+
+          const play = yield* OpenTuiPlay.make(ChatTerminalApp, harness.props).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                TestHost.layer(),
+                harness.backendLayer,
+                Layer.succeed(OpenTui.Host, recorder),
+              ),
+            ),
+          );
+
+          yield* play.fire(Locator.tag("textarea"), "submit", { value: "First" });
+          yield* Effect.promise(() => firstStarted.promise);
+          yield* play.fire(Locator.tag("textarea"), "submit", { value: "Second" });
+
+          recorder.clear();
+          releaseFirst.resolve();
+          yield* Effect.promise(() => secondStarted.promise);
+
+          const isScrollTo = Predicate.isTagged("ScrollTo");
+
+          expect(
+            recorder.actions.some(
+              (action) => action.value === Number.POSITIVE_INFINITY && isScrollTo(action),
+            ),
+          ).toBe(true);
+        }),
+      ),
+    );
+  });
+
+  test.each(["history-failure", "missing-session", "mismatched-session", "interrupted"] as const)(
+    "when %s occurs, reports a fatal error and quits",
+    async (scenario) => {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const recorder = TestOpenTuiEvents.makeHostRecorder();
+
+            const harness = yield* makeHarness({
+              props: {
+                sessionId:
+                  scenario === "history-failure" ||
+                  scenario === "mismatched-session" ||
+                  scenario === "interrupted"
+                    ? "saved-session"
+                    : null,
+              },
+              loadHistory: () =>
+                scenario === "history-failure"
+                  ? Effect.fail(new WorkerRequestError({ message: "History unavailable" }))
+                  : Effect.succeed([]),
+              sendTurn: (_command, onSession) => {
+                if (scenario === "missing-session") {
+                  return Effect.void;
+                }
+
+                if (scenario === "mismatched-session") {
+                  return onSession("other-session");
+                }
+
+                if (scenario === "interrupted") {
+                  return Effect.fail(
+                    new AgentError({ reason: "interrupted", message: "Output closed" }),
+                  );
+                }
+
+                return Effect.void;
+              },
+            });
+
+            const play = yield* OpenTuiPlay.make(ChatTerminalApp, harness.props).pipe(
+              Effect.provide(
+                Layer.mergeAll(
+                  TestHost.layer(),
+                  harness.backendLayer,
+                  Layer.succeed(OpenTui.Host, recorder),
+                ),
+              ),
+            );
+
+            if (scenario !== "history-failure") {
+              yield* play.fire(Locator.tag("textarea"), "submit", { value: "Hello" });
+            }
+
+            yield* Effect.sleep("20 millis");
+
+            expect(recorder.actions.some(Predicate.isTagged("Quit"))).toBe(true);
+            expect(harness.fatals).toHaveLength(1);
+            expect(harness.fatals[0]?.message).toContain(
+              {
+                "history-failure": "History unavailable",
+                "missing-session": "did not return a session identity",
+                "mismatched-session": "different session",
+                interrupted: "Output closed",
+              }[scenario],
+            );
+          }),
+        ),
+      );
+    },
+  );
 });
 
 describe("runChatTerminal", () => {
@@ -627,4 +888,109 @@ console.log("RESULT " + JSON.stringify({ interrupted, raw: process.stdin.isRaw }
       }
     },
   );
+
+  test("when caller provides Console and a fatal turn error happens after a session exists, captures worker logs in the TUI and prints the resume hint before failing", async () => {
+    let transcript = "";
+    let submitted = false;
+    const finished = Promise.withResolvers<void>();
+
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--eval",
+        `
+import { AgentError } from "@poppet/agent";
+import { Console, Effect, Result } from "effect";
+import { runChatTerminal } from "./terminal.ts";
+
+const leaked = [];
+
+const customConsole = Object.assign({}, console, {
+  log: (...values) => leaked.push(values.join(" ")),
+  info: (...values) => leaked.push(values.join(" ")),
+  warn: (...values) => leaked.push(values.join(" ")),
+  error: (...values) => leaked.push(values.join(" ")),
+  debug: (...values) => leaked.push(values.join(" ")),
+});
+
+const outcome = await Effect.runPromise(
+  runChatTerminal({
+    loadHistory: () => Effect.succeed([]),
+    send: (_command, onSession) =>
+      Effect.gen(function* () {
+        yield* onSession("saved-session");
+        yield* Console.log("CAPTURED_WORKER_LOG");
+        yield* Effect.sleep("50 millis");
+        return yield* Effect.fail(new AgentError({ reason: "interrupted", message: "Output closed" }));
+      }),
+  }).pipe(
+    Effect.provideService(Console.Console, customConsole),
+    Effect.result,
+  ),
+);
+
+console.log(
+  "RESULT " +
+    JSON.stringify({
+      leaked,
+      failed: Result.isFailure(outcome),
+      message: Result.isFailure(outcome) ? outcome.failure.message : null,
+      reason:
+        Result.isFailure(outcome) && outcome.failure instanceof AgentError
+          ? outcome.failure.reason
+          : null,
+    }),
+);
+`,
+      ],
+      {
+        cwd: import.meta.dirname,
+        env: { PATH: process.env.PATH ?? "", TERM: "xterm-256color", NO_COLOR: "1" },
+        terminal: {
+          cols: 60,
+          rows: 20,
+          data(terminal, data) {
+            transcript += new TextDecoder().decode(data);
+
+            if (!submitted && transcript.includes("/attach <path>")) {
+              submitted = true;
+              terminal.write("Hello\r");
+            }
+          },
+          exit: () => finished.resolve(),
+        },
+      },
+    );
+
+    try {
+      const [code] = await Effect.runPromise(
+        Effect.promise(() => Promise.all([child.exited, finished.promise])).pipe(
+          Effect.timeout("8 seconds"),
+        ),
+      );
+
+      expect(code).toBe(0);
+
+      const plainTranscript = stripVTControlCharacters(transcript);
+
+      expect(JSON.parse(plainTranscript.match(/RESULT (\{.*\})/)?.[1] ?? "null")).toEqual({
+        leaked: [],
+        failed: true,
+        message: "Output closed",
+        reason: "interrupted",
+      });
+      expect(plainTranscript).toContain("CAPTURED_WORKER_LOG");
+
+      const parts = transcript.split("\u001b[?1049l");
+      const scrollback = stripVTControlCharacters(parts.at(-1) ?? "");
+      expect(scrollback).toContain("poppet chat saved-session");
+    } catch (error) {
+      process.stderr.write(`${transcript}\n`);
+      throw error;
+    } finally {
+      child.kill("SIGKILL");
+      child.terminal?.close();
+      await child.exited;
+    }
+  });
 });

@@ -84,13 +84,8 @@ export interface InteractiveChatOptions {
   readonly skill?: string | undefined;
 }
 
-export interface ChatInput {
-  readonly text: string;
-  readonly attachments?: ReadonlyArray<string>;
-}
-
-export const readChatInput = (read = readChatLine): Effect.Effect<ChatInput | null, AgentError> =>
-  read.pipe(Effect.map((text) => (text === null ? null : { text })));
+export const chatWelcomeCopy =
+  "/attach <path> adds a file to the next message.\n/exit or Ctrl-D leaves; Ctrl-C cancels and exits.";
 
 export const interactiveChatOutput = (
   write: ChatWriter,
@@ -229,33 +224,13 @@ export const interactiveChatOutput = (
     };
   });
 
-export interface ChatPresentation {
-  readonly welcome: (text: string) => Effect.Effect<void, AgentError>;
-  readonly session: (id: string) => Effect.Effect<void, AgentError>;
-  readonly info: (text: string) => Effect.Effect<void, AgentError>;
-  readonly error: (text: string) => Effect.Effect<void, AgentError>;
-  readonly begin: (text: string) => Effect.Effect<void, AgentError>;
-  readonly finish: Effect.Effect<void, AgentError>;
-  readonly attachments?: (paths: ReadonlyArray<string>) => Effect.Effect<void, AgentError>;
-}
-
-const plainPresentation: ChatPresentation = {
-  welcome: (text) => Console.log(`\nPoppet chat\n\n${text}\n`),
-  session: (id) => Console.log(`Session: ${id}`),
-  info: Console.log,
-  error: Console.error,
-  begin: () => Console.log("\nPoppet\n"),
-  finish: Console.log(""),
-};
-
 export const interactiveChat = <E extends { readonly message: string }, R>(
   options: InteractiveChatOptions,
   send: (
     command: Extract<ChatCommand, { action: "new" | "send" }>,
     onSession: ChatWriter,
   ) => Effect.Effect<void, E, R>,
-  read: Effect.Effect<ChatInput | null, AgentError> = readChatInput(),
-  presentation: ChatPresentation = plainPresentation,
+  read: Effect.Effect<string | null, AgentError> = readChatLine,
   loadHistory: (id: string) => Effect.Effect<void, E, R> = () => Effect.void,
 ) =>
   Effect.gen(function* () {
@@ -284,28 +259,24 @@ export const interactiveChat = <E extends { readonly message: string }, R>(
         const isNew = sessionId === undefined;
         sessionId = id;
 
-        return isNew ? presentation.session(id) : Effect.void;
+        return isNew ? Console.log(`Session: ${id}`) : Effect.void;
       });
 
-    yield* presentation.welcome(
-      "/attach <path> adds a file to the next message.\n/exit or Ctrl-D leaves; Ctrl-C cancels and exits.",
-    );
+    yield* Console.log(`\nPoppet chat\n\n${chatWelcomeCopy}\n`);
 
     if (sessionId !== undefined) {
-      yield* presentation.session(sessionId);
+      yield* Console.log(`Session: ${sessionId}`);
       yield* loadHistory(sessionId);
     }
 
     let attachments: Array<string> = [];
 
     for (;;) {
-      const input = yield* read;
+      const text = yield* read;
 
-      if (input === null) {
+      if (text === null) {
         return;
       }
-
-      const { text } = input;
 
       if (text.trim() === "/exit") {
         return;
@@ -319,8 +290,7 @@ export const interactiveChat = <E extends { readonly message: string }, R>(
 
       if (attach?.[1] !== undefined) {
         attachments.push(attach[1]);
-        yield* presentation.attachments?.(attachments) ?? Effect.void;
-        yield* presentation.info(`\nAttached ${attach[1]} to the next message.\n`);
+        yield* Console.log(`\nAttached ${attach[1]} to the next message.\n`);
         continue;
       }
 
@@ -331,14 +301,12 @@ export const interactiveChat = <E extends { readonly message: string }, R>(
             ? { action: "new" as const, text }
             : { action: "new" as const, skill: options.skill, text };
 
-      const files = input.attachments === undefined ? attachments : [...input.attachments];
-      const command = files.length === 0 ? base : { ...base, attachments: files };
+      const command = attachments.length === 0 ? base : { ...base, attachments };
       attachments = [];
-      yield* presentation.attachments?.(attachments) ?? Effect.void;
 
-      yield* presentation.begin(text);
+      yield* Console.log("\nPoppet\n");
       const result = yield* send(command, acknowledgeSession).pipe(Effect.result);
-      yield* presentation.finish;
+      yield* Console.log("");
 
       if (Result.isFailure(result)) {
         if (
@@ -348,7 +316,7 @@ export const interactiveChat = <E extends { readonly message: string }, R>(
           return yield* Effect.fail(result.failure);
         }
 
-        yield* presentation.error(`\n${result.failure.message}`);
+        yield* Console.error(`\n${result.failure.message}`);
       } else if (sessionId === undefined) {
         return yield* Effect.fail(
           new AgentError({

@@ -52,7 +52,7 @@ export class LoadChatHistory extends Command.Service<LoadChatHistory>()("chat/Lo
             onFailure: (error) => {
               backend.onFatal(error);
 
-              return ChatAppMessage.FailedHistory({ message: error.message });
+              return ChatAppMessage.FailedHistory();
             },
           }),
         );
