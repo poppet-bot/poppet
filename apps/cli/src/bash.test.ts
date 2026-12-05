@@ -75,7 +75,7 @@ describe("executeBash", () => {
 });
 
 describe("Bash execution", () => {
-  test("runs shell operations in the exact directory and returns bounded stdout, stderr, and exit status", async () => {
+  test("when a command runs in the requested directory, returns bounded stdout, stderr, and exit status", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "poppet-bash-"));
 
     try {
@@ -115,7 +115,7 @@ describe("Bash execution", () => {
     expect(result).toEqual({ stdout: "a", stderr: "🌻", exitCode: 0, truncated: true });
   });
 
-  test("times out and stops background children even when the shell has already exited", async () => {
+  test("when the shell exits before its background children, stops them at the deadline", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "poppet-bash-stop-"));
 
     try {
@@ -138,7 +138,7 @@ describe("Bash execution", () => {
     }
   });
 
-  test("cancellation waits for cleanup, and missing directories never start a shell", async () => {
+  test("when a shell request is cancelled or its directory is missing, waits for cleanup or rejects before launch", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "poppet-bash-cancel-"));
 
     try {

@@ -19,7 +19,7 @@ const setup = (directory: string, args: ReadonlyArray<string>) =>
   );
 
 describe.concurrent("settings", () => {
-  test("setup saves the policy and token privately and defaults home to the chat", async () => {
+  test("when setup saves a Telegram chat, protects the policy and token and defaults home to the chat", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-telegram-"));
 
     try {
@@ -81,37 +81,40 @@ describe.concurrent("settings", () => {
           ["setup", "--owner-id", "200", "--chat-id=-100500", "--bot-token", token, ...extra],
         ] as const,
     ),
-  ])("setup rejects %s without replacing settings or exposing the token", async (_, args) => {
-    const directory = await mkdtemp(join(tmpdir(), "poppet-telegram-flags-"));
+  ])(
+    "when setup receives %s, rejects it without replacing settings or exposing the token",
+    async (_, args) => {
+      const directory = await mkdtemp(join(tmpdir(), "poppet-telegram-flags-"));
 
-    try {
-      await setup(directory, [
-        "setup",
-        "--owner-id",
-        "200",
-        "--chat-id=-100500",
-        "--bot-token",
-        token,
-      ]);
-      const path = join(directory, "channels/telegram.json");
-      const before = await readFile(path, "utf8");
+      try {
+        await setup(directory, [
+          "setup",
+          "--owner-id",
+          "200",
+          "--chat-id=-100500",
+          "--bot-token",
+          token,
+        ]);
+        const path = join(directory, "channels/telegram.json");
+        const before = await readFile(path, "utf8");
 
-      const result = await Effect.runPromise(
-        telegram
-          .setup(args)
-          .pipe(
-            Effect.provideService(GatewayEnvironment, { dataDirectory: directory }),
-            Effect.result,
-          ),
-      );
+        const result = await Effect.runPromise(
+          telegram
+            .setup(args)
+            .pipe(
+              Effect.provideService(GatewayEnvironment, { dataDirectory: directory }),
+              Effect.result,
+            ),
+        );
 
-      expect(result).toHaveProperty("failure.reason", "configuration");
-      expect(JSON.stringify(result)).not.toContain(token);
-      expect(await readFile(path, "utf8")).toBe(before);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
+        expect(result).toHaveProperty("failure.reason", "configuration");
+        expect(JSON.stringify(result)).not.toContain(token);
+        expect(await readFile(path, "utf8")).toBe(before);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
 
   test.each([
     [
@@ -137,7 +140,7 @@ describe.concurrent("settings", () => {
       ["setup", "--owner-id", "owner", "--chat-id", "-100500", "--bot-token", token],
     ],
     ["a missing bot token", ["setup", "--owner-id", "200", "--chat-id", "-100500"]],
-  ])("setup rejects %s without saving", async (_, args) => {
+  ])("when setup receives %s, rejects it before saving", async (_, args) => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-telegram-invalid-"));
 
     try {
@@ -148,7 +151,7 @@ describe.concurrent("settings", () => {
     }
   });
 
-  test("setup accepts the owner's private chat and a home forum topic", async () => {
+  test("when setup selects the owner's private chat or a home forum topic, accepts the destination", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-telegram-home-"));
 
     try {

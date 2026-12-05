@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 import { boundedAttachment } from "#src/attachments";
 
-test("authenticated downloads keep credentials on the approved host and refuse redirects", async () => {
+test("when an authenticated download redirects, refuses it and confines credentials to the approved host", async () => {
   const requests: Array<RequestInit> = [];
 
   const download = boundedAttachment(
@@ -28,7 +28,7 @@ test("authenticated downloads keep credentials on the approved host and refuse r
   expect(requests).toHaveLength(1);
 });
 
-test("download limits use received bytes even when declared size is smaller", async () => {
+test("when the declared download size is too small, enforces the limit on received bytes", async () => {
   const download = boundedAttachment(
     async () => new Response(new Uint8Array(20)),
     new Set(["files.slack.com"]),

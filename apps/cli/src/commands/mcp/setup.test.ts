@@ -226,37 +226,40 @@ describe("mcp add and remove", () => {
     { name: "scheduled all", args: ["allow", "remote", "--all", "--scheduled"] },
     { name: "deny without names", args: ["deny", "remote"] },
     { name: "unknown server", args: ["allow", "missing", "read"] },
-  ])("rejects $name without changing permissions", async ({ args }) => {
-    const state = await harness();
-    const server = serve("mcp-flag-secret");
+  ])(
+    "when a permission change includes $name, rejects it and keeps the saved permissions",
+    async ({ args }) => {
+      const state = await harness();
+      const server = serve("mcp-flag-secret");
 
-    try {
-      expect(
-        (
-          await invoke(
-            state.directory,
-            [
-              "mcp",
-              "add",
-              "remote",
-              server.url,
-              "--auth",
-              "api-key",
-              "--api-key",
-              "mcp-flag-secret",
-            ],
-            null,
-          )
-        ).exitCode,
-      ).toBe(0);
-      const before = await state.config();
-      expect((await invoke(state.directory, ["mcp", ...args], null)).exitCode).toBe(1);
-      expect(await state.config()).toEqual(before);
-    } finally {
-      await server.stop();
-      await state.close();
-    }
-  });
+      try {
+        expect(
+          (
+            await invoke(
+              state.directory,
+              [
+                "mcp",
+                "add",
+                "remote",
+                server.url,
+                "--auth",
+                "api-key",
+                "--api-key",
+                "mcp-flag-secret",
+              ],
+              null,
+            )
+          ).exitCode,
+        ).toBe(0);
+        const before = await state.config();
+        expect((await invoke(state.directory, ["mcp", ...args], null)).exitCode).toBe(1);
+        expect(await state.config()).toEqual(before);
+      } finally {
+        await server.stop();
+        await state.close();
+      }
+    },
+  );
 
   test.concurrent("when configuration changes during discovery, refuses to grant stale permissions", async () => {
     const state = await harness();
@@ -313,23 +316,29 @@ describe("mcp add and remove", () => {
       args: ["both", "https://mcp.example/mcp", "--auth", "none", "--all-tools"],
       message: "Unrecognized flag: --all-tools",
     },
-  ])("rejects $name without saving configuration or a key", async ({ args, message }) => {
-    const state = await harness();
-    const existing = [{ id: "remote", enabled: true, url: "https://mcp.example/mcp", tools: [] }];
-    await writeFile(join(state.directory, "config.json"), JSON.stringify({ mcpServers: existing }));
+  ])(
+    "when setup receives $name, rejects it without saving configuration or a key",
+    async ({ args, message }) => {
+      const state = await harness();
+      const existing = [{ id: "remote", enabled: true, url: "https://mcp.example/mcp", tools: [] }];
+      await writeFile(
+        join(state.directory, "config.json"),
+        JSON.stringify({ mcpServers: existing }),
+      );
 
-    try {
-      const result = await invoke(state.directory, ["mcp", "add", ...args], null);
+      try {
+        const result = await invoke(state.directory, ["mcp", "add", ...args], null);
 
-      expect(result.exitCode).toBe(1);
-      expect(result.output).toContain(message);
-      expect(result.output).not.toContain("unsaved-key");
-      expect((await state.config()).mcpServers).toEqual(existing);
-      expect(await readdir(state.directory)).not.toContain("auth");
-    } finally {
-      await state.close();
-    }
-  });
+        expect(result.exitCode).toBe(1);
+        expect(result.output).toContain(message);
+        expect(result.output).not.toContain("unsaved-key");
+        expect((await state.config()).mcpServers).toEqual(existing);
+        expect(await readdir(state.directory)).not.toContain("auth");
+      } finally {
+        await state.close();
+      }
+    },
+  );
 
   test.concurrent("when API-key input is invalid or unavailable, leaves configuration and credentials untouched", async () => {
     const state = await harness();

@@ -218,7 +218,7 @@ describe("Markdown", () => {
 });
 
 describe("Transcript", () => {
-  test("streaming updates status, sticky-scroll pin state, and settles into one saved answer", async () => {
+  test("when a reply streams, updates status and sticky scrolling and settles into one saved answer", async () => {
     const snapshot: ChatSnapshot = {
       session: chatSession("session", "Test"),
       messages: [{ id: 1, runId: "run", role: "user", text: "Hello" }],
@@ -296,7 +296,7 @@ describe("Transcript", () => {
 });
 
 describe("App", () => {
-  test("preserves ambiguous submissions and recovers with the same identifier without auto-resending", async () => {
+  test("when a submission has an ambiguous outcome, keeps its identifier for recovery without auto-resending", async () => {
     const submissions: Array<Submission> = [];
 
     const env = makeTestLayer({
@@ -411,7 +411,7 @@ describe("App", () => {
     );
   });
 
-  test("sign-out unmounts in-flight session queries and sign-in fetches fresh history", async () => {
+  test("when the owner signs out and back in, unmounts in-flight queries and fetches fresh history", async () => {
     const delayedRefresh = Deferred.makeUnsafe<SessionList, WebApiError>();
     let listCalls = 0;
 
@@ -456,7 +456,7 @@ describe("App", () => {
     );
   });
 
-  test("duplicate sends are throttled and navigation closes streams without stopping a run", async () => {
+  test("when a send is pending, throttles duplicates and closes streams on navigation while the run continues", async () => {
     const submitDeferred = Deferred.makeUnsafe<Receipt, WebApiError>();
     const submitRequests: Array<Submission> = [];
     const stopped: Array<string> = [];
@@ -555,7 +555,7 @@ describe("App", () => {
     );
   });
 
-  test("submission rejection and explicit recovery forgetting unlock the composer safely", async () => {
+  test("when a submission is rejected or its recovery is forgotten, unlocks the composer", async () => {
     let submitStatus = 403;
     let receiptStatus = 500;
 
@@ -645,7 +645,7 @@ describe("App", () => {
     );
   });
 
-  test("successful polling clears only refresh errors and expired sign-out clears local access", async () => {
+  test("when polling recovers or sign-out expires, clears the refresh error or local access respectively", async () => {
     let failRefresh = true;
 
     const env = makeTestLayer({
@@ -687,7 +687,7 @@ describe("App", () => {
     );
   });
 
-  test("deleting a conversation asks first, keeps it on refusal and leaves it after success", async () => {
+  test("when deletion is requested, asks for confirmation and leaves the conversation only after success", async () => {
     const session = chatSession("old", "Old plans");
     const deletes: Array<string> = [];
     const closedStreams: Array<string> = [];
@@ -745,7 +745,7 @@ describe("App", () => {
     );
   });
 
-  test("unauthenticates when stopping a reply returns 401", async () => {
+  test("when stopping a reply returns 401, clears authentication", async () => {
     const session = chatSession("same");
 
     const env = makeTestLayer({
@@ -829,7 +829,7 @@ describe("ApprovalInbox", () => {
 });
 
 describe("ChatApi", () => {
-  test("decodes session lists, validates short access keys, and streams SSE snapshots over HttpApiClient", async () => {
+  test("when the browser uses HttpApiClient, decodes session lists, validates access keys and streams snapshots", async () => {
     const snapshot: ChatSnapshot = {
       session: chatSession("s1", "First"),
       messages: [],

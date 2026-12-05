@@ -10,7 +10,7 @@ import { parseConversation } from "#src/adapter";
 import { slack } from "#src/registration";
 import { loadSlackSettings } from "#src/settings";
 
-test("setup protects both tokens and keeps them out of configuration", async () => {
+test("when setup saves Slack credentials, protects both tokens and keeps them out of configuration", async () => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-slack-"));
 
   try {
@@ -63,7 +63,7 @@ test("setup protects both tokens and keeps them out of configuration", async () 
   }
 });
 
-test("destinations preserve channel and thread identity and reject malformed IDs", () => {
+test("when a destination is decoded, preserves channel and thread identity and rejects malformed IDs", () => {
   expect(parseConversation("C123:12345.000001")).toEqual({ channel: "C123", ts: "12345.000001" });
   expect(parseConversation("G123").channel).toBe("G123");
 

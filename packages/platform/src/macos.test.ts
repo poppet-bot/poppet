@@ -51,7 +51,7 @@ describe("manageWorker", () => {
     }
   });
 
-  test("restart requires installation, reloads running or stopped services, and stops on failure", async () => {
+  test("when an installed service restarts, reloads running or stopped services and stops on failure", async () => {
     const home = await mkdtemp(join(tmpdir(), "poppet-launchd-restart-"));
 
     const launch = {
@@ -136,7 +136,7 @@ describe("manageWorker", () => {
     }
   });
 
-  test("restart waits for removal and refuses to bootstrap after inspection errors or timeout", async () => {
+  test("when removal is pending, waits and refuses to bootstrap after inspection errors or timeout", async () => {
     const home = await mkdtemp(join(tmpdir(), "poppet-launchd-removal-"));
 
     const launch = {

@@ -33,7 +33,7 @@ const event = {
   text: "<@U999> Hello",
 };
 
-test("mentions and thread follow-ups retain source identity for deduplication", () => {
+test("when a mention or thread follow-up arrives, retains its source identity for deduplication", () => {
   const first = incomingMessage({ team_id: "T123", event }, settings, "U999")!;
   expect(first).toMatchObject({
     messageId: "C123:123.456",
@@ -54,7 +54,7 @@ test("mentions and thread follow-ups retain source identity for deduplication", 
   ).not.toBe(first.messageId);
 });
 
-test("rejects unauthorized users, workspaces, bot messages, and malformed events", () => {
+test("when an event is malformed, unauthorized or sent by a bot, rejects it", () => {
   expect(incomingMessage({ team_id: "T456", event }, settings, "U999")).toBeNull();
 
   for (const patch of [
@@ -73,7 +73,7 @@ test("rejects unauthorized users, workspaces, bot messages, and malformed events
   );
 });
 
-test("file-share messages retain file IDs without trusting event download URLs", () => {
+test("when a file-share event supplies a download URL, retains the file ID and ignores the URL", () => {
   expect(
     incomingMessage(
       {
@@ -94,7 +94,7 @@ test("file-share messages retain file IDs without trusting event download URLs",
   });
 });
 
-test("decodes incoming entities once and escapes reply markup", () => {
+test("when messages contain markup, decodes incoming entities once and escapes replies", () => {
   expect(
     incomingMessage(
       {
@@ -110,7 +110,7 @@ test("decodes incoming entities once and escapes reply markup", () => {
   );
 });
 
-test("caps file counts and names without dropping the message", () => {
+test("when a message exceeds file count or name limits, caps its attachments and keeps its text", () => {
   const files = Array.from({ length: 11 }, (_, i) => ({ id: `F${i}`, name: "x".repeat(1100) }));
 
   const message = incomingMessage(

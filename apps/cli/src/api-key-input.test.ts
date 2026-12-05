@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
 
 test.each(["submit", "cancel", "correct"])(
-  "API-key input masks pasted text and restores the terminal after %s",
+  "when pasted API-key input ends with %s, masks the key and restores the terminal",
   async (mode) => {
     let transcript = "";
     let submitted = false;

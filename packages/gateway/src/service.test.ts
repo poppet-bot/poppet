@@ -195,7 +195,7 @@ const fixture = async (
   };
 };
 
-test("gateway status stays available while saved operations wait for authenticated identity", async () => {
+test("when saved operations await authenticated identity, keeps gateway status available", async () => {
   const identity = Deferred.makeUnsafe<string>();
 
   const f = await fixture({
@@ -1366,118 +1366,125 @@ describe.concurrent("Gateway", () => {
     { delivery: { conversationId: "other-channel" }, blocked: null },
     { delivery: { conversationId: "other-channel" }, blocked: "access" },
     { delivery: { conversationId: "foreign-channel" }, blocked: "destination" },
-  ] as const)("checks $delivery delivery with $blocked", async ({ delivery, blocked }) => {
-    let denied = false;
-    let calls = 0;
+  ] as const)(
+    "when $delivery delivery encounters $blocked, enforces the destination policy",
+    async ({ delivery, blocked }) => {
+      let denied = false;
+      let calls = 0;
 
-    const conversationId = Match.value(delivery).pipe(
-      Match.when("here", () => "thread-schedule"),
-      Match.when("home", () => "home"),
-      Match.orElse((target) => target.conversationId),
-    );
-
-    const state = await fixture(
-      {
-        homeConversationId: "home",
-        destination: (id) =>
-          id === "foreign-channel"
-            ? Effect.fail(
-                new GatewayError({
-                  reason: "permission",
-                  message: "Outside the configured server",
-                }),
-              )
-            : Effect.succeed("parent"),
-        checkAccess: () =>
-          denied
-            ? Effect.fail(new GatewayError({ reason: "permission", message: "Access revoked" }))
-            : Effect.void,
-      },
-      () => {
-        if (++calls > 1) {
-          return response("Task saved");
-        }
-
-        denied = blocked === "access";
-
-        return Stream.make({
-          type: "completed" as const,
-          response: {
-            output: [
-              {
-                type: "tool-call" as const,
-                callId: "create",
-                name: "manage_tasks",
-                namespace: "poppet_tasks",
-                arguments: JSON.stringify({
-                  action: "create",
-                  id: null,
-                  name: "Weekly review",
-                  prompt: "Summarize recent conversations",
-                  schedule: { type: "cron", expression: "0 9 * * 5", timezone: "Europe/London" },
-                  delivery,
-                  skill: null,
-                  after: null,
-                  until: null,
-                  endAt: null,
-                }),
-              },
-            ],
-            finishReason: "tool-calls" as const,
-            usage: null,
-            continuation: {
-              version: 1 as const,
-              provider: "test-provider",
-              model: "test-model",
-              data: {},
-            },
-          },
-        });
-      },
-      true,
-    );
-
-    try {
-      await state.run(
-        Effect.gen(function* () {
-          const gateway = yield* Gateway;
-          yield* gateway.accept(
-            message("schedule", null, `Create a weekly review and deliver it to ${conversationId}`),
-          );
-          yield* gateway.processNext;
-          const tasks = yield* (yield* TaskRepository).list();
-
-          if (blocked !== null) {
-            expect(tasks).toEqual([]);
-            const store = yield* Store;
-            const run = (yield* store.runs((yield* store.sessions)[0]!.id))[0]!;
-            expect(run.status).toBe("completed");
-            expect(yield* store.toolCalls(run.id)).toMatchObject([
-              { status: "failed", failureReason: "agent:tool-permission" },
-            ]);
-          } else {
-            expect(tasks[0]).toMatchObject({
-              name: "Weekly review",
-              provider: "test-provider",
-              model: "test-model",
-              destination: {
-                adapter: "discord",
-                account: "bot",
-                ownerId: "owner",
-                scopeId: "guild",
-                parentId: "parent",
-                conversationId,
-              },
-            });
-          }
-        }),
+      const conversationId = Match.value(delivery).pipe(
+        Match.when("here", () => "thread-schedule"),
+        Match.when("home", () => "home"),
+        Match.orElse((target) => target.conversationId),
       );
-      expect(calls).toBe(blocked !== null ? 1 : 2);
-      expect(state.requests).toHaveLength(2);
-    } finally {
-      await state.close();
-    }
-  });
+
+      const state = await fixture(
+        {
+          homeConversationId: "home",
+          destination: (id) =>
+            id === "foreign-channel"
+              ? Effect.fail(
+                  new GatewayError({
+                    reason: "permission",
+                    message: "Outside the configured server",
+                  }),
+                )
+              : Effect.succeed("parent"),
+          checkAccess: () =>
+            denied
+              ? Effect.fail(new GatewayError({ reason: "permission", message: "Access revoked" }))
+              : Effect.void,
+        },
+        () => {
+          if (++calls > 1) {
+            return response("Task saved");
+          }
+
+          denied = blocked === "access";
+
+          return Stream.make({
+            type: "completed" as const,
+            response: {
+              output: [
+                {
+                  type: "tool-call" as const,
+                  callId: "create",
+                  name: "manage_tasks",
+                  namespace: "poppet_tasks",
+                  arguments: JSON.stringify({
+                    action: "create",
+                    id: null,
+                    name: "Weekly review",
+                    prompt: "Summarize recent conversations",
+                    schedule: { type: "cron", expression: "0 9 * * 5", timezone: "Europe/London" },
+                    delivery,
+                    skill: null,
+                    after: null,
+                    until: null,
+                    endAt: null,
+                  }),
+                },
+              ],
+              finishReason: "tool-calls" as const,
+              usage: null,
+              continuation: {
+                version: 1 as const,
+                provider: "test-provider",
+                model: "test-model",
+                data: {},
+              },
+            },
+          });
+        },
+        true,
+      );
+
+      try {
+        await state.run(
+          Effect.gen(function* () {
+            const gateway = yield* Gateway;
+            yield* gateway.accept(
+              message(
+                "schedule",
+                null,
+                `Create a weekly review and deliver it to ${conversationId}`,
+              ),
+            );
+            yield* gateway.processNext;
+            const tasks = yield* (yield* TaskRepository).list();
+
+            if (blocked !== null) {
+              expect(tasks).toEqual([]);
+              const store = yield* Store;
+              const run = (yield* store.runs((yield* store.sessions)[0]!.id))[0]!;
+              expect(run.status).toBe("completed");
+              expect(yield* store.toolCalls(run.id)).toMatchObject([
+                { status: "failed", failureReason: "agent:tool-permission" },
+              ]);
+            } else {
+              expect(tasks[0]).toMatchObject({
+                name: "Weekly review",
+                provider: "test-provider",
+                model: "test-model",
+                destination: {
+                  adapter: "discord",
+                  account: "bot",
+                  ownerId: "owner",
+                  scopeId: "guild",
+                  parentId: "parent",
+                  conversationId,
+                },
+              });
+            }
+          }),
+        );
+        expect(calls).toBe(blocked !== null ? 1 : 2);
+        expect(state.requests).toHaveLength(2);
+      } finally {
+        await state.close();
+      }
+    },
+  );
 
   test("when a selected skill changes after restart, retains its snapshot until a new unskilled session replaces it", async () => {
     const adapter = "test-channel";
@@ -3830,7 +3837,7 @@ describe.concurrent("Gateway concurrent requests", () => {
   });
 });
 
-test("gateway claims a queued request only once and binds concurrent requests separately", async () => {
+test("when queued requests overlap, claims each once and binds concurrent requests separately", async () => {
   const state = await fixture();
 
   try {

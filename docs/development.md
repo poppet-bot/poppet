@@ -77,7 +77,7 @@ most two concurrent tests each.
 
 - Name each test file after an existing source module.
 - Use `describe` for the exact source file, function, method, or type under test.
-- Name each `test` as `when <condition>, <expected result>`. Keep parameter
+- Name each `test` as `when <condition>, <expected result>`. Oxlint enforces this form. Keep parameter
   values in table-driven names so a failure names its case.
 - Test behaviour that callers rely on, such as permissions, saved data,
   cancellation, and recovery, through package services with explicit inputs and
@@ -133,7 +133,8 @@ limits and timeouts, `poppet/require-fetch-redirect` requires an explicit
 `redirect` (`"error"` or `"manual"`) on outbound `fetch()` calls, and
 `poppet/no-effect-run-in-services` enforces the Effect process boundary.
 `poppet/use-shared-text` requires the shared helpers for surrogate-safe
-prefixes and approval text escaping.
+prefixes and approval text escaping. `poppet/require-test-condition` requires
+test names to follow `when <condition>, <expected result>`.
 Vendored code and agent tooling are excluded from linting and formatting.
 
 ## Source layout

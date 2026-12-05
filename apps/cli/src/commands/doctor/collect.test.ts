@@ -49,7 +49,7 @@ const check = (report: ReturnType<typeof doctorReport>, id: string) =>
   report.checks.find((item) => item.id === id)!;
 
 describe("doctor", () => {
-  test("human reports put actionable findings first without losing details or changing JSON", () => {
+  test("when a report includes actionable findings, shows them first and preserves details and JSON", () => {
     const report = doctorReport(
       [
         finding("configuration", "ok", "local", "Settings are valid."),
@@ -99,7 +99,7 @@ describe("doctor", () => {
     expect(JSON.stringify(report)).toBe(before);
   });
 
-  test("expired ChatGPT credentials are reported without refresh or rewriting", async () => {
+  test("when ChatGPT credentials have expired, reports expiry without refreshing or rewriting them", async () => {
     const directory = await fixture();
 
     try {
@@ -133,7 +133,7 @@ describe("doctor", () => {
     }
   });
 
-  test("unusable MCP and invalid context files produce independent findings", async () => {
+  test("when MCP and context files are unusable, reports each finding independently", async () => {
     const directory = await fixture();
 
     try {
@@ -154,7 +154,7 @@ describe("doctor", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
-  test("gateway observations expose connection failures without adapter error text", () => {
+  test("when a gateway connection fails, reports the failure without adapter error text", () => {
     expect(
       gatewayObservation({
         channels: [
@@ -165,7 +165,7 @@ describe("doctor", () => {
       }),
     ).toEqual({ enabled: 2, disconnected: 1, configurationErrors: 1, unknown: 1 });
   });
-  test("missing installation stays absent and reports setup guidance", async () => {
+  test("when the worker is absent, reports setup guidance and leaves it uninstalled", async () => {
     const root = await fixture();
 
     try {
@@ -178,7 +178,7 @@ describe("doctor", () => {
     }
   });
 
-  test("malformed configuration never leaks keys or values and independent checks still run", async () => {
+  test("when configuration is malformed, redacts keys and values and runs independent checks", async () => {
     const directory = await fixture();
 
     try {
@@ -202,7 +202,7 @@ describe("doctor", () => {
     }
   });
 
-  test("credential inspection leaves unsafe permissions and bytes unchanged", async () => {
+  test("when credential permissions are unsafe, leaves permissions and bytes unchanged", async () => {
     const directory = await fixture();
 
     try {
@@ -226,7 +226,7 @@ describe("doctor", () => {
     }
   });
 
-  test("offline databases and WAL files are left untouched", async () => {
+  test("when the database is offline, leaves it and its WAL files untouched", async () => {
     const directory = await fixture();
 
     try {
@@ -250,7 +250,7 @@ describe("doctor", () => {
   });
 
   test.each(["healthy", "mismatch", "old", "secret", "oversized"])(
-    "worker response %s produces bounded findings without replay",
+    "when the worker response is %s, reports bounded findings without replay",
     async (mode) => {
       const directory = await fixture();
 
@@ -320,14 +320,14 @@ describe("doctor", () => {
     },
   );
 
-  test("a hanging check returns an incomplete finding without exposing its cause", async () => {
+  test("when a check hangs, reports an incomplete finding without exposing its cause", async () => {
     const result = await Effect.runPromise(inspectCheck("test", "Try status.", Effect.never));
     expect(result.incomplete).toBe(true);
     expect(result.message).toContain("two seconds");
     expect(doctorReport([result], null).exitCode).toBe(2);
   });
 
-  test("worker collector reads saved failures, holds and uncertain delivery without changing rows", async () => {
+  test("when the worker has saved failures, holds or uncertain deliveries, reports them without changing rows", async () => {
     const directory = await fixture();
 
     const config = Layer.succeed(AppConfig, {

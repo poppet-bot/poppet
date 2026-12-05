@@ -30,7 +30,7 @@ const invokeProcess = async (
 };
 
 describe("main.ts", () => {
-  test("setup rejects piped input before creating configuration or credentials", async () => {
+  test("when setup receives piped input, rejects it before creating configuration or credentials", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-setup-pipe-"));
 
     try {
