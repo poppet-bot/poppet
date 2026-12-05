@@ -11,7 +11,6 @@ const code = /```[\s\S]*?(?:```|$)|`[^`\n]*`/gu;
 const mention = /(?<=^|[\s("'[])\$([A-Za-z0-9_-]{0,128})(?=[.,;:!?)"'\]]*(?:\s|$))/gu;
 
 export const skillMentionAt = (text: string, cursor: number) => {
-  // Keep UTF-16 offsets for replacement. A still-open inline span also hides suggestions while typing.
   const masked = text.replaceAll(code, (span) => " ".repeat(span.length));
   const lineStart = text.lastIndexOf("\n", cursor - 1) + 1;
 
