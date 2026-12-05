@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { mentionedSkills } from "#src/skills/skill-mentions";
+import { mentionedSkills, skillMentionAt } from "#src/skills/skill-mentions";
 
 describe("mentionedSkills", () => {
   test.each([
@@ -19,5 +19,25 @@ describe("mentionedSkills", () => {
     ["a$deploy $ deploy $", []],
   ])("when the message is %j, names %j", (text, names) => {
     expect(mentionedSkills(text)).toEqual(names);
+  });
+});
+
+describe("skillMentionAt", () => {
+  test.each([
+    ["Use ($re|v), please", "rev"],
+    ["📝\nTry $|", ""],
+    ["Say `$de|p`", undefined],
+    ["Type `echo $de|", undefined],
+    ["```sh\necho $de|p", undefined],
+    ["cost US$5|", undefined],
+    [String.raw`echo \$HO|ME`, undefined],
+    ["open $de|p/file", undefined],
+    ["set $de|p=1", undefined],
+    ["run $de|p.sh", undefined],
+  ])("when editing %j, offers completion for %j", (marked, name) => {
+    const cursor = marked.indexOf("|");
+    const text = marked.replace("|", "");
+    const target = skillMentionAt(text, cursor);
+    expect(target && text.slice(target.start + 1, target.end)).toBe(name);
   });
 });

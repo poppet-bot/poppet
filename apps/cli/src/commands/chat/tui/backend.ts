@@ -16,6 +16,7 @@ export interface ChatTurnOutput {
 export type ChatTurnRequest = Extract<ChatCommand, { action: "new" | "send" }>;
 
 export interface ChatTerminalBackendService {
+  readonly listSkills: Effect.Effect<ReadonlyArray<string>>;
   readonly loadHistory: (
     sessionId: string,
   ) => Effect.Effect<ReadonlyArray<ChatHistoryMessage>, { readonly message: string }>;
@@ -36,6 +37,19 @@ export class ChatTerminalBackend extends Context.Service<
 
 const isInterruptedAgentError = (error: { readonly message: string }) =>
   error instanceof AgentError && error.reason === "interrupted";
+
+export class LoadSkillNames extends Command.Service<LoadSkillNames>()("chat/LoadSkillNames", {
+  success: ChatAppMessage,
+}) {
+  static readonly layer = this.toLayer(
+    ChatTerminalBackend.useSync(
+      (backend) => () =>
+        backend.listSkills.pipe(
+          Effect.map((names) => ChatAppMessage.LoadedSkillNames({ names: [...names] })),
+        ),
+    ),
+  );
+}
 
 export class LoadChatHistory extends Command.Service<LoadChatHistory>()("chat/LoadHistory", {
   args: { sessionId: Schema.String },

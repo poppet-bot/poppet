@@ -79,6 +79,10 @@ export const ChatAppModelSchema = Schema.Struct({
   nextMessageId: Schema.Number,
   messages: Schema.Array(ChatMessageSchema),
   draft: Schema.String,
+  cursor: Schema.Number,
+  completionIndex: Schema.Number,
+  dismissedCursor: Schema.NullOr(Schema.Number),
+  skillNames: Schema.NullOr(Schema.Array(Schema.String)),
   history: Schema.Array(Schema.String),
   historyIndex: Schema.Number,
   savedDraft: Schema.String,
@@ -96,6 +100,11 @@ export type ChatAppModel = typeof ChatAppModelSchema.Type;
 
 export const ChatAppMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
+  MovedCursor: { cursor: Schema.Number },
+  SelectedCompletion: { index: Schema.Number },
+  DismissedCompletion: {},
+  AcceptedCompletion: {},
+  LoadedSkillNames: { names: Schema.Array(Schema.String) },
   SubmittedDraft: { value: Schema.String },
   RecalledHistory: { direction: Schema.Literals([-1, 1]) },
   ScrolledTranscript: { delta: Schema.Number },
@@ -136,6 +145,10 @@ export const initialModel = (props: ChatAppProps): ChatAppModel => {
     nextMessageId,
     messages,
     draft: "",
+    cursor: 0,
+    completionIndex: 0,
+    dismissedCursor: null,
+    skillNames: null,
     history: [],
     historyIndex: 0,
     savedDraft: "",
@@ -252,6 +265,8 @@ export const submitDraft = (model: ChatAppModel, value: string): DraftSubmission
 
   const cleared: ChatAppModel = {
     ...model,
+    dismissedCursor: null,
+    completionIndex: 0,
     history,
     historyIndex: history.length,
     savedDraft: "",

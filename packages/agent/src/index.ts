@@ -18,6 +18,8 @@ export {
   type PreparedExternalCall,
 } from "#src/tools/external-tools";
 
+export { skillMentionAt } from "#src/skills/skill-mentions";
+
 export { Skills, SkillsLive, isManualOnly } from "#src/skills/skills";
 
 export { ownerOnlySkill } from "#src/skills/skill-tools";

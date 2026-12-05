@@ -19,6 +19,7 @@ import type { ChatAppProps } from "#src/commands/chat/tui/state";
 
 interface HarnessOptions {
   readonly props?: Partial<ChatAppProps>;
+  readonly skills?: ReadonlyArray<string>;
   readonly loadHistory?: ChatTerminalBackendService["loadHistory"];
   readonly sendTurn?: ChatTerminalBackendService["sendTurn"];
 }
@@ -42,6 +43,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     const diagnostics = yield* Queue.unbounded<string>();
 
     const backendLayer = Layer.succeed(ChatTerminalBackend, {
+      listSkills: Effect.succeed(options.skills ?? []),
       loadHistory: options.loadHistory ?? (() => Effect.succeed([])),
       sendTurn: options.sendTurn ?? (() => Effect.void),
       diagnostics: Stream.fromQueue(diagnostics),
@@ -64,6 +66,92 @@ const makeHarness = (options: HarnessOptions = {}) => {
 };
 
 describe("ChatTerminalApp", () => {
+  test("when completing a skill in the middle of a draft, keeps the suffix and continues typing at the mention", async () => {
+    const submitted: Array<string> = [];
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            skills: ["peer-review", "review", "revise"],
+            sendTurn: (command, onSession) => {
+              submitted.push(command.text);
+
+              return onSession("session-1");
+            },
+          });
+
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 60,
+            height: 20,
+            kittyKeyboard: true,
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* Effect.promise(() => app.setup.mockInput.pasteBracketedText("📝 Use $revi later"));
+          yield* app.settle;
+
+          for (const _ of "i later") {
+            yield* app.pressArrow("left");
+          }
+
+          const menu = yield* app.render;
+          expect(menu).toContain("› $review");
+          expect(menu).toContain("$peer-review");
+          yield* app.pressKey("TAB");
+          expect(yield* app.render).not.toContain("Esc dismiss");
+          yield* app.typeText("!");
+          expect(submitted).toEqual([]);
+          yield* app.pressEnter;
+          expect(submitted).toEqual(["📝 Use $review! later"]);
+        }),
+      ),
+    );
+  });
+
+  test("when choosing or dismissing commands during a turn, keeps editing separate from queueing and history", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({ sendTurn: () => Effect.never });
+
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 60,
+            height: 20,
+            kittyKeyboard: true,
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* app.typeText("first");
+          yield* app.pressEnter;
+          yield* app.typeText("/");
+          expect(yield* app.render).toContain("› /attach");
+          yield* app.pressArrow("down");
+          expect(yield* app.render).toContain("› /exit");
+          yield* app.pressEscape;
+          yield* app.pressArrow("up");
+          expect(yield* app.render).toMatch(/│ first/);
+          yield* app.pressArrow("down");
+          yield* app.typeText("at");
+          yield* app.pressEnter;
+          expect(yield* app.render).toContain("│ /attach ");
+          expect(yield* app.render).not.toContain("Queued ·");
+          yield* app.typeText("notes.md");
+          yield* app.pressEnter;
+          expect(yield* app.render).toContain("1 attached");
+          yield* app.typeText("second");
+          yield* app.pressEnter;
+          yield* app.typeText("/q");
+          yield* app.pressKey("TAB");
+          expect(yield* app.render).toContain("› remove");
+          expect(yield* app.render).not.toContain("Retry the failed message");
+          yield* app.pressKey("TAB");
+          yield* app.typeText("1");
+          yield* app.pressEnter;
+          expect(yield* app.render).not.toContain("Queued ·");
+        }),
+      ),
+    );
+  });
+
   test("when streaming a turn, animates thinking and responding, renders Markdown, and keeps user input literal", async () => {
     const turnStarted = Promise.withResolvers<void>();
     const releaseReasoning = Promise.withResolvers<void>();
