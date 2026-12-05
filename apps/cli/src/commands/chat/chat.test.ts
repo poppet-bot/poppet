@@ -2213,6 +2213,30 @@ describe.concurrent("chat.ts", () => {
         const database = new Database(join(chat.directory, "store/poppet.sqlite"));
 
         try {
+          const references = database
+            .query<{ child: string; parent: string }, []>(`
+            SELECT DISTINCT t.name AS child, fk."table" AS parent
+            FROM sqlite_schema AS t, pragma_foreign_key_list(t.name) AS fk
+            WHERE t.type = 'table' AND fk."table" IN ('sessions', 'runs')`)
+            .all();
+
+          const triggers = database
+            .query<{ tbl_name: string; sql: string }, []>(
+              "SELECT tbl_name, sql FROM sqlite_schema WHERE type = 'trigger'",
+            )
+            .all();
+
+          const uncovered = references.filter(
+            ({ child, parent }) =>
+              !triggers.some(
+                (trigger) =>
+                  trigger.tbl_name === parent &&
+                  /\bBEFORE\s+DELETE\s+ON\b/iu.test(trigger.sql) &&
+                  new RegExp(`\\b(?:DELETE\\s+FROM|UPDATE)\\s+${child}\\b`, "iu").test(trigger.sql),
+              ),
+          );
+
+          expect(uncovered).toEqual([]);
           database.run("PRAGMA foreign_keys = ON");
           database.run(
             `INSERT INTO jobs (id, name, prompt, provider, model, schedule, created_at)

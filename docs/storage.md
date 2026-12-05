@@ -42,7 +42,7 @@ never be removed while Poppet runs.
 
 Each package exports a `PackageSchema` with its own ledger table, version, and
 migrations keyed `<id>_<name>`, one SQL statement per array entry. `migrate` in
-`store/src/migrations.ts` runs one package's pending migrations with Effect's SQL
+`store/src/migrations.ts` requires consecutive IDs from 1 in each definition and applied ledger, and runs one package's pending migrations with Effect's SQL
 migrator in a single transaction, so a failure rolls back the batch. The
 migrator records IDs only, so it cannot detect an edited migration.
 
@@ -211,6 +211,7 @@ own references through `BEFORE DELETE` triggers from its migrations:
 
 | Migration  | Trigger effect                                 |
 | ---------- | ---------------------------------------------- |
+| Store 9    | Removes store-owned rows and search entries    |
 | Task 5     | Clears occurrence and note links               |
 | Gateway 2  | Removes thread bindings and clears inbox links |
 | Web chat 2 | Removes submission receipts                    |

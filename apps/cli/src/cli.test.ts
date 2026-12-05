@@ -958,7 +958,7 @@ describe("makeCLI", () => {
       expect(reopened.exitCode).toBe(0);
       expect(JSON.parse(first.stdout)).toEqual({
         path: join(directory, "store/poppet.sqlite"),
-        schemaVersion: 8,
+        schemaVersion: 9,
         sessions: 0,
         messages: 0,
         runs: 0,

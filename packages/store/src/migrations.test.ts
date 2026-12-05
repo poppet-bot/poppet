@@ -10,7 +10,7 @@ import { Effect, Exit, Layer } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { StoreDatabase, StoreDatabaseLive } from "#src/database";
-import { migrate, storeSchema } from "#src/migrations";
+import { migrate, packageSchema, storeSchema } from "#src/migrations";
 
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-migrations-"));
@@ -56,10 +56,28 @@ describe("StoreDatabaseLive migrations", () => {
         { migration_id: 6, name: "session_origin" },
         { migration_id: 7, name: "approvals" },
         { migration_id: 8, name: "approval_rules" },
+        { migration_id: 9, name: "session_removal" },
       ]);
       expect(
         database.query("SELECT name FROM sqlite_master WHERE name = 'sessions'").get(),
       ).toEqual({ name: "sessions" });
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("when migration definitions skip an ID, rejects the schema before applying it", () => {
+    expect(() => packageSchema("notes", { "1_notes": [], "3_index": [] })).toThrow("migration 2");
+  });
+
+  test("when the applied ledger is missing an ID, refuses to open the store", async () => {
+    const store = await fixture();
+
+    try {
+      await store.open();
+      using database = new Database(store.path);
+      database.run("DELETE FROM effect_sql_migrations WHERE migration_id = 2");
+      await expect(store.open()).rejects.toMatchObject({ reason: "migration" });
     } finally {
       await store.close();
     }
@@ -175,11 +193,12 @@ describe("StoreDatabaseLive migrations", () => {
         "6_session_origin": Effect.void,
         "7_approvals": Effect.void,
         "8_approval_rules": Effect.void,
-        "9_index": Effect.gen(function* () {
+        "9_session_removal": Effect.void,
+        "10_index": Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`CREATE INDEX sessions_by_provider ON sessions (provider)`;
         }),
-        "10_broken": Effect.gen(function* () {
+        "11_broken": Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`invalid SQL`;
         }),
@@ -196,6 +215,7 @@ describe("StoreDatabaseLive migrations", () => {
         { migration_id: 6 },
         { migration_id: 7 },
         { migration_id: 8 },
+        { migration_id: 9 },
       ]);
       expect(
         database.query("SELECT name FROM sqlite_master WHERE name = 'sessions_by_provider'").get(),
