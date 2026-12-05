@@ -1,4 +1,5 @@
 import { GatewayError, GatewayFetch } from "@poppet/gateway";
+import { timeoutSeconds, limit } from "@poppet/io";
 import { Effect, Redacted, Schema } from "effect";
 
 const Reply = Schema.Struct({ ok: Schema.Boolean, error: Schema.optional(Schema.String) });
@@ -20,6 +21,7 @@ const call = <S extends Schema.Top>(
 ) =>
   Effect.gen(function* () {
     const fetch = yield* GatewayFetch;
+    const requestSeconds = yield* timeoutSeconds("gatewayRequestSeconds");
     const query = new URLSearchParams(init.query).toString();
 
     const response = yield* Effect.tryPromise({
@@ -27,7 +29,7 @@ const call = <S extends Schema.Top>(
         fetch(`https://slack.com/api/${method}${query === "" ? "" : `?${query}`}`, {
           method: init.method,
           headers: { Authorization: `Bearer ${Redacted.value(token)}` },
-          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(requestSeconds * 1000)]),
         }),
       catch: () => failure(method, null),
     });
@@ -62,18 +64,24 @@ export const slackProbe = (
     { method: "GET" },
   ),
   appToken: call("apps.connections.open", appToken, Schema.Struct({}), { method: "POST" }),
-  memberChannels: call(
-    "conversations.list",
-    token,
-    Schema.Struct({
-      channels: Schema.Array(
-        Schema.Struct({ id: Schema.String, name: Schema.String, is_member: Schema.Boolean }),
-      ),
-    }),
-    {
-      method: "GET",
-      query: { types: "public_channel,private_channel", exclude_archived: "true", limit: "200" },
-    },
+  memberChannels: Effect.flatMap(limit("slackProbeChannels"), (count) =>
+    call(
+      "conversations.list",
+      token,
+      Schema.Struct({
+        channels: Schema.Array(
+          Schema.Struct({ id: Schema.String, name: Schema.String, is_member: Schema.Boolean }),
+        ),
+      }),
+      {
+        method: "GET",
+        query: {
+          types: "public_channel,private_channel",
+          exclude_archived: "true",
+          limit: String(count),
+        },
+      },
+    ),
   ).pipe(
     Effect.map(({ channels }) =>
       channels

@@ -63,13 +63,13 @@ why and keeps running everything else.
   request must send an `Origin` equal to `origin`.
 - The access key is 32 to 256 characters. The server compares its hash in
   constant time.
-- Logins live in memory: at most 32, each for 12 hours, as HttpOnly,
-  `SameSite=Strict` cookies that are `Secure` over HTTPS. A 33rd login replaces
+- Logins live in memory: by default at most 32, each for 12 hours, as HttpOnly,
+  `SameSite=Strict` cookies that are `Secure` over HTTPS. A login beyond `limits.webSessions` replaces
   the oldest. Sign-out, a worker restart, or a changed hash ends them.
-- Sign-in attempts and failed API tokens share one limit: 10 per minute per client
-  address and 60 per minute in total.
-- Ordinary connections have a 10-second idle timeout, and JSON bodies must arrive
-  within 10 seconds.
+- Sign-in attempts and failed API tokens share the configured per-minute limits,
+  defaulting to 10 per client address and 60 in total.
+- Ordinary connections and JSON bodies use `timeouts.webRequestSeconds`
+  (10 seconds by default).
 - At most 32 event streams stay open (`limits.webChatStreams`). The next one
   gets 429.
 - A JSON body is at most 256 KiB (`limits.webChatBodyBytes`).
@@ -226,7 +226,7 @@ attachment picker yet.
 - An upload is checked like any attachment: PNG, JPEG, WebP, and GIF images up to
   `limits.imageBytes`, and UTF-8 text files with a known extension up to
   `limits.textFileBytes`. Too large gets 413 `request_too_large`, and any other
-  file gets 415 `unsupported_attachment`. The body must arrive within 60 seconds.
+  file gets 415 `unsupported_attachment`. The body deadline is `timeouts.webUploadSeconds` (60 seconds by default).
 - Uploads are saved in `api_uploads` with their owner: the web access-key holder
   or one API token. Another owner's upload reads as 404 `not_found`.
 - An unused upload expires after an hour and then gets 410 `upload_expired`. The

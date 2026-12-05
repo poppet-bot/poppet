@@ -662,10 +662,14 @@ describe("web chat", () => {
     async (trustProxy) => {
       const directory = await mkdtemp(join(tmpdir(), "poppet-web-throttle-"));
       const app = await fixture(directory);
-      const handler = webHandler({ ...settings, trustProxy }, app.chat, app.tokens, new Map());
+
+      const handler = webHandler({ ...settings, trustProxy }, app.chat, app.tokens, new Map(), {
+        clientAttempts: 2,
+        totalAttempts: 4,
+      });
 
       try {
-        const limit = trustProxy ? 60 : 10;
+        const limit = trustProxy ? 4 : 2;
 
         for (let index = 0; index <= limit; index++) {
           const request = new Request(settings.origin + "/api/v1/login", {

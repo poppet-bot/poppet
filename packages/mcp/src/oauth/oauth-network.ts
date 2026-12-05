@@ -3,8 +3,8 @@ import { isIP } from "node:net";
 import { checkServerIdentity } from "node:tls";
 
 import type { FetchLike } from "@modelcontextprotocol/client";
-import { publicAddress, resolveAddresses, urlHostname } from "@poppet/io";
-import { Schema } from "effect";
+import { limit, timeoutSeconds, publicAddress, resolveAddresses, urlHostname } from "@poppet/io";
+import { Effect, Schema } from "effect";
 
 import { boundedFetch } from "#src/transport";
 
@@ -140,19 +140,25 @@ const pinnedRequest = (url: URL, address: string, init: RequestInit, signal: Abo
     pending.end(content);
   });
 
-export const oauthFetch = (server: URL, operationSignal: AbortSignal): FetchLike =>
-  boundedFetch(262_144, async (input, init = {}) => {
-    const endpoint = new URL(input);
-    const signals = [operationSignal, AbortSignal.timeout(5000)];
+export const oauthFetch = (server: URL) =>
+  Effect.gen(function* () {
+    const bytes = yield* limit("mcpDiscoveryBytes");
+    const seconds = yield* timeoutSeconds("mcpOAuthRequestSeconds");
 
-    if (init.signal !== null && init.signal !== undefined) {
-      signals.push(init.signal);
-    }
+    return (operationSignal: AbortSignal): FetchLike =>
+      boundedFetch(bytes, async (input, init = {}) => {
+        const endpoint = new URL(input);
+        const signals = [operationSignal, AbortSignal.timeout(seconds * 1000)];
 
-    const signal = AbortSignal.any(signals);
-    const address = await oauthAddress(server, endpoint, signal);
+        if (init.signal !== null && init.signal !== undefined) {
+          signals.push(init.signal);
+        }
 
-    return address === null
-      ? fetch(endpoint, { ...init, redirect: "manual", signal })
-      : pinnedRequest(endpoint, address, init, signal);
+        const signal = AbortSignal.any(signals);
+        const address = await oauthAddress(server, endpoint, signal);
+
+        return address === null
+          ? fetch(endpoint, { ...init, redirect: "manual", signal })
+          : pinnedRequest(endpoint, address, init, signal);
+      });
   });

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { serveWebChat } from "@poppet/api";
 import { AppConfig, ConfigIdentity } from "@poppet/config";
+import { doctorCheckDeadline } from "@poppet/io";
 import {
   makeTaskWorker,
   TaskDeliveries,
@@ -50,7 +51,7 @@ export const runWorker = Effect.scoped(
               Effect.map((status) => ({ ...snapshot, gateway: gatewayObservation(status) })),
             ),
           ),
-          Effect.timeout("2 seconds"),
+          Effect.timeout(doctorCheckDeadline),
           Effect.match({
             onSuccess: (snapshot) => Response.json(snapshot),
             onFailure: () => Response.json({ version: 1, unavailable: true }, { status: 503 }),

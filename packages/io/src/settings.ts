@@ -15,7 +15,19 @@ const setting = (fallback: number, minimum: number, maximum: number): Setting =>
 const kib = 1024;
 const mib = 1024 * kib;
 
+export const doctorCheckDeadline = Duration.seconds(2);
+
 export const timeoutSettings = {
+  mcpOAuthOperationSeconds: setting(15, 1, 300),
+  mcpOAuthRequestSeconds: setting(5, 1, 300),
+  providerOAuthSeconds: setting(20, 1, 300),
+  gatewayConnectSeconds: setting(20, 1, 300),
+  gatewayCleanupSeconds: setting(5, 1, 60),
+  workerProbeSeconds: setting(1, 1, 60),
+  workerBodySeconds: setting(10, 1, 255),
+  webSessionSeconds: setting(43_200, 60, 86_400),
+  webRequestSeconds: setting(10, 1, 255),
+  webUploadSeconds: setting(60, 1, 3600),
   inferenceSeconds: setting(60, 5, 3600),
   providerRequestSeconds: setting(45, 5, 3600),
   modelCatalogSeconds: setting(30, 1, 300),
@@ -37,6 +49,11 @@ export const timeoutSettings = {
 } as const;
 
 export const limitSettings = {
+  slackProbeChannels: setting(200, 1, 1000),
+  telegramProbeUpdates: setting(100, 1, 100),
+  webSessions: setting(32, 1, 256),
+  webAuthClientAttempts: setting(10, 1, 1000),
+  webAuthTotalAttempts: setting(60, 1, 10_000),
   contextBytes: setting(256 * kib, 16 * kib, 16 * mib),
   historyTurns: setting(20, 1, 200),
   modelTurns: setting(16, 1, 128),
@@ -65,6 +82,17 @@ export const limitSettings = {
   webChatBodyBytes: setting(256 * kib, 64 * kib, 16 * mib),
   webChatStreams: setting(32, 1, 256),
 } as const;
+
+export const defaultWebLimits = {
+  sessions: limitSettings.webSessions.fallback,
+  sessionSeconds: timeoutSettings.webSessionSeconds.fallback,
+  requestSeconds: timeoutSettings.webRequestSeconds.fallback,
+  uploadSeconds: timeoutSettings.webUploadSeconds.fallback,
+  clientAttempts: limitSettings.webAuthClientAttempts.fallback,
+  totalAttempts: limitSettings.webAuthTotalAttempts.fallback,
+  bodyBytes: limitSettings.webChatBodyBytes.fallback,
+  streams: limitSettings.webChatStreams.fallback,
+};
 
 export type TimeoutName = keyof typeof timeoutSettings;
 
@@ -106,3 +134,10 @@ export const timeoutAfter =
   (name: TimeoutName) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.flatMap(timeout(name), (duration) => Effect.timeout(effect, duration));
+
+export const timeoutOrFail =
+  <E2>(name: TimeoutName, error: () => E2) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(timeout(name), (duration) =>
+      Effect.timeoutOrElse(effect, { duration, orElse: () => Effect.fail(error()) }),
+    );

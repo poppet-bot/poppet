@@ -1,7 +1,8 @@
 import { TelegramBotApi } from "@effect/chat-telegram";
 import { GatewayError, GatewayFetch } from "@poppet/gateway";
+import { limit, timeoutOrFail } from "@poppet/io";
 import type { Redacted } from "effect";
-import { Duration, Effect, Match, Predicate, Schema } from "effect";
+import { Effect, Match, Predicate, Schema } from "effect";
 import { ChatError } from "effect/chat";
 import { FetchHttpClient } from "effect/http";
 
@@ -71,10 +72,7 @@ export const telegramProbe = (token: Redacted.Redacted<string>) => {
       return yield* Schema.decodeUnknownEffect(schema)(result);
     }).pipe(
       Effect.mapError((error) => failure(ChatError.isChatError(error) ? error : null)),
-      Effect.timeoutOrElse({
-        duration: Duration.seconds(10),
-        orElse: () => Effect.fail(failure(null)),
-      }),
+      timeoutOrFail("gatewayRequestSeconds", () => failure(null)),
       Effect.provide(FetchHttpClient.layer),
       Effect.provideServiceEffect(
         FetchHttpClient.Fetch,
@@ -90,7 +88,9 @@ export const telegramProbe = (token: Redacted.Redacted<string>) => {
      * Lists people and chats from updates still queued for the bot. Without an
      * offset this confirms nothing, so the worker still receives them later.
      */
-    recent: call("getUpdates", { timeout: 0, limit: 100 }, Schema.Array(Schema.Unknown)).pipe(
+    recent: Effect.flatMap(limit("telegramProbeUpdates"), (count) =>
+      call("getUpdates", { timeout: 0, limit: count }, Schema.Array(Schema.Unknown)),
+    ).pipe(
       Effect.map((updates) => {
         const people = new Map<string, Found>();
         const chats = new Map<string, Found & { readonly private: boolean }>();

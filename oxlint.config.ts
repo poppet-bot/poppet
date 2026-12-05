@@ -24,6 +24,7 @@ export default defineConfig({
     "tools/oxlint/anti-slop/**",
   ],
   jsPlugins: [
+    { name: "poppet", specifier: "./tools/oxlint/poppet/index.ts" },
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
   ],
@@ -49,6 +50,11 @@ export default defineConfig({
     "anti-slop-effect/prefer-effect-match": "error",
   },
   overrides: [
+    {
+      files: ["packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx"],
+      excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "packages/io/src/settings.ts"],
+      rules: { "poppet/use-configured-bounds": "error" },
+    },
     {
       // Standalone hook scripts write protocol JSON and refusal messages to stdio.
       files: ["tools/hooks/**/*.ts"],

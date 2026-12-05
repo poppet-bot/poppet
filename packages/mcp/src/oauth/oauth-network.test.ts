@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { Effect } from "effect";
+
 import { oauthFetch } from "#src/oauth/oauth-network";
 
 describe("oauthFetch", () => {
@@ -12,7 +14,8 @@ describe("oauthFetch", () => {
   ])(
     "when a remote MCP server points OAuth to %s, blocks the request before connecting",
     async (url) => {
-      const fetch = oauthFetch(new URL("https://mcp.example.test"), new AbortController().signal);
+      const request = await Effect.runPromise(oauthFetch(new URL("https://mcp.example.test")));
+      const fetch = request(new AbortController().signal);
       await expect(fetch(url)).rejects.toThrow("public HTTPS");
     },
   );

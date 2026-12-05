@@ -1,3 +1,4 @@
+import { timeoutOrFail } from "@poppet/io";
 import type { HttpFetch } from "@poppet/provider";
 import { Effect, Schema } from "effect";
 
@@ -27,12 +28,7 @@ export const request = (http: HttpFetch, url: string, init?: RequestInit) =>
         }),
       catch: networkError,
     });
-  }).pipe(
-    Effect.timeoutOrElse({
-      duration: "20 seconds",
-      orElse: () => Effect.fail(networkError()),
-    }),
-  );
+  }).pipe(timeoutOrFail("providerOAuthSeconds", networkError));
 
 export const readJson = <S extends Schema.Top>(
   response: Response,

@@ -20,6 +20,8 @@ export { clip, fitPrefix, fitText, longestFit, readableSize } from "#src/budget"
 export { formatLogLine, LogfmtLoggerLive, writeDiagnostic, type LogValue } from "#src/log";
 
 export {
+  defaultWebLimits,
+  doctorCheckDeadline,
   LimitSettings,
   limit,
   limitSettings,
@@ -27,6 +29,7 @@ export {
   resolvedTimeouts,
   timeout,
   timeoutAfter,
+  timeoutOrFail,
   timeoutSeconds,
   TimeoutSettings,
   timeoutSettings,

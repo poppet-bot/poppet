@@ -1,8 +1,8 @@
 import { chmod, lstat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { ensurePrivateDirectory, isMissingFile, limit } from "@poppet/io";
-import { Cause, Context, Data, Effect, Exit, Option, Schema, Scope } from "effect";
+import { timeoutSeconds, ensurePrivateDirectory, isMissingFile, limit } from "@poppet/io";
+import { Cause, Context, Data, Duration, Effect, Exit, Option, Schema, Scope } from "effect";
 
 export class WorkerRequestError extends Data.TaggedError("WorkerRequestError")<{
   readonly message: string;
@@ -144,11 +144,11 @@ export const workerReply = <R>(
     ),
   );
 
-const decodeRequestBody = (request: Request) =>
+const decodeRequestBody = (request: Request, seconds: number) =>
   Effect.tryPromise({
     try: async () => Schema.decodeUnknownSync(Schema.Json)(await request.json()),
     catch: () => new WorkerRequestError({ message: "Invalid request body." }),
-  }).pipe(Effect.timeout("10 seconds"), Effect.option);
+  }).pipe(Effect.timeout(Duration.seconds(seconds)), Effect.option);
 
 const scopedBody = (
   body: ReadableStream<Uint8Array>,
@@ -178,12 +178,12 @@ const scopedBody = (
   });
 };
 
-const isSocketLive = async (path: string) => {
+const isSocketLive = async (path: string, probeSeconds: number) => {
   try {
     const response = await fetch("http://localhost/", {
       unix: path,
       method: "GET",
-      signal: AbortSignal.timeout(1000),
+      signal: AbortSignal.timeout(probeSeconds * 1000),
     });
 
     await response.body?.cancel().catch(() => {});
@@ -209,6 +209,8 @@ export const serveWorker = (path: string, handle: WorkerRequests["Service"]["han
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
       const maxRequestBodySize = yield* requestBodyBytes;
+      const probeSeconds = yield* timeoutSeconds("workerProbeSeconds");
+      const bodySeconds = yield* timeoutSeconds("workerBodySeconds");
       const services = yield* Effect.context<Scope.Scope>();
       const run = Effect.runPromiseWith(services);
       const runExit = Effect.runPromiseExitWith(services);
@@ -236,7 +238,7 @@ export const serveWorker = (path: string, handle: WorkerRequests["Service"]["han
               });
             }
 
-            if (await isSocketLive(path)) {
+            if (await isSocketLive(path, probeSeconds)) {
               throw new WorkerRequestError({
                 message: "Another worker is already listening on this socket.",
               });
@@ -249,14 +251,14 @@ export const serveWorker = (path: string, handle: WorkerRequests["Service"]["han
             unix: path,
             maxRequestBodySize,
             async fetch(request, listener) {
-              listener.timeout(request, 10);
+              listener.timeout(request, bodySeconds);
 
               const reply = Effect.gen(function* () {
                 if (request.method !== "POST") {
                   return new Response("Not found", { status: 404 });
                 }
 
-                const body = yield* decodeRequestBody(request);
+                const body = yield* decodeRequestBody(request, bodySeconds);
 
                 if (Option.isNone(body)) {
                   return Response.json(

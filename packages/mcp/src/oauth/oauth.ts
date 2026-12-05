@@ -12,6 +12,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { ApiKeyStore } from "@poppet/credentials";
 import { makeRecordStore, RecordStoreError } from "@poppet/credentials/records";
+import { timeoutSeconds } from "@poppet/io";
 import { ProviderEnvironment } from "@poppet/provider";
 import { authorizeInBrowser, startCallback } from "@poppet/sign-in";
 import type { BrowserOptions, SignInError } from "@poppet/sign-in";
@@ -330,6 +331,8 @@ export const signIn = <E>(config: MCPOAuthServer, options: SignInOptions<E>) =>
       const signIns = yield* MCPSignIns;
       const secret = yield* clientSecret(config);
       const server = new URL(config.url);
+      const fetchWithSignal = yield* oauthFetch(server);
+      const operationMs = (yield* timeoutSeconds("mcpOAuthOperationSeconds")) * 1000;
       const session: Session = {};
       let authorizationURL: URL | undefined;
 
@@ -378,7 +381,7 @@ export const signIn = <E>(config: MCPOAuthServer, options: SignInOptions<E>) =>
 
       const challenge = yield* Effect.tryPromise({
         try: async (signal) => {
-          const response = await oauthFetch(server, signal)(config.url, {
+          const response = await fetchWithSignal(signal)(config.url, {
             method: "GET",
             headers: { Accept: "application/json, text/event-stream" },
           });
@@ -400,8 +403,8 @@ export const signIn = <E>(config: MCPOAuthServer, options: SignInOptions<E>) =>
 
       const target = yield* Effect.tryPromise({
         try: async (signal) => {
-          const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-          const authorization = authOptions(config, oauthFetch(server, deadline));
+          const deadline = AbortSignal.any([signal, AbortSignal.timeout(operationMs)]);
+          const authorization = authOptions(config, fetchWithSignal(deadline));
           const advertised = challenge.resourceMetadataUrl?.href;
 
           if (record.discovery?.resourceMetadataUrl !== advertised) {
@@ -451,9 +454,8 @@ export const signIn = <E>(config: MCPOAuthServer, options: SignInOptions<E>) =>
           yield* restore(
             Effect.tryPromise({
               try: async (signal) => {
-                const fetchFn = oauthFetch(
-                  server,
-                  AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+                const fetchFn = fetchWithSignal(
+                  AbortSignal.any([signal, AbortSignal.timeout(operationMs)]),
                 );
 
                 const exchange: AuthOptions = {
@@ -533,6 +535,9 @@ export const runtimeAuthorization = (config: MCPOAuthServer, now: () => number) 
 
     let loginRequired = false;
     const server = new URL(config.url);
+    const fetchWithSignal = yield* oauthFetch(server);
+    const operationMs = (yield* timeoutSeconds("mcpOAuthOperationSeconds")) * 1000;
+    const graceMs = (yield* timeoutSeconds("mcpOAuthRequestSeconds")) * 1000;
     const run = Effect.runPromiseWith(yield* Effect.context());
 
     const readToken = read.pipe(
@@ -571,9 +576,8 @@ export const runtimeAuthorization = (config: MCPOAuthServer, now: () => number) 
             resourceMetadata(config, new URL(advertised));
           }
 
-          const fetchFn = oauthFetch(
-            server,
-            AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+          const fetchFn = fetchWithSignal(
+            AbortSignal.any([signal, AbortSignal.timeout(operationMs)]),
           );
 
           const provider = makeProvider(
@@ -624,7 +628,7 @@ export const runtimeAuthorization = (config: MCPOAuthServer, now: () => number) 
 
               return Effect.succeed({
                 ...current,
-                refreshLease: { id, expiresAt: Date.now() + 20_000 },
+                refreshLease: { id, expiresAt: Date.now() + operationMs + graceMs },
               });
             });
 
@@ -669,7 +673,7 @@ export const runtimeAuthorization = (config: MCPOAuthServer, now: () => number) 
 
       return run(
         Effect.gen(function* () {
-          const limit = Date.now() + 25_000;
+          const limit = Date.now() + operationMs + 2 * graceMs;
 
           while (true) {
             const current = yield* read;
