@@ -14,7 +14,9 @@ migration.
 `store/src/database.ts` protects the `store` directory (`0700`), takes the owner
 lock, and opens one Effect SQL client on
 [Bun SQLite](https://bun.sh/docs/runtime/sqlite) with foreign keys, WAL, and full
-synchronous commits. The database and WAL sidecars are `0600`. Rows come back
+synchronous commits. Before SQLite opens, the store requires the database and any
+existing journal, WAL, and shared-memory files to be regular files owned by the
+current user with one hard link. The database and WAL sidecars are `0600`. Rows come back
 with camelCase names. Scope finalizers close SQLite before releasing the lock,
 including after interruption or a failed start.
 

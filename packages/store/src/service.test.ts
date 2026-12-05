@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1295,6 +1295,26 @@ describe("Store", () => {
       await fixtureStore.close();
     }
   });
+
+  test.each(["poppet.sqlite", "poppet.sqlite-wal", "poppet.sqlite-shm", "poppet.sqlite-journal"])(
+    "when %s has a second hard link, refuses to open the store",
+    async (name) => {
+      const saved = await fixture();
+
+      try {
+        const directory = join(saved.directory, "store");
+        await mkdir(directory);
+        const file = join(directory, name);
+        await writeFile(file, "");
+        await link(file, join(saved.directory, "second-link"));
+        await expect(saved.run(Store.use((store) => store.status))).rejects.toMatchObject({
+          reason: "storage",
+        });
+      } finally {
+        await saved.close();
+      }
+    },
+  );
 
   test("when a newer schema prevents startup, releases ownership", async () => {
     const fixtureStore = await fixture();
