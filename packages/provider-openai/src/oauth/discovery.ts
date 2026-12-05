@@ -1,3 +1,4 @@
+import { timeoutOrFail } from "@poppet/io";
 import { Effect, Schema } from "effect";
 
 import { ConnectionError, requestFailure } from "#src/connection";
@@ -50,10 +51,4 @@ export const discoverIssuer = (http: HttpFetch, expectedIssuer: string) =>
     }
 
     return metadata;
-  }).pipe(
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: "20 seconds",
-      orElse: () => Effect.fail(networkError()),
-    }),
-  );
+  }).pipe(Effect.scoped, timeoutOrFail("providerOAuthSeconds", networkError));

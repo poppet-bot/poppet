@@ -11,7 +11,7 @@ import {
   gatewayPackages,
   taskCatchUpMinutes,
 } from "@poppet/config";
-import { readBoundedText } from "@poppet/io";
+import { doctorCheckDeadline, readBoundedText } from "@poppet/io";
 import { mcpServers } from "@poppet/mcp";
 import { requestWorker, workerSocketPath } from "@poppet/worker";
 import { Effect, Layer, Match, Result, Schema } from "effect";
@@ -33,7 +33,7 @@ export const inspectCheck = <E, R>(
   effect: Effect.Effect<DoctorCheck, E, R>,
 ) =>
   effect.pipe(
-    Effect.timeout("2 seconds"),
+    Effect.timeout(doctorCheckDeadline),
     Effect.catchTag("TimeoutError", () =>
       Effect.succeed(
         unavailable(
@@ -87,7 +87,7 @@ const inspectWorker = (directory: string, identity: string | null) =>
       );
 
       return Schema.decodeUnknownSync(Schema.fromJsonString(DoctorSnapshot))(text);
-    }).pipe(Effect.timeout("2 seconds"), Effect.result);
+    }).pipe(Effect.timeout(doctorCheckDeadline), Effect.result);
 
     if (Result.isFailure(response)) {
       return [
@@ -276,7 +276,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
         Layer.fresh(context.runtime.config),
         Layer.fresh(ChatSettingsLive.pipe(Layer.provide(ConfigSourceLive))),
       ]),
-      Effect.timeout("2 seconds"),
+      Effect.timeout(doctorCheckDeadline),
       Effect.result,
     );
 
@@ -402,7 +402,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
       directory,
       Result.isSuccess(configuration) ? configuration.success.identity : null,
     ).pipe(
-      Effect.timeout("2 seconds"),
+      Effect.timeout(doctorCheckDeadline),
       Effect.catchCause(() =>
         Effect.succeed([
           unavailable("worker.socket", "Run poppet worker status."),

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ActionApproval, deriveApprovalRule, describeApprovalRule } from "@poppet/agent";
+import { timeoutAfter } from "@poppet/io";
 import type { Approval } from "@poppet/store";
 import { Effect, Option, Schema } from "effect";
 
@@ -131,7 +132,7 @@ export const actionApprovals = (context: GatewayContext) => {
           text: text ?? formatApprovalStatus(state),
         })
         .pipe(
-          Effect.timeout("5 seconds"),
+          timeoutAfter("gatewayCleanupSeconds"),
           Effect.catch(() => Effect.void),
         );
     });

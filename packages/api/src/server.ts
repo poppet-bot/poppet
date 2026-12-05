@@ -4,7 +4,14 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 
 import { AppConfig } from "@poppet/config";
-import { limit, limitSettings, readBounded, readBoundedText, readProtectedFile } from "@poppet/io";
+import {
+  timeoutSeconds,
+  defaultWebLimits,
+  limit,
+  readBounded,
+  readBoundedText,
+  readProtectedFile,
+} from "@poppet/io";
 import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder, OpenApi } from "effect/http-api";
@@ -41,21 +48,6 @@ export const WebSettings = Schema.Struct({
 });
 
 export type WebSettings = typeof WebSettings.Type;
-
-const requestTimeoutSeconds = 10;
-
-// An image on a slow mobile connection needs longer than a JSON body.
-const uploadTimeoutSeconds = 60;
-
-interface WebLimits {
-  readonly bodyBytes: number;
-  readonly streams: number;
-}
-
-const defaultLimits: WebLimits = {
-  bodyBytes: limitSettings.webChatBodyBytes.fallback,
-  streams: limitSettings.webChatStreams.fallback,
-};
 
 const loopbackPeers = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
@@ -97,7 +89,7 @@ const run = async <A, E>(effect: Effect.Effect<A, E>) => {
 };
 
 // Reads a JSON body within the size and time limits, before any route decodes it.
-const readBody = async (request: Request, maxBodyBytes: number) => {
+const readBody = async (request: Request, limits: typeof defaultWebLimits) => {
   if (request.headers.get("content-type") !== "application/json") {
     throw new ListenerError({
       status: 415,
@@ -106,14 +98,14 @@ const readBody = async (request: Request, maxBodyBytes: number) => {
     });
   }
 
-  const deadline = AbortSignal.timeout(requestTimeoutSeconds * 1000);
+  const deadline = AbortSignal.timeout(limits.requestSeconds * 1000);
   const signal = AbortSignal.any([request.signal, deadline]);
 
   return request.body === null
     ? ""
     : readBoundedText(
         request.body,
-        maxBodyBytes,
+        limits.bodyBytes,
         () =>
           new ListenerError({
             status: 413,
@@ -379,8 +371,9 @@ export const webHandler = (
   chat: WebChat["Service"],
   tokens: ApiTokens["Service"],
   assets: ReadonlyMap<string, WebAsset>,
-  limits: WebLimits = defaultLimits,
+  overrides: Partial<typeof defaultWebLimits> = {},
 ) => {
+  const limits = { ...defaultWebLimits, ...overrides };
   const logins = new Map<string, number>();
   const attempts = new Map<string, { count: number; windowStarted: number }>();
   let globalAttempts = { count: 0, windowStarted: 0 };
@@ -398,7 +391,6 @@ export const webHandler = (
     { disableLogger: true },
   );
 
-  // Sign-in attempts and failed tokens share one budget: 10 a minute per client and 60 in total.
   const overLimit = (client: string, now: number) => {
     if (now - globalAttempts.windowStarted >= 60_000) {
       globalAttempts = { count: 0, windowStarted: now };
@@ -410,7 +402,10 @@ export const webHandler = (
       }
     }
 
-    return globalAttempts.count >= 60 || (attempts.get(client)?.count ?? 0) >= 10;
+    return (
+      globalAttempts.count >= limits.totalAttempts ||
+      (attempts.get(client)?.count ?? 0) >= limits.clientAttempts
+    );
   };
 
   const recordAttempt = (client: string, now: number) => {
@@ -486,14 +481,14 @@ export const webHandler = (
       }
 
       recordAttempt(client, now);
-      const input = decodeBody(await readBody(request, limits.bodyBytes), Login);
+      const input = decodeBody(await readBody(request, limits), Login);
       const digest = createHash("sha256").update(input.key).digest();
 
       if (!timingSafeEqual(digest, Buffer.from(settings.accessKeyHash, "hex"))) {
         return failure(401, "incorrect_access_key", "Incorrect access key.");
       }
 
-      if (logins.size >= 32) {
+      if (logins.size >= limits.sessions) {
         const oldest = logins.keys().next().value;
 
         if (oldest !== undefined) {
@@ -502,9 +497,9 @@ export const webHandler = (
       }
 
       const key = randomBytes(32).toString("hex");
-      logins.set(key, now + 12 * 60 * 60 * 1000);
+      logins.set(key, now + limits.sessionSeconds * 1000);
 
-      return Response.json(ok, { headers: { "set-cookie": cookie(key, 43_200) } });
+      return Response.json(ok, { headers: { "set-cookie": cookie(key, limits.sessionSeconds) } });
     }
 
     let caller: Caller | null = authenticated() ? webCaller : null;
@@ -548,7 +543,7 @@ export const webHandler = (
         return failure(400, "invalid_request", "Name the file with ?name=<file name>.");
       }
 
-      const deadline = AbortSignal.timeout(uploadTimeoutSeconds * 1000);
+      const deadline = AbortSignal.timeout(limits.uploadSeconds * 1000);
 
       const body =
         request.body === null
@@ -691,7 +686,7 @@ export const webHandler = (
         : new Request(request.url, {
             method: request.method,
             headers: request.headers,
-            body: await readBody(request, limits.bodyBytes),
+            body: await readBody(request, limits),
             signal: request.signal,
           });
 
@@ -788,6 +783,12 @@ export const serveWebChat = (assetDirectory: string) =>
     const tokens = Context.get(services, ApiTokens);
 
     const limits = {
+      sessions: yield* limit("webSessions"),
+      sessionSeconds: yield* timeoutSeconds("webSessionSeconds"),
+      requestSeconds: yield* timeoutSeconds("webRequestSeconds"),
+      uploadSeconds: yield* timeoutSeconds("webUploadSeconds"),
+      clientAttempts: yield* limit("webAuthClientAttempts"),
+      totalAttempts: yield* limit("webAuthTotalAttempts"),
       bodyBytes: yield* limit("webChatBodyBytes"),
       streams: yield* limit("webChatStreams"),
     };
@@ -804,7 +805,7 @@ export const serveWebChat = (assetDirectory: string) =>
             hostname: settings.hostname,
             port: settings.port,
             maxRequestBodySize: Math.max(limits.bodyBytes, chat.uploadLimit),
-            idleTimeout: requestTimeoutSeconds,
+            idleTimeout: limits.requestSeconds,
             fetch: async (request, server) => {
               const response = await handler(
                 request,

@@ -114,6 +114,16 @@ are in seconds, and `Bytes` fields count bytes.
 
 | Field                                | Default | Range       | Purpose                                                                                |
 | ------------------------------------ | ------- | ----------- | -------------------------------------------------------------------------------------- |
+| `timeouts.mcpOAuthOperationSeconds`  | 15      | 1 to 300    | MCP OAuth discovery, exchange or refresh                                               |
+| `timeouts.mcpOAuthRequestSeconds`    | 5       | 1 to 300    | One MCP OAuth HTTP request and refresh lease grace period                              |
+| `timeouts.providerOAuthSeconds`      | 20      | 1 to 300    | OpenAI OAuth network operations                                                        |
+| `timeouts.gatewayConnectSeconds`     | 20      | 1 to 300    | Establishing a gateway socket connection                                               |
+| `timeouts.gatewayCleanupSeconds`     | 5       | 1 to 60     | Settling approval controls or disconnecting a gateway                                  |
+| `timeouts.workerProbeSeconds`        | 1       | 1 to 60     | Checking an existing worker socket before binding                                      |
+| `timeouts.workerBodySeconds`         | 10      | 1 to 255    | Reading a worker request body                                                          |
+| `timeouts.webSessionSeconds`         | 43200   | 60 to 86400 | Lifetime of a web sign-in cookie                                                       |
+| `timeouts.webRequestSeconds`         | 10      | 1 to 255    | Web listener idle timeout and JSON body deadline                                       |
+| `timeouts.webUploadSeconds`          | 60      | 1 to 3600   | Web attachment upload body deadline                                                    |
 | `timeouts.inferenceSeconds`          | 60      | 5 to 3600   | Absolute deadline for one model inference request                                      |
 | `timeouts.providerRequestSeconds`    | 45      | 5 to 3600   | HTTP timeout for OpenAI-compatible provider requests                                   |
 | `timeouts.modelCatalogSeconds`       | 30      | 1 to 300    | Provider model-list request                                                            |
@@ -135,6 +145,11 @@ are in seconds, and `Bytes` fields count bytes.
 
 | Field                            | Default | Range             | Purpose                                                          |
 | -------------------------------- | ------- | ----------------- | ---------------------------------------------------------------- |
+| `limits.slackProbeChannels`      | 200     | 1 to 1000         | Maximum channels in a Slack setup probe                          |
+| `limits.telegramProbeUpdates`    | 100     | 1 to 100          | Maximum queued updates examined by Telegram setup                |
+| `limits.webSessions`             | 32      | 1 to 256          | Concurrent signed-in web sessions                                |
+| `limits.webAuthClientAttempts`   | 10      | 1 to 1000         | Failed web sign-ins per client per minute                        |
+| `limits.webAuthTotalAttempts`    | 60      | 1 to 10000        | Failed web sign-ins across clients per minute                    |
 | `limits.contextBytes`            | 256 KiB | 16 KiB to 16 MiB  | Context budget per model request                                 |
 | `limits.historyTurns`            | 20      | 1 to 200          | Recent exchanges kept in context                                 |
 | `limits.modelTurns`              | 16      | 1 to 128          | Model turns per run                                              |
@@ -155,7 +170,7 @@ are in seconds, and `Bytes` fields count bytes.
 | `limits.completionBytes`         | 1 MiB   | 16 KiB to 16 MiB  | Serialized completion, including continuation                    |
 | `limits.pageBytes`               | 1 MiB   | 64 KiB to 16 MiB  | Transferred and decoded page body                                |
 | `limits.mcpTools`                | 128     | 1 to 1024         | Tools discovered from one MCP server                             |
-| `limits.mcpDiscoveryBytes`       | 256 KiB | 16 KiB to 4 MiB   | Tool-list JSON from one MCP server                               |
+| `limits.mcpDiscoveryBytes`       | 256 KiB | 16 KiB to 4 MiB   | MCP tool-list JSON and OAuth response bodies                     |
 | `limits.tasks`                   | 64      | 1 to 1024         | Saved tasks                                                      |
 | `limits.chatTaskCreatesPerRun`   | 5       | 0 to 64           | Tasks one chat run can create                                    |
 | `limits.chatTaskIntervalMinutes` | 5       | 1 to 1440         | Shortest interval for a recurring task created or edited in chat |

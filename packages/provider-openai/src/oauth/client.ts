@@ -1,3 +1,4 @@
+import { timeoutOrFail } from "@poppet/io";
 import { Context, Effect, Exit, Layer, Redacted, Schema } from "effect";
 
 import { ConnectionError, issuer, requestFailure } from "#src/connection";
@@ -76,13 +77,7 @@ export const makeOAuthClient = (http: HttpFetch = fetch, expectedIssuer = issuer
               message: "OpenAI returned an invalid token response.",
             }),
         );
-      }).pipe(
-        Effect.scoped,
-        Effect.timeoutOrElse({
-          duration: "20 seconds",
-          orElse: () => Effect.fail(networkError()),
-        }),
-      );
+      }).pipe(Effect.scoped, timeoutOrFail("providerOAuthSeconds", networkError));
 
     const revoke = (refreshToken: Redacted.Redacted<string>, clientId: string) =>
       Effect.gen(function* () {
@@ -105,13 +100,7 @@ export const makeOAuthClient = (http: HttpFetch = fetch, expectedIssuer = issuer
         if (response.status !== 200) {
           return yield* Effect.fail(requestFailure(response.status));
         }
-      }).pipe(
-        Effect.scoped,
-        Effect.timeoutOrElse({
-          duration: "20 seconds",
-          orElse: () => Effect.fail(networkError()),
-        }),
-      );
+      }).pipe(Effect.scoped, timeoutOrFail("providerOAuthSeconds", networkError));
 
     return {
       authorizationEndpoint: discovery.pipe(

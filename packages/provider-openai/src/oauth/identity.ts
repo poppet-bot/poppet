@@ -1,3 +1,4 @@
+import { timeoutOrFail } from "@poppet/io";
 import { DateTime, Effect, Redacted, Schema } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 
@@ -93,10 +94,5 @@ export const identityVerifier = (
       }
 
       return { subject: claims.sub, email: claims.email ?? null };
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: "20 seconds",
-        orElse: () => Effect.fail(networkError()),
-      }),
-    );
+    }).pipe(timeoutOrFail("providerOAuthSeconds", networkError));
 };

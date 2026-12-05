@@ -5,7 +5,7 @@ import {
   GatewayError,
 } from "@poppet/gateway";
 import type { ApprovalAction, ApprovalPrompt, IncomingMessage } from "@poppet/gateway";
-import { timeout, timeoutSeconds } from "@poppet/io";
+import { timeoutAfter, timeout, timeoutSeconds } from "@poppet/io";
 import { SocketModeClient } from "@slack/socket-mode";
 import { ErrorCode, WebClient } from "@slack/web-api";
 import type { ChatPostMessageArguments } from "@slack/web-api";
@@ -188,7 +188,7 @@ export const slackSocketSession = (
       Effect.as(true),
       Effect.raceFirst(Deferred.await(disconnected).pipe(Effect.as(false))),
       Effect.timeoutOrElse({
-        duration: "20 seconds",
+        duration: yield* timeout("gatewayConnectSeconds"),
         orElse: () =>
           Effect.fail(
             new GatewayError({ reason: "unavailable", message: "Slack connection timed out." }),
@@ -297,7 +297,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
             ),
             (owned) =>
               Effect.tryPromise(() => owned.disconnect()).pipe(
-                Effect.timeout("5 seconds"),
+                timeoutAfter("gatewayCleanupSeconds"),
                 Effect.ignore,
               ),
           );
