@@ -330,6 +330,8 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
         Effect.forkScoped,
       );
 
+      const run = Effect.runPromiseWith(yield* Effect.context());
+
       const ephemeral = async (channel: string, user: string, text: string, thread?: string) => {
         await web.chat.postEphemeral({
           channel,
@@ -396,9 +398,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
             reply,
           })
         ) {
-          await Effect.runPromise(
-            reply("Poppet is busy. Try this approval again before it expires."),
-          );
+          await run(reply("Poppet is busy. Try this approval again before it expires."));
         }
       };
 

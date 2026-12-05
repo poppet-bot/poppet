@@ -21,7 +21,8 @@ dependencies. Keep pure transformations as ordinary TypeScript functions.
   Schema. Keep expected failures in the typed error channel and distinguish them
   from defects.
 - Compose operations with `Effect.gen`. Execute Effects at the process boundary
-  in `main.ts` and in tests. Keep `runPromise` out of application services.
+  in `main.ts` and in tests. Keep `runPromise` out of application services. The
+  `poppet/no-effect-run-in-services` lint rule enforces that boundary.
 - Acquire database connections, listeners, and other resources in scoped layers
   with finalizers. `BunRuntime.runMain` owns process interruption and shutdown.
 - Adapt Promise APIs with `Effect.tryPromise` and pass its `AbortSignal` to APIs

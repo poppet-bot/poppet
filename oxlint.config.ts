@@ -131,5 +131,24 @@ export default defineConfig({
         "anti-slop-effect/no-service-constructor-imports": "off",
       },
     },
+    {
+      files: ["packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx"],
+      rules: {
+        "poppet/no-effect-run-in-services": "error",
+      },
+    },
+    {
+      files: [
+        "apps/cli/src/main.ts",
+        "apps/cli/src/worker-background.ts",
+        "apps/web/src/main.ts",
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "packages/*/src/test/**/*.ts",
+      ],
+      rules: {
+        "poppet/no-effect-run-in-services": "off",
+      },
+    },
   ],
 });
