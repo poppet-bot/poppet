@@ -14,7 +14,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "bun --check && bun run --workspaces typecheck",
-    "lint": "oxlint --deny-warnings .",
+    "lint": "oxlint --deny-warnings . && bun tools/checks/doc-paths.ts",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",

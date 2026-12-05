@@ -33,7 +33,8 @@ packages type-check with the Effect-patched compiler from `@effect/tsgo`
 (`effect-tsgo tsc`), so TypeScript errors, floating Effects, and Effect warnings
 and errors all fail the check. Bun's type checker covers `@poppet/web` and the
 root tooling configs. The plugin options live in `tsconfig.base.json`. Editor
-suggestions are not enforced. The unstable `effect/cli`, `effect/http`,
+suggestions are not enforced. The unstable `effect/chat`, `@effect/chat-telegram`, `effect/encoding`,
+`effect/cli`, `effect/http`,
 `effect/http-api`, `effect/sql`, `effect/Terminal`, `effect/reactivity`,
 `effect/ui`, `@effect/platform-bun`, and `@effect/sql-sqlite-bun` modules, along
 with the experimental `@effect/ui-opentui` package, are allowed because Poppet is
@@ -106,7 +107,7 @@ migrations run.
 The Oxfmt config is based on
 [Memoir's configuration](https://github.com/tombell/memoir-app). Oxlint extends
 [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config), which
-turns off category defaults and enables rules one by one as errors. Oxlint runs
+turns off category defaults and enables rules one by one as errors. The lint command checks source paths and relative links in the documentation. Oxlint runs
 type-aware rules through `oxlint-tsgolint` with each workspace's `tsconfig.json`.
 Type checking also covers the configuration files.
 
@@ -165,7 +166,7 @@ apps/
         setup/              Interactive setup command
         tasks/              Task command and argument parsing
         worker/             Worker command, platform selection, host, web assets, transport, and logs
-  web/                      @poppet/web, Preact browser chat
+  web/                      @poppet/web, Effect UI browser chat
 packages/
   agent/                    @poppet/agent
     src/service.ts          Persisted chat runner, request slots, deadlines, and run finalization
@@ -187,7 +188,7 @@ packages/
     src/protocol.ts         Request and response schemas shared with clients
     src/client.ts           Typed fetch client used by web chat and other TypeScript clients
     src/tokens.ts           Named API tokens: creation, hashing, verification, and revocation
-    openapi.json            Generated OpenAPI document, refreshed by `bun run openapi`
+    openapi.json            Generated OpenAPI document, refreshed by `bun run --cwd packages/api openapi`
   config/                   @poppet/config, validated settings, quiet hours, and the AppConfig service
   credentials/              @poppet/credentials, protected API keys and records, and the ownership lock
   gateway/                  @poppet/gateway

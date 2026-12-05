@@ -118,7 +118,7 @@ logging is on.
 3. It records the calls, runs them one at a time, and continues with the saved
    results. A side effect always needs another model turn first.
 
-`agent/src/tool-execution.ts` dispatches each call, classifies its outcome, and
+`agent/src/tools/tool-execution.ts` dispatches each call, classifies its outcome, and
 writes the tool journal. The store keeps each call in `tool_calls` and moves it
 from pending to running to completed or failed. See
 [storage](storage.md#tool-call-journal).
@@ -199,7 +199,7 @@ content, intermediate model text, failed and interrupted inputs, attachments, an
 continuation stay out. Messages are the source of truth. Titles join from
 sessions at query time.
 
-`Store.searchSessions` in `store/src/search.ts`:
+`Store.searchSessions` in `store/src/queries/search.ts`:
 
 - accepts trimmed plain text of 1 to 256 characters;
 - quotes every term, so operators such as `OR` and `*` are text;
@@ -208,7 +208,7 @@ sessions at query time.
   them;
 - ranks by relevance, then by message ID, and returns at most ten matches.
 
-`store/src/recall.ts` reads a bounded window for `poppet_history.read_session`:
+`store/src/queries/recall.ts` reads a bounded window for `poppet_history.read_session`:
 
 - `around_message_id` returns up to four earlier messages, the match, and five
   later messages, in session order.
@@ -231,7 +231,7 @@ continuation, and never grants page URLs or memory writes. The CLI's
 
 ## Page reading
 
-`agent/src/pages.ts` defines `poppet_web.fetch_page` and the `Pages` service. The
+`agent/src/pages/pages.ts` defines `poppet_web.fetch_page` and the `Pages` service. The
 CLI composes it with `PageTransportLive` for local, worker, and scheduled runs.
 
 The host collects canonical HTTP and HTTPS URLs from the current owner message,
@@ -239,7 +239,7 @@ or from the saved prompt in a scheduled run. Batch validation checks each
 requested URL against that set before any tool runs. History, skills, recalled
 text, and links inside pages cannot add URLs.
 
-`agent/src/page-network.ts` checks every initial and redirect URL:
+`agent/src/pages/page-network.ts` checks every initial and redirect URL:
 
 - It rejects userinfo and nonstandard ports and strips the fragment.
 - It resolves A and AAAA records and rejects the URL if any address is not
@@ -259,7 +259,7 @@ stops at `limits.pageBytes`, 1 MiB by default, on the wire before gzip, deflate,
 or Brotli decoding, and caps the decoded body at the same size. Incomplete bodies, unsupported compression or MIME types,
 HTTP failures, and invalid UTF-8 become a failed tool result. Nothing retries.
 
-`agent/src/page-text.ts` reads UTF-8 plain text and static HTML. Bun's
+`agent/src/pages/page-text.ts` reads UTF-8 plain text and static HTML. Bun's
 HTMLRewriter removes scripts, styles, navigation, and hidden elements and adds
 text boundaries. A second parse collects the cleaned document, because removal
 still emits text callbacks. The pinned `entities` package decodes character

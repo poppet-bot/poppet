@@ -46,13 +46,13 @@ migrations keyed `<id>_<name>`, one SQL statement per array entry. `migrate` in
 migrator in a single transaction, so a failure rolls back the batch. The
 migrator records IDs only, so it cannot detect an edited migration.
 
-| Package           | Defined in                  | Tables                                                                                                                         |
-| ----------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `@poppet/store`   | `store/src/migrations/`     | `sessions`, `runs`, `messages`, `tool_calls`, `attachments`, `approvals`, `session_search`, and the `searchable_messages` view |
-| `@poppet/memory`  | `memory/src/migrations.ts`  | `memory_revisions` and the `memories` view                                                                                     |
-| `@poppet/tasks`   | `tasks/src/migrations.ts`   | `jobs`, `job_occurrences`, `job_skips`, `job_provider_pauses`, `job_notes`                                                     |
-| `@poppet/gateway` | `gateway/src/migrations.ts` | `gateway_bindings`, `gateway_inbox`, `gateway_deliveries`, `gateway_approvals`                                                 |
-| `@poppet/api`     | `api/src/chat.ts`           | `web_chat_submissions`, `api_tokens`, `api_uploads`                                                                            |
+| Package           | Defined in                      | Tables                                                                                                                         |
+| ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `@poppet/store`   | `store/src/migrations/`         | `sessions`, `runs`, `messages`, `tool_calls`, `attachments`, `approvals`, `session_search`, and the `searchable_messages` view |
+| `@poppet/memory`  | `memory/src/migrations.ts`      | `memory_revisions` and the `memories` view                                                                                     |
+| `@poppet/tasks`   | `tasks/src/store/migrations.ts` | `jobs`, `job_occurrences`, `job_skips`, `job_provider_pauses`, `job_notes`                                                     |
+| `@poppet/gateway` | `gateway/src/migrations.ts`     | `gateway_bindings`, `gateway_inbox`, `gateway_deliveries`, `gateway_approvals`                                                 |
+| `@poppet/api`     | `api/src/chat.ts`               | `web_chat_submissions`, `api_tokens`, `api_uploads`                                                                            |
 
 The store migrates its own tables first. Each other package migrates when its
 layer starts. The gateway migrates the task schema first, because it reads
