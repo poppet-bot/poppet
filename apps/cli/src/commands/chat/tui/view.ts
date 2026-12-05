@@ -17,6 +17,11 @@ export const transcriptRef = OpenTui.ref("transcript", "scrollbox");
 const footerHint =
   "Enter send/queue · Shift+Enter newline · ↑↓ history · PgUp/PgDn scroll · Ctrl-C exit";
 
+const singleLineText: TextOptions = {
+  wrapMode: "none",
+  truncate: true,
+};
+
 const activityHexPalette = [
   "#5f8787",
   "#5fafaf",
@@ -48,7 +53,7 @@ const renderActivityStatus = (
   if (!glow) {
     const dots = ".".repeat((Math.floor(frame / 3) % 3) + 1);
 
-    return h.text(`${activity}${dots}${suffix}`);
+    return h.text.style(singleLineText).children(`${activity}${dots}${suffix}`);
   }
 
   const label = `${activity}...`;
@@ -62,10 +67,12 @@ const renderActivityStatus = (
     return h.span.style({ fg }).children(character);
   });
 
-  return h.text(
-    ...spans,
-    suffix.length > 0 ? h.span.style({ attributes: TextAttributes.DIM }).children(suffix) : null,
-  );
+  return h.text
+    .style(singleLineText)
+    .children(
+      ...spans,
+      suffix.length > 0 ? h.span.style({ attributes: TextAttributes.DIM }).children(suffix) : null,
+    );
 };
 
 const renderMascotBlock = (h: OpenTui.H<ChatAppMessageType>, expression: MascotExpression) =>
@@ -97,7 +104,7 @@ const renderWelcomeMessage = (
   const mutedStyle = props.color ? { attributes: TextAttributes.DIM } : {};
   const paddedWidth = 1 + mascotWidth;
 
-  if (!props.supportsMascot || model.width < paddedWidth) {
+  if (!props.richColor || model.width < paddedWidth) {
     return h.box
       .key(String(message.id))
       .style({ marginBottom: 1 })
@@ -209,7 +216,9 @@ const renderQueuePanel = (
     rows.push(controls);
   }
 
-  const style = props.color ? { fg: "#56b6c2", attributes: TextAttributes.DIM } : {};
+  const style: TextOptions = props.color
+    ? { ...singleLineText, fg: "#56b6c2", attributes: TextAttributes.DIM }
+    : singleLineText;
 
   return h.box
     .key("queue-panel")
@@ -249,7 +258,7 @@ export const renderChatView = (
       h,
       "Thinking",
       model.activityFrame,
-      props.supportsMascot,
+      props.richColor,
       attachmentSuffix,
     );
   } else if (model.phase === "responding") {
@@ -257,7 +266,7 @@ export const renderChatView = (
       h,
       "Responding",
       model.activityFrame,
-      props.supportsMascot,
+      props.richColor,
       attachmentSuffix,
     );
   } else {
@@ -269,7 +278,8 @@ export const renderChatView = (
       statusLabel = model.paused ? "Request failed · Queue paused" : "Request failed";
     }
 
-    statusElement = h.text.style(mutedStyle).children(`${statusLabel}${attachmentSuffix}`);
+    const statusStyle: TextOptions = { ...mutedStyle, ...singleLineText };
+    statusElement = h.text.style(statusStyle).children(`${statusLabel}${attachmentSuffix}`);
   }
 
   const composerBoxStyle: BoxOptions = {
@@ -323,6 +333,6 @@ export const renderChatView = (
     h.box
       .key("footer")
       .style({ flexShrink: 0 })
-      .children(h.text.style(mutedStyle).children(footerHint)),
+      .children(h.text.style({ ...mutedStyle, ...singleLineText }).children(footerHint)),
   );
 };

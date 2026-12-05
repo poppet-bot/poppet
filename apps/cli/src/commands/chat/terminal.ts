@@ -34,23 +34,7 @@ import {
 import type { ChatAppModel, ChatAppProps, QueuedMessage } from "#src/commands/chat/tui/state";
 import { renderChatView, transcriptRef } from "#src/commands/chat/tui/view";
 
-export { ChatTerminalBackend } from "#src/commands/chat/tui/backend";
-
-export type {
-  ChatTerminalBackendService,
-  ChatTurnOutput,
-  ChatTurnRequest,
-} from "#src/commands/chat/tui/backend";
-
-export { markdownRenderables } from "#src/commands/chat/tui/markdown";
-
-export {
-  ChatAppMessage,
-  ChatAppPropsSchema,
-  cleanTerminalText,
-} from "#src/commands/chat/tui/state";
-
-export type { ChatAppProps } from "#src/commands/chat/tui/state";
+export type { ChatTurnOutput } from "#src/commands/chat/tui/backend";
 
 const scrollTranscriptToBottom = () =>
   OpenTuiCommand.scrollTo(transcriptRef, Number.POSITIVE_INFINITY, () =>
@@ -65,7 +49,7 @@ const sendTurnCommand = (model: ChatAppModel, skill: string | null, turn: Queued
     attachments: [...turn.attachments],
   });
 
-export const ChatTerminalAppBase = OpenTui.component({
+const ChatTerminalAppBase = OpenTui.component({
   name: "PoppetChat",
   props: ChatAppPropsSchema,
   model: ChatAppModelSchema,
@@ -166,6 +150,7 @@ export const ChatTerminalAppBase = OpenTui.component({
       if (dispatched.turn !== null) {
         return $.set(dispatched.model).run(
           sendTurnCommand(dispatched.model, $.props.skill, dispatched.turn),
+          scrollTranscriptToBottom(),
         );
       }
 
@@ -210,7 +195,8 @@ export const ChatTerminalAppBase = OpenTui.component({
           !event.option &&
           event.key === "d" &&
           model.draft.length === 0 &&
-          model.phase === "idle"
+          model.phase !== "thinking" &&
+          model.phase !== "responding"
         ) {
           return ChatAppMessage.RequestedQuit();
         }
@@ -285,9 +271,30 @@ export interface RunChatTerminalOptions<E extends { readonly message: string }, 
     sessionId: string,
   ) => Effect.Effect<ReadonlyArray<ChatHistoryMessage>, E, R>;
   readonly color?: boolean | undefined;
-  readonly supportsMascot?: boolean | undefined;
+  readonly richColor?: boolean | undefined;
   readonly expression?: MascotExpression | undefined;
 }
+
+const ignoreWriteError = () => {};
+
+const writeExitSummary = (sessionId: string | undefined) => {
+  process.stdout.on("error", ignoreWriteError);
+
+  try {
+    process.stdout.write(
+      sessionId === undefined
+        ? "Chat closed. No session was created.\n"
+        : `Resume this session with:\n  poppet chat ${sessionId}\n`,
+    );
+  } catch {
+    // The PTY may have hung up before the summary is written.
+  } finally {
+    // Async EPIPE errors from a hung-up PTY arrive on a later tick.
+    setImmediate(() => {
+      process.stdout.off("error", ignoreWriteError);
+    });
+  }
+};
 
 const makeDiagnosticConsole = (
   base: Console.Console,
@@ -329,9 +336,7 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
     let fatalError: E | AgentError | undefined;
 
     const color = options.color ?? !process.env.NO_COLOR;
-
-    const supportsMascot =
-      options.supportsMascot ?? (color && (process.stdout.hasColors?.(256) ?? false));
+    const richColor = options.richColor ?? (color && (process.stdout.hasColors?.(256) ?? false));
 
     const backend: ChatTerminalBackendService = {
       loadHistory: (sessionId) =>
@@ -341,8 +346,8 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
               lastBackendError = error;
             }),
           ),
-          Effect.provide(services),
           Effect.provideService(Console.Console, diagnosticConsole),
+          Effect.provide(services),
         ),
       sendTurn: (command, onSession, output) =>
         options.send(command, onSession, output).pipe(
@@ -351,8 +356,8 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
               lastBackendError = error;
             }),
           ),
-          Effect.provide(services),
           Effect.provideService(Console.Console, diagnosticConsole),
+          Effect.provide(services),
         ),
       diagnostics: Stream.fromQueue(diagnosticQueue),
       onSession: (id) => {
@@ -373,7 +378,7 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
       sessionId: options.sessionId ?? null,
       skill: options.skill ?? null,
       color,
-      supportsMascot,
+      richColor,
       expression: options.expression ?? pickMascotExpression(),
       initialWidth: Math.max(1, process.stdout.columns || 80),
       initialHeight: Math.max(1, process.stdout.rows || 24),
@@ -383,26 +388,22 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
       renderer: {
         screenMode: "alternate-screen",
         consoleMode: "disabled",
-        exitOnCtrlC: true,
+        exitOnCtrlC: false,
         useKittyKeyboard: { disambiguate: true, alternateKeys: true },
         renderables: markdownRenderables(color),
       },
     }).pipe(
-      Effect.provide(Layer.succeed(ChatTerminalBackend, backend)),
+      Effect.provideService(ChatTerminalBackend, backend),
       Effect.provideService(Console.Console, diagnosticConsole),
     );
 
     if (fatalError !== undefined) {
+      if (lastSessionId !== undefined) {
+        writeExitSummary(lastSessionId);
+      }
+
       return yield* Effect.fail(fatalError);
     }
 
-    try {
-      process.stdout.write(
-        lastSessionId === undefined
-          ? "Chat closed. No session was created.\n"
-          : `Resume this session with:\n  poppet chat ${lastSessionId}\n`,
-      );
-    } catch {
-      // The PTY may have hung up before the summary is written.
-    }
+    writeExitSummary(lastSessionId);
   });

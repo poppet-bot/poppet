@@ -144,6 +144,8 @@ Other dependencies with a reason to note:
 - `discord.js`, `@slack/socket-mode`, and `@slack/web-api` for
   [gateways](gateways.md).
 - `entities` for page reading, and `marked` for web chat.
+- `@opentui/core` and `@effect/ui-opentui` (experimental) for the interactive
+  chat terminal.
 
 See Effect's guides to [services](https://effect.website/docs/v4/requirements-management/services),
 [configuration](https://effect.website/docs/v4/configuration), and the

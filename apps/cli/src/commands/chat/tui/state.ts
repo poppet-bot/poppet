@@ -4,9 +4,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
 import { launchMascotExpressions } from "#src/commands/chat/mascot";
-
-const welcomeCopy =
-  "/attach <path> adds a file to the next message.\n/exit or Ctrl-D leaves; Ctrl-C cancels and exits.";
+import { chatWelcomeCopy } from "#src/commands/chat/prompt";
 
 export const cleanTerminalText = (text: string) =>
   // oxlint-disable-next-line no-control-regex
@@ -68,7 +66,7 @@ export const ChatAppPropsSchema = Schema.Struct({
   sessionId: Schema.NullOr(Schema.String),
   skill: Schema.NullOr(Schema.String),
   color: Schema.Boolean,
-  supportsMascot: Schema.Boolean,
+  richColor: Schema.Boolean,
   expression: MascotExpressionSchema,
   initialWidth: Schema.Number,
   initialHeight: Schema.Number,
@@ -105,7 +103,7 @@ export const ChatAppMessage = UiSchema.TaggedEnum({
   Resized: { width: Schema.Number, height: Schema.Number },
   TickedActivity: {},
   LoadedHistory: { messages: Schema.Array(HistoryEntrySchema) },
-  FailedHistory: { message: Schema.String },
+  FailedHistory: {},
   AcknowledgedSession: { id: Schema.String },
   ReceivedReasoning: { text: Schema.String },
   ReceivedAnswer: { text: Schema.String },
@@ -119,7 +117,7 @@ export type ChatAppMessageType = typeof ChatAppMessage.Type;
 
 export const initialModel = (props: ChatAppProps): ChatAppModel => {
   const messages: Array<ChatMessage> = [
-    { id: 1, kind: "Welcome", text: welcomeCopy, streaming: false },
+    { id: 1, kind: "Welcome", text: chatWelcomeCopy, streaming: false },
   ];
 
   let nextMessageId = 2;

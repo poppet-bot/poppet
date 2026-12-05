@@ -112,8 +112,14 @@ const codeBlockTitle = (lang: string | undefined) => {
 
 export const markdownRenderables = (color: boolean) => ({
   markdown: class PoppetMarkdownRenderable extends MarkdownRenderable {
-    constructor(ctx: RenderContext, options: MarkdownOptions) {
+    constructor(
+      ctx: RenderContext,
+      options: Omit<MarkdownOptions, "syntaxStyle"> & {
+        readonly syntaxStyle?: MarkdownOptions["syntaxStyle"] | undefined;
+      },
+    ) {
       const blocks = new Map<number, { box: BoxRenderable; code: CodeRenderable }>();
+      let isStreaming = () => options.streaming ?? false;
 
       const configured: MarkdownOptions = {
         ...options,
@@ -160,13 +166,17 @@ export const markdownRenderables = (color: boolean) => ({
           const filetype = infoStringToFiletype(block.lang ?? "");
           const existing = blocks.get(block.index);
 
-          if (existing !== undefined && !existing.box.isDestroyed && !existing.code.isDestroyed) {
-            existing.box.title = title;
-            existing.code.filetype = filetype;
-            existing.code.streaming = this.streaming;
-            existing.code.content = block.text;
+          if (existing !== undefined) {
+            if (!existing.box.isDestroyed && !existing.code.isDestroyed) {
+              existing.box.title = title;
+              existing.code.filetype = filetype;
+              existing.code.streaming = isStreaming();
+              existing.code.content = block.text;
 
-            return existing.box;
+              return existing.box;
+            }
+
+            blocks.delete(block.index);
           }
 
           const codeOptions: CodeOptions = {
@@ -174,7 +184,7 @@ export const markdownRenderables = (color: boolean) => ({
             syntaxStyle: context.syntaxStyle,
             conceal: context.concealCode,
             drawUnstyledText: true,
-            streaming: this.streaming,
+            streaming: isStreaming(),
             width: "100%",
             flexShrink: 0,
           };
@@ -197,6 +207,8 @@ export const markdownRenderables = (color: boolean) => ({
       };
 
       super(ctx, configured);
+
+      isStreaming = () => this.streaming;
     }
   },
 });

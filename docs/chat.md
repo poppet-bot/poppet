@@ -325,7 +325,8 @@ without a queue.
   (alternate screen, Kitty keyboard protocol for Shift+Enter, bracketed paste,
   scrolling, streaming Markdown, per-invocation input history, and in-memory
   message queue that pauses after a failed turn until `/queue retry` or
-  `/queue resume`). `NO_COLOR` turns off styling and omits the mascot.
+  `/queue resume`). `NO_COLOR` turns off styling and omits the mascot; terminals
+  with fewer than 256 colours omit the mascot too.
 - `prompt.ts` provides the `TERM=dumb` single-line `You>` fallback and the
   streaming status output used by `chat new`.
 - `mascot.ts` produces structured colour spans for the welcome banner.

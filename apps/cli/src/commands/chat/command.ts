@@ -13,12 +13,7 @@ import {
 import type { ChatCommand, ChatInspection, ChatWriter } from "#src/commands/chat/chat";
 import { printChatInspection } from "#src/commands/chat/format";
 import { readChatHistory } from "#src/commands/chat/history";
-import {
-  readChatLine,
-  readChatInput,
-  interactiveChat,
-  interactiveChatOutput,
-} from "#src/commands/chat/prompt";
+import { readChatLine, interactiveChat, interactiveChatOutput } from "#src/commands/chat/prompt";
 import { runChatTerminal } from "#src/commands/chat/terminal";
 import type { ChatTurnOutput } from "#src/commands/chat/terminal";
 import type { CLIContext } from "#src/commands/context";
@@ -138,8 +133,7 @@ export const chatCommand = (context: CLIContext) => {
             return yield* interactiveChat(
               options,
               (command, onSession) => runChat(command, onSession, true),
-              readChatInput(readLine),
-              undefined,
+              readLine,
               (sessionId) => loadHistory(sessionId),
             );
           }
