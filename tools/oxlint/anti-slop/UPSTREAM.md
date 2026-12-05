@@ -31,7 +31,7 @@ ships as `quality/*` were removed, along with the shared helpers only they used:
 `no-unsafe-dictionary-type`, and `no-widen-then-assert`. Do not restore them on
 update. The remaining 6 generic rules and all 5 Effect rules are enabled as
 errors.
-Oxlint and `@oxlint/plugins` are both pinned to 1.89.0. Agent tooling directories
+Oxlint and `@oxlint/plugins` are pinned together in the root `package.json`. Agent tooling directories
 and this vendored directory are excluded from linting and formatting.
 
 For updates, compare against this revision, preserve local changes, licences,
