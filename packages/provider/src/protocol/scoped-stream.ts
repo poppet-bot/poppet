@@ -1,9 +1,9 @@
 import { timeout } from "@poppet/io";
 import { Effect, Stream } from "effect";
 
-import { interrupted, validateRequest } from "#src/index";
 import type { ModelDescription, ModelEvent, ModelRequest, ProviderError } from "#src/index";
 import { inferenceFailure } from "#src/protocol/errors";
+import { interrupted, validateRequest } from "#src/service";
 
 export const modelStream = (
   description: ModelDescription,

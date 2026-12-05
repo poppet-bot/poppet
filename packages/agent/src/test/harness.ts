@@ -17,7 +17,7 @@ import type { ChatPolicy } from "#src/settings";
 export const optionalService = <I, S>(tag: Context.Key<I, S>, value: S | undefined) =>
   value === undefined ? Layer.empty : Layer.succeed(tag, value);
 
-export const reportedError = (request: ModelRequest) => {
+const reportedError = (request: ModelRequest) => {
   const last = request.messages.at(-1);
 
   return last?.role === "tool" && last.output.startsWith('{"error":');

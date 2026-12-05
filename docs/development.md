@@ -143,7 +143,9 @@ Vendored code and agent tooling are excluded from linting and formatting.
 Commands with supporting modules live in `src/commands/<command>/`, where
 `command.ts` defines the subcommands and tests sit beside the modules they cover.
 Shared CLI code is in `src/`, and shared command helpers are in `src/commands/`.
-Each package's `src/index.ts` lists its exports.
+The lint command checks each package entry point for exports used by another
+workspace. The API client, contract and protocol support external clients. Gateway
+registration modules expose their default export to the dynamic gateway loader.
 
 ```text
 apps/

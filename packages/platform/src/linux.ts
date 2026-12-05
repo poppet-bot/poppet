@@ -5,20 +5,18 @@ import { isAbsolute, join } from "node:path";
 import { readBoundedText } from "@poppet/io";
 import { Effect } from "effect";
 
-import { prepareWorkerLog, readWorkerLogs, regularFileInfo, WorkerError } from "#src/index";
-import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/index";
+import { WorkerError } from "#src/contract";
+import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/contract";
+import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
 
-export interface SystemctlRun {
+interface SystemctlRun {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-export type Systemctl = (
-  args: ReadonlyArray<string>,
-  signal?: AbortSignal,
-) => Promise<SystemctlRun>;
+type Systemctl = (args: ReadonlyArray<string>, signal?: AbortSignal) => Promise<SystemctlRun>;
 
 export const userConfigHome = (home: string, configured: string | undefined) =>
   configured !== undefined && isAbsolute(configured) ? configured : join(home, ".config");
@@ -52,7 +50,7 @@ const quotedText = (value: string) =>
     .replaceAll("\\", String.raw`\\`)
     .replaceAll('"', String.raw`\"`)}"`;
 
-export const workerUnit = (launch: WorkerLaunch) => {
+const workerUnit = (launch: WorkerLaunch) => {
   const command = [launch.executable, ...launch.arguments]
     .map((argument) => quotedText(argument).replaceAll("$", () => "$$"))
     .join(" ");
@@ -91,7 +89,7 @@ WantedBy=default.target
 
 const outputTooLarge = () => new WorkerError({ message: "systemctl output exceeded 64 KiB." });
 
-export const runSystemctl: Systemctl = async (args, signal) => {
+const runSystemctl: Systemctl = async (args, signal) => {
   const subprocess = Bun.spawn(["systemctl", "--user", ...args], {
     stdin: "ignore",
     stdout: "pipe",

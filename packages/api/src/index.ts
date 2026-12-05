@@ -1,23 +1,11 @@
-export { WebChat, WebChatLive, webSchema } from "#src/chat";
+export { WebChat, webSchema } from "#src/chat";
+
+export { loadWebAssets, serveWebChat, webHandler, WebSettings } from "#src/server";
 
 export {
-  loadWebAssets,
-  openApiDocument,
-  serveWebChat,
-  webHandler,
-  WebSettings,
-  type WebAsset,
-} from "#src/server";
-
-export {
-  ApiTokenError,
   ApiTokens,
-  ApiTokensLive,
   CreatedToken,
-  createToken,
-  listTokens,
   manageTokens,
-  revokeToken,
   RevokedToken,
   SavedToken,
   TokenCommand,

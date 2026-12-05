@@ -3,9 +3,6 @@ export {
   TaskError,
   Schedule,
   NewTask,
-  Task,
-  Occurrence,
-  TaskControl,
   TaskPatch,
   ProviderPause,
   nextOccurrence,
@@ -15,12 +12,9 @@ export {
 
 export { TaskRepository, TaskRepositoryLive } from "#src/store/store";
 
-export type { ControlReceipt } from "#src/store/controls";
-
 export {
   TaskDeliveries,
   TaskDestinations,
-  type TaskDelivery,
   DeliveryState,
   executeTaskCommand,
   executeLocalTaskCommand,
