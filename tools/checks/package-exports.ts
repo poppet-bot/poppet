@@ -85,6 +85,12 @@ for (const [specifier, { path, used }] of entries) {
     used.add("default");
   }
 
+  if (specifier === "@poppet/gateway") {
+    // Documented public API for external gateways.
+    used.add("loadGatewaySettings");
+    used.add("saveGatewaySettings");
+  }
+
   const source = await Bun.file(path).text();
 
   for (const statement of parseSync(path, source).module.staticExports) {

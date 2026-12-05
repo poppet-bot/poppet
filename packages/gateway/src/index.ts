@@ -29,7 +29,12 @@ export { gatewaySchema } from "#src/migrations";
 
 export { Gateway, GatewayLive } from "#src/service";
 
-export { configuredGatewaySettings, gatewaySettings } from "#src/settings";
+export {
+  configuredGatewaySettings,
+  gatewaySettings,
+  loadGatewaySettings,
+  saveGatewaySettings,
+} from "#src/settings";
 
 export { boundedAttachment } from "#src/attachments";
 
