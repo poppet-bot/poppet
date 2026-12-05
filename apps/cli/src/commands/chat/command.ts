@@ -1,4 +1,4 @@
-import { ChatSettings, logChatDiagnostic } from "@poppet/agent";
+import { ChatSettings, Skills, logChatDiagnostic } from "@poppet/agent";
 import { Session, SessionSearchQuery } from "@poppet/store";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -143,6 +143,10 @@ export const chatCommand = (context: CLIContext) => {
             skill: options.skill,
             send: (command, onSession, output) => runChat(command, onSession, true, output),
             loadHistory: fetchHistory,
+            listSkills: Skills.use((skills) => skills.list).pipe(
+              Effect.provide(runtime.skills),
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            ),
           });
         }),
       ),

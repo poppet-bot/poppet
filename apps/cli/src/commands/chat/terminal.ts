@@ -9,12 +9,19 @@ import type { ChatWriter } from "#src/commands/chat/chat";
 import type { ChatHistoryMessage } from "#src/commands/chat/history";
 import { pickMascotExpression } from "#src/commands/chat/mascot";
 import type { MascotExpression } from "#src/commands/chat/mascot";
-import { ChatTerminalBackend, LoadChatHistory, SendChatTurn } from "#src/commands/chat/tui/backend";
+import {
+  ChatTerminalBackend,
+  LoadChatHistory,
+  LoadSkillNames,
+  SendChatTurn,
+} from "#src/commands/chat/tui/backend";
 import type {
   ChatTerminalBackendService,
   ChatTurnOutput,
   ChatTurnRequest,
 } from "#src/commands/chat/tui/backend";
+import { completionMenu } from "#src/commands/chat/tui/completion";
+import { PositionCursor } from "#src/commands/chat/tui/cursor";
 import { markdownRenderables } from "#src/commands/chat/tui/markdown";
 import {
   appendMessage,
@@ -65,7 +72,46 @@ const ChatTerminalAppBase = OpenTui.component({
     return model;
   },
   update: {
-    UpdatedDraft: ($, { value }) => $.evolve({ draft: cleanTerminalText(value) }),
+    UpdatedDraft: ($, { value }) => {
+      const draft = cleanTerminalText(value);
+
+      if (draft === $.model.draft) {
+        return $.model;
+      }
+
+      const updated = { ...$.model, draft, completionIndex: 0, dismissedCursor: null };
+
+      if (updated.skillNames === null && draft.includes("$")) {
+        return $.set({ ...updated, skillNames: [] }).run(LoadSkillNames.make());
+      }
+
+      return $.set(updated);
+    },
+    LoadedSkillNames: ($, { names }) => $.evolve({ skillNames: names }),
+    MovedCursor: ($, { cursor }) =>
+      cursor === $.model.cursor ? $.model : $.evolve({ cursor, completionIndex: 0 }),
+    SelectedCompletion: ($, { index }) => $.evolve({ completionIndex: index }),
+    DismissedCompletion: ($) => $.evolve({ dismissedCursor: $.model.cursor }),
+    AcceptedCompletion: ($) => {
+      const menu = completionMenu($.model);
+
+      if (!menu) {
+        return $.model;
+      }
+
+      const suffix = $.model.draft.slice(menu.end);
+      const { name, argument } = menu.selected;
+      const space = argument && !/^\s/u.test(suffix) ? " " : "";
+      const draft = $.model.draft.slice(0, menu.start) + name + space + suffix;
+      const cursor = menu.start + name.length + (argument ? 1 : 0);
+
+      return $.evolve({
+        draft,
+        cursor,
+        completionIndex: 0,
+        dismissedCursor: argument ? null : cursor,
+      }).run(PositionCursor.make({ draft, cursor }));
+    },
     SubmittedDraft: ($, { value }) => {
       const result = submitDraft($.model, value);
 
@@ -82,7 +128,8 @@ const ChatTerminalAppBase = OpenTui.component({
 
       return $.set(result.model);
     },
-    RecalledHistory: ($, { direction }) => $.evolve(recallHistory($.model, direction)),
+    RecalledHistory: ($, { direction }) =>
+      $.evolve({ ...recallHistory($.model, direction), dismissedCursor: null, completionIndex: 0 }),
     ScrolledTranscript: ($, { delta }) =>
       $.run(
         OpenTuiCommand.scrollBy(transcriptRef, { x: 0, y: delta }, () =>
@@ -201,6 +248,35 @@ const ChatTerminalAppBase = OpenTui.component({
           return ChatAppMessage.RequestedQuit();
         }
 
+        if (!event.ctrl && !event.meta && !event.option && !event.shift) {
+          const menu = completionMenu(model);
+
+          if (menu) {
+            if (event.key === "escape") {
+              return ChatAppMessage.DismissedCompletion();
+            }
+
+            if (event.key === "up" || event.key === "down") {
+              const step = event.key === "up" ? -1 : 1;
+
+              return ChatAppMessage.SelectedCompletion({
+                index: (menu.index + step + menu.items.length) % menu.items.length,
+              });
+            }
+
+            const partial = menu.query !== menu.selected.name || model.cursor !== menu.end;
+
+            const needsArgument =
+              menu.selected.argument === "required" && model.draft.slice(menu.end).trim() === "";
+
+            const enter = event.key === "return" || event.key === "kpenter";
+
+            if (event.key === "tab" || (enter && (partial || needsArgument))) {
+              return ChatAppMessage.AcceptedCompletion();
+            }
+          }
+        }
+
         const pageStep = Math.max(1, model.height - 8);
 
         if (event.key === "pageup") {
@@ -256,7 +332,9 @@ const ChatTerminalAppBase = OpenTui.component({
 });
 
 export const ChatTerminalApp = ChatTerminalAppBase.pipe(
-  Component.provide(Layer.mergeAll(LoadChatHistory.layer, SendChatTurn.layer)),
+  Component.provide(
+    Layer.mergeAll(LoadChatHistory.layer, LoadSkillNames.layer, SendChatTurn.layer),
+  ),
 );
 
 export interface RunChatTerminalOptions<E extends { readonly message: string }, R> {
@@ -267,6 +345,7 @@ export interface RunChatTerminalOptions<E extends { readonly message: string }, 
     onSession: ChatWriter,
     output: ChatTurnOutput,
   ) => Effect.Effect<void, E, R>;
+  readonly listSkills?: Effect.Effect<ReadonlyArray<string>, never, R>;
   readonly loadHistory: (
     sessionId: string,
   ) => Effect.Effect<ReadonlyArray<ChatHistoryMessage>, E, R>;
@@ -339,6 +418,7 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
     const richColor = options.richColor ?? (color && (process.stdout.hasColors?.(256) ?? false));
 
     const backend: ChatTerminalBackendService = {
+      listSkills: (options.listSkills ?? Effect.succeed([])).pipe(Effect.provide(services)),
       loadHistory: (sessionId) =>
         options.loadHistory(sessionId).pipe(
           Effect.tapError((error) =>

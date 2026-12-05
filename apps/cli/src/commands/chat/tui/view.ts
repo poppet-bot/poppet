@@ -4,6 +4,8 @@ import type { BoxOptions, KeyBinding, TextOptions } from "@opentui/core";
 
 import { mascotWidth, renderMascotRows } from "#src/commands/chat/mascot";
 import type { MascotExpression } from "#src/commands/chat/mascot";
+import { completionMenu } from "#src/commands/chat/tui/completion";
+import { composerRef, observeCursor } from "#src/commands/chat/tui/cursor";
 import { ChatAppMessage, estimateDraftRows } from "#src/commands/chat/tui/state";
 import type {
   ChatAppModel,
@@ -246,7 +248,10 @@ export const renderChatView = (
   );
 
   const availableRows = Math.max(0, model.height - composerHeight - 6);
-  const maxQueueRows = Math.min(Math.floor(model.height / 3), availableRows);
+  const menu = completionMenu(model);
+  const menuRows = Math.min(menu?.items.length ?? 0, 5, Math.max(1, availableRows));
+  const menuStart = Math.max(0, (menu?.index ?? 0) - menuRows + 1);
+  const maxQueueRows = Math.min(Math.floor(model.height / 3), availableRows - menuRows);
 
   const attachmentSuffix =
     model.attachments.length > 0 ? ` · ${model.attachments.length} attached` : "";
@@ -315,12 +320,29 @@ export const renderChatView = (
       ),
     h.box.key("status").style({ flexShrink: 0 }).children(statusElement),
     renderQueuePanel(h, props, model, maxQueueRows),
+    ...(menu
+      ? menu.items.slice(menuStart, menuStart + menuRows).map((item, offset) => {
+          const selected = menuStart + offset === menu.index;
+
+          const label =
+            (selected ? "› " : "  ") +
+            item.name +
+            (item.description ? "  " + item.description : "");
+
+          return h.text
+            .key("completion-" + item.name)
+            .style({ ...singleLineText, flexShrink: 0 })
+            .children(selected && props.color ? h.b(label) : label);
+        })
+      : []),
     h.box
       .key("composer-box")
       .style(composerBoxStyle)
       .children(
         h.textarea
           .key("composer")
+          .ref(composerRef)
+          .onMount(observeCursor({}))
           .focused(true)
           .value(model.draft)
           .style({
@@ -333,6 +355,10 @@ export const renderChatView = (
     h.box
       .key("footer")
       .style({ flexShrink: 0 })
-      .children(h.text.style({ ...mutedStyle, ...singleLineText }).children(footerHint)),
+      .children(
+        h.text
+          .style({ ...mutedStyle, ...singleLineText })
+          .children(menu ? "↑↓ select · Tab complete · Esc dismiss" : footerHint),
+      ),
   );
 };

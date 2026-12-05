@@ -333,6 +333,17 @@ without a queue.
 - `history.ts` loads a resumed session's saved text through the worker when one
   runs, without calling the provider or replaying tools.
 
+In the rich terminal, type `/` at the start of a draft to list chat commands.
+After `/queue `, the suggestions reflect the current queue: `remove` when
+messages are queued, and `retry` or `resume` after a failed turn. Type `$` in a
+message to complete a local skill name, including manual-only skills. Skill
+names are loaded on the first `$` and cached for the chat. Completion follows
+the [skill mention rules](skills.md#mentions).
+
+Use ↑/↓ to select a match, Tab to insert it, or Esc to dismiss the list and
+return to input history. Enter completes a partial match. Once the command or
+mention is complete, Enter submits the draft. Shift+Enter inserts a newline.
+
 The prompt opens storage for each request instead of holding it while waiting for
 input. It creates a session only when the first nonblank message is sent. If the
 worker's first response is lost before the session ID arrives, the prompt stops

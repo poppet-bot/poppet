@@ -8,7 +8,28 @@ import type { Skills } from "#src/skills/skills";
 
 const code = /```[\s\S]*?(?:```|$)|`[^`\n]*`/gu;
 
-const mention = /(?<=^|[\s("'[])\$([A-Za-z0-9_-]{1,128})(?=[.,;:!?)"'\]]*(?:\s|$))/gu;
+const mention = /(?<=^|[\s("'[])\$([A-Za-z0-9_-]{0,128})(?=[.,;:!?)"'\]]*(?:\s|$))/gu;
+
+export const skillMentionAt = (text: string, cursor: number) => {
+  // Keep UTF-16 offsets for replacement. A still-open inline span also hides suggestions while typing.
+  const masked = text.replaceAll(code, (span) => " ".repeat(span.length));
+  const lineStart = text.lastIndexOf("\n", cursor - 1) + 1;
+
+  if (masked.slice(lineStart, cursor).includes("`")) {
+    return undefined;
+  }
+
+  for (const match of masked.matchAll(mention)) {
+    const start = match.index;
+    const end = start + match[0].length;
+
+    if (start < cursor && cursor <= end) {
+      return { start, end, query: text.slice(start + 1, cursor) };
+    }
+  }
+
+  return undefined;
+};
 
 export const mentionedSkills = (text: string) => [
   ...new Set(
