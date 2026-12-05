@@ -3,6 +3,8 @@ import { stripVTControlCharacters } from "node:util";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
+import { ParkedApproval } from "#src/commands/chat/approval";
+import type { ApprovalDecision } from "#src/commands/chat/approval";
 import { launchMascotExpressions } from "#src/commands/chat/mascot";
 import { chatWelcomeCopy } from "#src/commands/chat/prompt";
 
@@ -60,7 +62,14 @@ const HistoryEntrySchema = Schema.Struct({
 
 export type HistoryEntry = typeof HistoryEntrySchema.Type;
 
-const ChatPhaseSchema = Schema.Literals(["idle", "loading", "thinking", "responding", "failed"]);
+const ChatPhaseSchema = Schema.Literals([
+  "idle",
+  "loading",
+  "thinking",
+  "responding",
+  "waiting",
+  "failed",
+]);
 
 export const ChatAppPropsSchema = Schema.Struct({
   sessionId: Schema.NullOr(Schema.String),
@@ -90,6 +99,7 @@ export const ChatAppModelSchema = Schema.Struct({
   queue: Schema.Array(QueuedMessageSchema),
   active: Schema.NullOr(QueuedMessageSchema),
   paused: Schema.Boolean,
+  approval: Schema.NullOr(ParkedApproval),
   phase: ChatPhaseSchema,
   activityFrame: Schema.Number,
   width: Schema.Number,
@@ -111,13 +121,17 @@ export const ChatAppMessage = UiSchema.TaggedEnum({
   FinishedScroll: {},
   Resized: { width: Schema.Number, height: Schema.Number },
   TickedActivity: {},
-  LoadedHistory: { messages: Schema.Array(HistoryEntrySchema) },
+  LoadedHistory: {
+    messages: Schema.Array(HistoryEntrySchema),
+    approval: Schema.NullOr(ParkedApproval),
+  },
   FailedHistory: {},
   AcknowledgedSession: { id: Schema.String },
   ReceivedReasoning: { text: Schema.String },
   ReceivedAnswer: { text: Schema.String },
   ReceivedDiagnostic: { text: Schema.String },
   CompletedTurn: {},
+  ParkedTurn: { approval: ParkedApproval },
   FailedTurn: { message: Schema.String, fatal: Schema.Boolean },
   RequestedQuit: {},
 });
@@ -156,6 +170,7 @@ export const initialModel = (props: ChatAppProps): ChatAppModel => {
     queue: [],
     active: null,
     paused: false,
+    approval: null,
     phase: props.sessionId !== null ? "loading" : "idle",
     activityFrame: 0,
     width: props.initialWidth,
@@ -247,11 +262,26 @@ export const dispatchNextTurn = (model: ChatAppModel): TurnDispatch => {
   };
 };
 
+export interface ApprovalAnswer {
+  readonly runId: string;
+  readonly decision: ApprovalDecision;
+}
+
 export interface DraftSubmissionResult {
   readonly model: ChatAppModel;
   readonly turn: QueuedMessage | null;
   readonly quit: boolean;
+  readonly answer?: ApprovalAnswer;
 }
+
+const approvalCommands = {
+  "/approve": { action: "approve", always: false },
+  "/approve-always": { action: "approve", always: true },
+  "/deny": { action: "deny", always: false },
+} as const;
+
+const isApprovalCommand = (command: string): command is keyof typeof approvalCommands =>
+  Object.hasOwn(approvalCommands, command);
 
 export const submitDraft = (model: ChatAppModel, value: string): DraftSubmissionResult => {
   const text = cleanTerminalText(value);
@@ -275,6 +305,31 @@ export const submitDraft = (model: ChatAppModel, value: string): DraftSubmission
 
   if (command === "/exit") {
     return { model: cleared, turn: null, quit: true };
+  }
+
+  if (isApprovalCommand(command)) {
+    const approval = cleared.phase === "waiting" ? cleared.approval : null;
+
+    if (approval === null) {
+      return {
+        model: {
+          ...cleared,
+          ...appendMessage(cleared, "Info", "No action is waiting for approval."),
+        },
+        turn: null,
+        quit: false,
+      };
+    }
+
+    return {
+      model: { ...cleared, approval: null, phase: "thinking", activityFrame: 0 },
+      turn: null,
+      quit: false,
+      answer: {
+        runId: approval.runId,
+        decision: { id: approval.id, ...approvalCommands[command] },
+      },
+    };
   }
 
   const attach = /^\/attach\s+(.+)$/.exec(command);
@@ -356,6 +411,7 @@ export const recallHistory = (
 export const applyLoadedHistory = (
   model: ChatAppModel,
   messages: ReadonlyArray<HistoryEntry>,
+  approval: ParkedApproval | null,
 ): TurnDispatch => {
   const startId = model.nextMessageId;
 
@@ -370,6 +426,7 @@ export const applyLoadedHistory = (
     ...model,
     messages: [...model.messages, ...historyMessages],
     nextMessageId: startId + historyMessages.length,
-    phase: "idle",
+    approval,
+    phase: approval === null ? "idle" : "waiting",
   });
 };

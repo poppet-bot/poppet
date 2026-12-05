@@ -90,7 +90,7 @@ run, but Bash stays available because each later command is reviewed again.
 
 ## Owner approval
 
-When a gateway run needs approval, it parks in the store and stays open for
+When a gateway or chat TUI run needs approval, it parks in the store and stays open for
 `timeouts.approvalSeconds`, one hour by default (up to 24 hours). Waiting holds
 no session permit, request slot, or run deadline. Bash commands and
 [reviewed MCP actions](mcp.md#reviewed-actions) share the same IDs. A request
@@ -111,7 +111,9 @@ each request. It escapes control characters, bidi characters, and code fences so
 untrusted text stays data. Every gateway accepts `/approve <id>`,
 `/approve-always <id>`, and `/deny <id>` as control messages, plus
 `/approvals list` and `/approvals revoke <id|all>` to inspect or revoke saved
-rules. The terminal can list and answer pending approvals and manage saved rules
+rules. The chat TUI parks its own runs and answers them with `/approve`,
+`/approve-always`, and `/deny` (see [chat](chat.md#interactive-prompt)). The
+terminal can list and answer pending approvals and manage saved rules
 with `poppet approvals list`, `poppet approvals approve <id> [--always]`,
 `poppet approvals deny <id>`, `poppet approvals rules [list]`, and
 `poppet approvals rules revoke <id|--all>`. An adapter that implements the

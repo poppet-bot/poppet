@@ -15,6 +15,9 @@ import type { StoredMessage, Run } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
 import { Clock, Effect, Schema, Stream } from "effect";
 
+import { parkedApproval, terminalApprovalRequester } from "#src/commands/chat/approval";
+import type { ParkedApproval } from "#src/commands/chat/approval";
+
 export const MessageText = Schema.NonEmptyString.check(
   Schema.makeFilter((text) => text.trim().length > 0 || "Enter a nonempty message."),
 );
@@ -38,13 +41,16 @@ export const ChatSubmission = Schema.Union([
     model: Session.fields.model,
     skill: Schema.optionalKey(SkillName),
     attachments: ChatAttachments,
+    approvals: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     action: Schema.Literal("send"),
     id: Session.fields.id,
     text: MessageText,
     attachments: ChatAttachments,
+    approvals: Schema.optionalKey(Schema.Boolean),
   }),
+  Schema.Struct({ action: Schema.Literal("resume"), runId: Session.fields.id }),
 ]);
 
 export const PruneDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36_500 }));
@@ -72,13 +78,16 @@ export type ChatCommand =
       readonly id: string;
       readonly text: string;
       readonly attachments?: ReadonlyArray<string>;
+      readonly approvals?: boolean;
     }
   | {
       readonly action: "new";
       readonly text: string;
       readonly skill?: string;
       readonly attachments?: ReadonlyArray<string>;
-    };
+      readonly approvals?: boolean;
+    }
+  | { readonly action: "resume"; readonly runId: string };
 
 export type ChatWriter = (text: string) => Effect.Effect<void, AgentError>;
 
@@ -241,9 +250,13 @@ const readAttachment = (path: string, attachmentLimit: number) =>
   });
 
 export const prepareChat = (
-  command: Extract<ChatCommand, { action: "new" | "send" }>,
+  command: Extract<ChatCommand, { action: "new" | "send" | "resume" }>,
 ): Effect.Effect<ChatSubmission, AgentError, AppConfig> =>
   Effect.gen(function* () {
+    if (command.action === "resume") {
+      return command;
+    }
+
     const attachmentsPerMessage = yield* limit("attachmentsPerMessage");
 
     if ((command.attachments?.length ?? 0) > attachmentsPerMessage) {
@@ -262,7 +275,10 @@ export const prepareChat = (
       readAttachment(path, attachmentLimit),
     );
 
-    const attached = attachments.length === 0 ? {} : { attachments };
+    const attached = {
+      ...(attachments.length > 0 && { attachments }),
+      ...(command.approvals === true && { approvals: true }),
+    };
 
     if (command.action === "send") {
       return { action: "send", id: command.id, text: command.text, ...attached };
@@ -295,6 +311,21 @@ const resolveChatSession = (command: ChatSubmission) =>
   Effect.gen(function* () {
     const store = yield* Store;
 
+    if (command.action === "resume") {
+      const run = yield* store.run(command.runId);
+
+      if (run === null) {
+        return yield* Effect.fail(
+          new AgentError({
+            reason: "invalid-request",
+            message: "This run is not waiting on a decided approval.",
+          }),
+        );
+      }
+
+      return run.sessionId;
+    }
+
     const selectedSkill = command.action === "new" ? command.skill : undefined;
 
     const skill =
@@ -322,17 +353,25 @@ export const sendChat = (
     const agent = yield* Agent;
 
     const options: SendOptions = {
-      attachments: (command.attachments ?? []).map(({ name, base64 }) => ({
-        name,
-        body: Buffer.from(base64, "base64"),
-      })),
-    };
-
-    const reply = agent.send(sessionId, command.text, {
-      ...options,
+      ...((command.action === "resume" || command.approvals === true) && {
+        approvalRequester: terminalApprovalRequester,
+      }),
       ...(reasoning.log !== undefined && { reasoningLog: reasoning.log }),
       ...(timingLog !== undefined && { timingLog }),
-    });
+    };
+
+    const reply =
+      command.action === "resume"
+        ? agent.resume(command.runId, options)
+        : agent.send(sessionId, command.text, {
+            ...options,
+            attachments: (command.attachments ?? []).map(({ name, base64 }) => ({
+              name,
+              body: Buffer.from(base64, "base64"),
+            })),
+          });
+
+    let parked: ParkedApproval | null = null;
 
     yield* Stream.runForEach(reply, (event) => {
       if (event.type === "started") {
@@ -347,8 +386,14 @@ export const sendChat = (
         return reasoning.write?.(event) ?? Effect.void;
       }
 
+      if (event.type === "waiting") {
+        parked = parkedApproval(event.approval);
+      }
+
       return Effect.void;
     });
     yield* write("\n");
     yield* agent.nameSession(sessionId, timingLog);
+
+    return parked;
   });

@@ -228,6 +228,33 @@ const renderQueuePanel = (
     .children(...rows.map((row, index) => h.text.key(`queue-${index}`).style(style).children(row)));
 };
 
+const renderApprovalPanel = (
+  h: OpenTui.H<ChatAppMessageType>,
+  props: ChatAppProps,
+  model: ChatAppModel,
+) => {
+  if (model.phase !== "waiting" || model.approval === null) {
+    return null;
+  }
+
+  const label = model.approval.kind === "mcp" ? "MCP action" : "Command";
+
+  const rows = [
+    `${label} needs approval`,
+    model.approval.summary.replaceAll(/\s+/g, " "),
+    "/approve · /approve-always · /deny",
+  ];
+
+  const style: TextOptions = props.color ? { ...singleLineText, fg: "#e5c07b" } : singleLineText;
+
+  return h.box
+    .key("approval-panel")
+    .style({ flexDirection: "column", flexShrink: 0 })
+    .children(
+      ...rows.map((row, index) => h.text.key(`approval-${index}`).style(style).children(row)),
+    );
+};
+
 export const renderChatView = (
   h: OpenTui.H<ChatAppMessageType>,
   model: ChatAppModel,
@@ -247,7 +274,8 @@ export const renderChatView = (
     Math.min(draftRows, Math.max(1, Math.floor(model.height / 3)), Math.max(1, model.height - 6)),
   );
 
-  const availableRows = Math.max(0, model.height - composerHeight - 6);
+  const approvalRows = model.phase === "waiting" && model.approval !== null ? 3 : 0;
+  const availableRows = Math.max(0, model.height - composerHeight - 6 - approvalRows);
   const menu = completionMenu(model);
   const menuRows = Math.min(menu?.items.length ?? 0, 5, Math.max(1, availableRows));
   const menuStart = Math.max(0, (menu?.index ?? 0) - menuRows + 1);
@@ -279,6 +307,8 @@ export const renderChatView = (
 
     if (model.phase === "loading") {
       statusLabel = "Loading history…";
+    } else if (model.phase === "waiting") {
+      statusLabel = "Waiting for approval";
     } else if (model.phase === "failed") {
       statusLabel = model.paused ? "Request failed · Queue paused" : "Request failed";
     }
@@ -319,6 +349,7 @@ export const renderChatView = (
         ...model.messages.map((message) => renderTranscriptMessage(h, props, model, message)),
       ),
     h.box.key("status").style({ flexShrink: 0 }).children(statusElement),
+    renderApprovalPanel(h, props, model),
     renderQueuePanel(h, props, model, maxQueueRows),
     ...(menu
       ? menu.items.slice(menuStart, menuStart + menuRows).map((item, offset) => {

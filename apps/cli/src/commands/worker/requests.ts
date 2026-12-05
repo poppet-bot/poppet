@@ -19,6 +19,7 @@ import { Effect, Exit, Layer, Option, Queue, Schema, Stream, Scope } from "effec
 import type { SqlClient } from "effect/sql";
 
 import { ApprovalCommand, manageApprovals } from "#src/commands/approvals/approvals";
+import { ParkedApproval } from "#src/commands/chat/approval";
 import { ChatInspection, ChatSubmission, inspectChat, sendChat } from "#src/commands/chat/chat";
 import type { ChatWriter, ChatReasoning, ChatReasoningWriter } from "#src/commands/chat/chat";
 import { MemoryCommand, manageMemory } from "#src/commands/memory/memory";
@@ -48,7 +49,7 @@ const Frame = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("reasoning-delta"), text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("reasoning-end") }),
-  Schema.Struct({ type: Schema.Literal("done") }),
+  Schema.Struct({ type: Schema.Literal("done"), parked: Schema.optionalKey(ParkedApproval) }),
   Schema.Struct({ type: Schema.Literal("failed"), message: Schema.String }),
 ]);
 
@@ -165,7 +166,8 @@ export const WorkerRequestsLive = Layer.effect(
             Effect.provide(services),
             Effect.matchEffect({
               onFailure: (error) => emitFrame({ type: "failed", message: error.message }),
-              onSuccess: () => emitFrame({ type: "done" }),
+              onSuccess: (parked) =>
+                emitFrame(parked === null ? { type: "done" } : { type: "done", parked }),
             }),
             Effect.ensuring(Queue.end(frames)),
             Effect.forkIn(owned),
@@ -223,7 +225,7 @@ export const remoteWorkerCommand = (
       });
 
       if (response === null) {
-        return false;
+        return null;
       }
 
       if (
@@ -241,6 +243,7 @@ export const remoteWorkerCommand = (
 
       const body = response.body;
       let done = false;
+      let parked: ParkedApproval | null = null;
 
       yield* Stream.fromReadableStream({ evaluate: () => body, onError: lostResponse }).pipe(
         Stream.decodeText,
@@ -262,6 +265,7 @@ export const remoteWorkerCommand = (
           if (frame.type === "done") {
             return Effect.sync(() => {
               done = true;
+              parked = frame.parked ?? null;
             });
           }
 
@@ -287,6 +291,6 @@ export const remoteWorkerCommand = (
         return yield* Effect.fail(lostResponse());
       }
 
-      return true;
+      return { parked };
     }),
   );

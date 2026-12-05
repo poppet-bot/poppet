@@ -3,6 +3,10 @@ import { Session, SessionSearchQuery } from "@poppet/store";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { manageApprovals } from "#src/commands/approvals/approvals";
+import type { ApprovalCommand } from "#src/commands/approvals/approvals";
+import { describeDecision, waitingApproval } from "#src/commands/chat/approval";
+import type { ApprovalDecision } from "#src/commands/chat/approval";
 import {
   inspectChat,
   MessageText,
@@ -38,7 +42,7 @@ export const chatCommand = (context: CLIContext) => {
     inspect(command).pipe(Effect.flatMap((result) => printChatInspection(json, command, result)));
 
   const runChat = (
-    command: Extract<ChatCommand, { action: "new" | "send" }>,
+    command: Extract<ChatCommand, { action: "new" | "send" | "resume" }>,
     onSession: ChatWriter = () => Effect.void,
     interactive = false,
     terminalOutput?: ChatTurnOutput,
@@ -65,7 +69,7 @@ export const chatCommand = (context: CLIContext) => {
 
         const submission = yield* prepareChat(command);
 
-        yield* throughWorker(
+        return yield* throughWorker(
           submission,
           sendChat(
             submission,
@@ -90,12 +94,34 @@ export const chatCommand = (context: CLIContext) => {
     );
   };
 
+  const runApproval = (command: ApprovalCommand) =>
+    queryWorker(
+      { kind: "approvals", command },
+      manageApprovals(command).pipe(Effect.provide(runtime.store)),
+    );
+
   const fetchHistory = (id: string) =>
     Effect.gen(function* () {
       const inspection = yield* inspect({ action: "show", id });
 
       return yield* readChatHistory(inspection, id);
     });
+
+  const fetchTerminalHistory = (id: string) =>
+    Effect.gen(function* () {
+      const inspection = yield* inspect({ action: "show", id });
+      const messages = yield* readChatHistory(inspection, id);
+      const pending = yield* runApproval({ action: "list" });
+
+      return { messages, approval: yield* waitingApproval(inspection, pending) };
+    });
+
+  const decideApproval = (decision: ApprovalDecision) =>
+    runApproval(
+      decision.action === "approve"
+        ? { action: "approve", id: decision.id, ...(decision.always && { always: true }) }
+        : { action: "deny", id: decision.id },
+    ).pipe(Effect.flatMap(describeDecision));
 
   const loadHistory = (id: string) =>
     Effect.gen(function* () {
@@ -132,7 +158,7 @@ export const chatCommand = (context: CLIContext) => {
           if (!rich) {
             return yield* interactiveChat(
               options,
-              (command, onSession) => runChat(command, onSession, true),
+              (command, onSession) => runChat(command, onSession, true).pipe(Effect.asVoid),
               readLine,
               (sessionId) => loadHistory(sessionId),
             );
@@ -141,8 +167,15 @@ export const chatCommand = (context: CLIContext) => {
           return yield* runChatTerminal({
             sessionId: options.sessionId,
             skill: options.skill,
-            send: (command, onSession, output) => runChat(command, onSession, true, output),
-            loadHistory: fetchHistory,
+            send: (command, onSession, output) =>
+              runChat(
+                command.action === "resume" ? command : { ...command, approvals: true },
+                onSession,
+                true,
+                output,
+              ),
+            loadHistory: fetchTerminalHistory,
+            decide: decideApproval,
             listSkills: Skills.use((skills) => skills.list).pipe(
               Effect.provide(runtime.skills),
               Effect.orElseSucceed((): ReadonlyArray<string> => []),
@@ -165,7 +198,7 @@ export const chatCommand = (context: CLIContext) => {
 
           const selected = skill === undefined ? command : { ...command, skill };
 
-          return runChat(selected);
+          return runChat(selected).pipe(Effect.asVoid);
         },
       ).pipe(Command.withDescription("Start a session")),
       Command.make(
@@ -175,7 +208,8 @@ export const chatCommand = (context: CLIContext) => {
           attach: attachFlag,
           text: textArgument("message").pipe(Argument.withSchema(MessageText)),
         },
-        ({ id, text, attach }) => runChat({ action: "send", id, text, attachments: attach }),
+        ({ id, text, attach }) =>
+          runChat({ action: "send", id, text, attachments: attach }).pipe(Effect.asVoid),
       ).pipe(Command.withDescription("Continue a saved session")),
       Command.make(
         "rename",
