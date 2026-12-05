@@ -5,6 +5,7 @@ import type {
   ApprovalState,
   IncomingMessage,
 } from "@poppet/gateway";
+import { textPrefix } from "@poppet/io";
 import type { Button, KnownBlock } from "@slack/web-api";
 import { Schema } from "effect";
 
@@ -20,13 +21,7 @@ const safeSlack = (text: string, maxLength: number) => {
     return escaped;
   }
 
-  let end = Math.max(0, Math.floor((maxLength - 1) / 5));
-
-  if (end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) {
-    end--;
-  }
-
-  return `${escapeSlackText(text.slice(0, end))}…`;
+  return `${escapeSlackText(textPrefix(text, Math.floor((maxLength - 1) / 5)))}…`;
 };
 
 export const slackSettlementText = (

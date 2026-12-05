@@ -36,3 +36,5 @@ export {
   type LimitName,
   type TimeoutName,
 } from "#src/settings";
+
+export { textPrefix, escapeDisplayText } from "#src/text";

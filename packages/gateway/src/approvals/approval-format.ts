@@ -1,5 +1,6 @@
 import { deriveApprovalRule, describeApprovalRule } from "@poppet/agent";
 import type { ActionApproval } from "@poppet/agent";
+import { escapeDisplayText, textPrefix } from "@poppet/io";
 import { Schema } from "effect";
 
 import type { ApprovalState } from "#src/adapter";
@@ -10,40 +11,16 @@ const MAX_FIELD_CHARS = 500;
 const MAX_ARG_VALUE_CHARS = 200;
 const MAX_DISPLAY_ARGS = 10;
 
-// oxlint-disable-next-line no-control-regex
-const INLINE_UNSAFE = /[`\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
-
-const BLOCK_UNSAFE =
-  // oxlint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
-
-const FENCE_RUN = /`{3,}/gu;
-const JSON_UNSAFE = /[`\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
-
-const escapeChar = (character: string) =>
-  `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`;
-
-export const escapeApprovalInline = (text: string) => text.replaceAll(INLINE_UNSAFE, escapeChar);
-
-export const escapeApprovalCodeBlock = (text: string) =>
-  text
-    .replaceAll(BLOCK_UNSAFE, escapeChar)
-    .replaceAll(FENCE_RUN, (run) => String.raw`\u0060`.repeat(run.length));
-
-const escapeApprovalJsonString = (text: string) => text.replaceAll(JSON_UNSAFE, escapeChar);
+export const escapeApprovalInline = (text: string) => escapeDisplayText(text, "inline");
+export const escapeApprovalCodeBlock = (text: string) => escapeDisplayText(text, "block");
+const escapeApprovalJsonString = (text: string) => escapeDisplayText(text, "json");
 
 const truncateText = (text: string, limit: number) => {
   if (text.length <= limit) {
     return { text, truncated: false };
   }
 
-  let end = Math.max(0, limit - 1);
-
-  if (end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) {
-    end--;
-  }
-
-  return { text: `${text.slice(0, end)}…`, truncated: true };
+  return { text: `${textPrefix(text, limit - 1)}…`, truncated: true };
 };
 
 export const formatApprovalDuration = (seconds: number) => {

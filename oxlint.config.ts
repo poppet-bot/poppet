@@ -56,6 +56,11 @@ export default defineConfig({
       rules: { "poppet/use-configured-bounds": "error" },
     },
     {
+      files: ["packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx"],
+      excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "packages/io/src/text.ts"],
+      rules: { "poppet/use-shared-text": "error" },
+    },
+    {
       // Standalone hook scripts write protocol JSON and refusal messages to stdio.
       files: ["tools/hooks/**/*.ts"],
       rules: { "no-console": "off" },

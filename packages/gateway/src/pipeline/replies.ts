@@ -1,3 +1,4 @@
+import { textPrefix } from "@poppet/io";
 import { outputText } from "@poppet/provider";
 import type { Run } from "@poppet/store";
 
@@ -18,14 +19,14 @@ export const chunks = (text: string, limit: number) => {
   let rest = text;
 
   while (rest.length > limit) {
-    let end = breakAt(rest.slice(0, limit));
+    const chunk = textPrefix(rest, breakAt(rest.slice(0, limit)));
 
-    if (end === limit && /[\uD800-\uDBFF]/.test(rest[end - 1] ?? "")) {
-      end--;
+    if (!chunk) {
+      throw new RangeError("The gateway text limit must fit one Unicode character.");
     }
 
-    result.push(rest.slice(0, end));
-    rest = rest.slice(end);
+    result.push(chunk);
+    rest = rest.slice(chunk.length);
   }
 
   if (rest) {

@@ -1,3 +1,5 @@
+import { textPrefix } from "#src/text";
+
 export const clip = (text: string, bytes: number) => {
   let used = 0;
   let end = 0;
@@ -37,7 +39,7 @@ export const longestFit = (max: number, fits: (count: number) => boolean) => {
 };
 
 export const fitPrefix = (text: string, fits: (prefix: string) => boolean) => {
-  const prefix = (length: number) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "");
+  const prefix = (length: number) => textPrefix(text, length);
   const length = longestFit(text.length, (count) => fits(prefix(count)));
 
   return length < 0 ? null : prefix(length);

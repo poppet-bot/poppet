@@ -132,6 +132,8 @@ source revision and update notes. Project-specific rules live in
 limits and timeouts, `poppet/require-fetch-redirect` requires an explicit
 `redirect` (`"error"` or `"manual"`) on outbound `fetch()` calls, and
 `poppet/no-effect-run-in-services` enforces the Effect process boundary.
+`poppet/use-shared-text` requires the shared helpers for surrogate-safe
+prefixes and approval text escaping.
 Vendored code and agent tooling are excluded from linting and formatting.
 
 ## Source layout
@@ -199,6 +201,7 @@ packages/
   gateway-telegram/         @poppet/gateway-telegram, Telegram Bot API adapter, settings, and setup
   io/                       @poppet/io
     src/io.ts               Bounded stream reads and subprocess cleanup
+    src/text.ts             Surrogate-safe prefixes and escaping for approval displays
     src/budget.ts           Byte-budget text fitting
     src/files.ts            Private directories and missing-file handling
     src/log.ts              logfmt diagnostics

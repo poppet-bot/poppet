@@ -5,6 +5,7 @@ import type {
   ApprovalState,
   IncomingMessage,
 } from "@poppet/gateway";
+import { textPrefix } from "@poppet/io";
 import type { Schema } from "effect";
 
 import type { CallbackQuery } from "#src/api";
@@ -22,13 +23,7 @@ const safeHtml = (text: string, maxLength: number) => {
     return escaped;
   }
 
-  let end = Math.max(0, Math.floor((maxLength - 1) / 5));
-
-  if (end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) {
-    end--;
-  }
-
-  return `${escapeTelegramHtml(text.slice(0, end))}…`;
+  return `${escapeTelegramHtml(textPrefix(text, Math.floor((maxLength - 1) / 5)))}…`;
 };
 
 export const telegramSettlementHtml = (
