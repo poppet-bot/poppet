@@ -1,11 +1,10 @@
 import { constants } from "node:fs";
-import { chmod, lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { AppConfig } from "@poppet/config";
 import { acquireOwnerLock } from "@poppet/credentials/lock";
-import { ensurePrivateDirectory, isMissingFile } from "@poppet/io";
+import { ensurePrivateDirectory, isMissingFile, openProtectedFile } from "@poppet/io";
 import { Context, Effect, Layer, String as Str } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient } from "effect/sql";
@@ -57,37 +56,19 @@ export const StoreDatabaseLive = Layer.effectContext(
 
     yield* Effect.tryPromise({
       try: async () => {
-        await Promise.all(
-          [path, `${path}-wal`, `${path}-shm`].map(async (candidate) => {
-            const info = await lstat(candidate).catch((cause: unknown) => {
-              if (isMissingFile(cause)) {
-                return null;
-              }
+        for (const suffix of ["-journal", "-wal", "-shm"]) {
+          const handle = await openProtectedFile(`${path}${suffix}`, constants.O_RDONLY, {
+            makePrivate: true,
+          }).catch((cause: unknown) => (isMissingFile(cause) ? null : Promise.reject(cause)));
 
-              throw cause;
-            });
-
-            if (info && (!info.isFile() || info.isSymbolicLink())) {
-              throw new Error("Invalid database file");
-            }
-          }),
-        );
-
-        const handle = await open(
-          path,
-          constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,
-          0o600,
-        );
-
-        try {
-          if (!(await handle.stat()).isFile()) {
-            throw new Error("Invalid database file");
-          }
-
-          await handle.chmod(0o600);
-        } finally {
-          await handle.close();
+          await handle?.close();
         }
+
+        const handle = await openProtectedFile(path, constants.O_RDWR | constants.O_CREAT, {
+          makePrivate: true,
+        });
+
+        await handle.close();
       },
       catch: storageFailure,
     });
@@ -107,20 +88,6 @@ export const StoreDatabaseLive = Layer.effectContext(
       Effect.provideService(SqlClient.SqlClient, client),
       Effect.mapError(storageFailure),
     );
-
-    yield* Effect.tryPromise({
-      try: () =>
-        Promise.all(
-          [`${path}-wal`, `${path}-shm`].map((candidate) =>
-            chmod(candidate, 0o600).catch((cause: unknown) => {
-              if (!isMissingFile(cause)) {
-                throw cause;
-              }
-            }),
-          ),
-        ),
-      catch: storageFailure,
-    });
 
     return Context.make(StoreDatabase, { path }).pipe(Context.add(SqlClient.SqlClient, client));
   }),
