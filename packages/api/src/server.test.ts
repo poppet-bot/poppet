@@ -727,7 +727,7 @@ describe("web chat", () => {
     }
   });
 
-  test("serves the compressed copy a browser accepts and caches only hashed files", async () => {
+  test("when a browser accepts a compressed asset, serves that copy and caches only hashed files", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-encoding-"));
     const dist = await mkdtemp(join(tmpdir(), "poppet-web-dist-"));
 
@@ -797,7 +797,7 @@ describe("web chat", () => {
     }
   });
 
-  test("protects API operations, validates origins and bodies, and revokes signed-in sessions", async () => {
+  test("when the browser calls protected routes, validates access, origins and bodies and honors revocation", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
 
@@ -1565,7 +1565,7 @@ describe("web chat", () => {
     }
   });
 
-  test("deduplicates concurrent sends and continues through disconnect, reconnect and restart", async () => {
+  test("when concurrent sends share an identifier, deduplicates them across disconnect, reconnect and restart", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
     const submission = { id: randomUUID(), sessionId: null, text: "Hello there" };
@@ -1655,7 +1655,7 @@ describe("web chat", () => {
     }
   });
 
-  test("keeps the live reply visible across tool requests and omits empty saved replies", async () => {
+  test("when a tool request interrupts a reply, keeps live text visible and omits empty saved replies", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
     const submission = { id: randomUUID(), sessionId: null, text: "Find the results" };
@@ -1718,7 +1718,7 @@ describe("web chat", () => {
   });
 
   test.each(["stop", "failure", "shutdown"] as const)(
-    "settles %s without saving partial output or replaying the request",
+    "when a run ends with %s, settles without saving partial output or replaying the request",
     async (mode) => {
       const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
       const app = await fixture(directory);
@@ -1808,7 +1808,7 @@ describe("web chat", () => {
     }
   });
 
-  test("serves the same protected API through a TCP listener behind a preserved public Host", async () => {
+  test("when the proxy preserves the public Host, serves the protected API over TCP", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
 
@@ -1851,7 +1851,7 @@ describe("web chat", () => {
     }
   });
 
-  test("permits HTTP only for loopback development origins and restricts listener hostname to loopback", () => {
+  test("when configuring an HTTP origin or listener hostname, permits only loopback addresses", () => {
     const valid = Schema.is(WebSettings);
     expect(valid({ ...settings, origin: "http://127.0.0.1:8080" })).toBe(true);
     expect(valid({ ...settings, origin: "http://192.168.1.20:8080" })).toBe(false);

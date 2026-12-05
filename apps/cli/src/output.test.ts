@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { fields, table, tree } from "#src/output";
 
-test("tables align columns and shorten only the last column to fit the terminal", () => {
+test("when a table exceeds the terminal width, aligns columns and shortens only the last one", () => {
   const rows = [
     ["a", "first", "A short note"],
     ["long-id", "second", "A note that is much too long\nfor the window"],
@@ -18,13 +18,13 @@ test("tables align columns and shorten only the last column to fit the terminal"
   );
 });
 
-test("fields align labels and skip omitted entries", () => {
+test("when fields include omitted entries, skips them and aligns the remaining labels", () => {
   expect(fields([["ID", "task"], null, ["Next run", "none"]])).toBe(
     "ID:        task\nNext run:  none",
   );
 });
 
-test("trees label nested settings in sentence case", () => {
+test("when a tree contains nested settings, labels them in sentence case", () => {
   expect(tree({ mcpServers: [], chat: { logReasoning: false, outputTokens: 2048 } })).toBe(
     "MCP servers:  -\nChat:\n  Log reasoning:  no\n  Output tokens:  2048",
   );

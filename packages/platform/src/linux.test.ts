@@ -59,7 +59,7 @@ const launchIn = (home: string) => ({
 });
 
 describe("manageWorker", () => {
-  test("restart requires installation, restarts running or stopped units, and retains configuration on failure", async () => {
+  test("when an installed unit restarts, handles running or stopped units and retains configuration on failure", async () => {
     const home = await mkdtemp(join(tmpdir(), "poppet-systemd-restart-"));
     const launch = launchIn(home);
     const paths = workerPaths(launch, home);

@@ -270,7 +270,7 @@ describe("makeBrowserSignIn", () => {
     await expect(fetch(callback)).rejects.toThrow();
   });
 
-  test("without a browser, ignores mismatched pasted addresses until the callback address completes sign-in", async () => {
+  test("when pasted addresses do not match, ignores them until the callback address completes sign-in", async () => {
     const signIn = await startPasteSignIn();
     const forged = new URL(signIn.callback);
     forged.searchParams.set("state", "forged");
@@ -289,7 +289,7 @@ describe("makeBrowserSignIn", () => {
     await expect(fetch(signIn.callback)).rejects.toThrow();
   });
 
-  test("without a browser, a pasted declined address ends sign-in", async () => {
+  test("when a declined address is pasted without a browser, ends sign-in", async () => {
     const signIn = await startPasteSignIn();
     signIn.callback.searchParams.set("error", "access_denied");
     signIn.paste(signIn.callback.toString());
@@ -297,7 +297,7 @@ describe("makeBrowserSignIn", () => {
     expect(await signIn.result).toBe("denied");
   });
 
-  test("with a fixed callback port, a forwarded browser callback completes sign-in without a paste", async () => {
+  test("when a callback port is fixed, completes forwarded browser sign-in without a paste", async () => {
     const reserved = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
     const port = Number(reserved.url.port);
     await reserved.stop(true);

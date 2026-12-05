@@ -1037,7 +1037,7 @@ describe("makeCLI", () => {
     },
   );
 
-  test("with saved API keys, honors explicit provider selection and keeps logout independent", async () => {
+  test("when multiple providers have saved keys, honors provider selection and keeps logout independent", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-key-login-"));
     const environment = await configure(directory, { provider: "opencode-go" });
 

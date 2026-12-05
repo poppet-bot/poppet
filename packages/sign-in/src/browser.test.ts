@@ -19,7 +19,7 @@ describe("remoteSession", () => {
     [{}, "linux", true],
     [{ DISPLAY: ":0" }, "linux", false],
     [{ WAYLAND_DISPLAY: "wayland-0" }, "linux", false],
-  ])("for %o on %s, reports %p", (environment, platform, expected) => {
+  ])("when the input is %o on %s, reports %p", (environment, platform, expected) => {
     expect(remoteSession(environment, platform)).toBe(expected);
   });
 });

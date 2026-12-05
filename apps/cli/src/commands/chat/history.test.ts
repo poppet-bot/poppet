@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 import { readChatHistory } from "#src/commands/chat/history";
 
-test("saved tool exchanges display only user and assistant text in order", async () => {
+test("when history includes tool exchanges, shows only user and assistant text in order", async () => {
   const tool = {
     type: "tool-call",
     callId: "call",
@@ -40,7 +40,7 @@ test.each([
   "{",
   { session: { id: "saved" }, messages: [{}] },
   { session: { id: "another" }, messages: [] },
-])("rejects malformed or mismatched history %j", async (value) => {
+])("when history contains malformed or mismatched %j, rejects it", async (value) => {
   const result = await Effect.runPromise(readChatHistory(value, "saved").pipe(Effect.result));
   expect(result).toHaveProperty("failure.reason", "invalid-request");
 });

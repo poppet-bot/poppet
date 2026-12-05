@@ -29,7 +29,7 @@ const load = (environment: Record<string, string>) =>
   );
 
 describe("loadConfigSource", () => {
-  test("file settings control the host while only the data directory and secrets come from the environment", async () => {
+  test("when file and environment settings coexist, reads host settings from the file and only the data directory and secrets from the environment", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-file-config-"));
 
     try {
@@ -214,7 +214,7 @@ describe("loadConfigSource", () => {
     }
   });
 
-  test("authorization configuration rejects symlinks and files writable by other users", async () => {
+  test("when authorization configuration is symlinked or writable by other users, rejects it", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-config-permissions-"));
 
     try {

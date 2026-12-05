@@ -70,6 +70,7 @@ export default defineConfig({
       // Match @cloudflare/oxlint-config's relaxed test overrides for JSON.parse and test doubles.
       files: ["**/*.test.ts", "**/*.test.tsx"],
       rules: {
+        "poppet/require-test-condition": "error",
         "typescript/await-thenable": "off",
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-return": "off",

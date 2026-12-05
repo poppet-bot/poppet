@@ -119,7 +119,7 @@ const source: IncomingMessage = {
 };
 
 describe("telegramAdapterLayer", () => {
-  test("accepts only the owner's text in the configured chat and maps forum topics", async () => {
+  test("when text arrives in a forum topic, accepts only the configured owner and chat and maps the topic", async () => {
     const api = fakeApi([
       ownerMessage(1, {
         text: "@PoppetBot summarise this",
@@ -165,7 +165,7 @@ describe("telegramAdapterLayer", () => {
     ]);
   });
 
-  test("accepts a captioned photo and downloads its largest size", async () => {
+  test("when a photo has a caption and multiple sizes, accepts the caption and downloads the largest size", async () => {
     const api = fakeApi([
       ownerMessage(1, {
         caption: "What is this?",
@@ -199,7 +199,7 @@ describe("telegramAdapterLayer", () => {
     });
   });
 
-  test("creates, names, and renames a topic, refusing renames over an external edit", async () => {
+  test("when a topic is created, names it and permits renaming until an external edit", async () => {
     const api = fakeApi([]);
 
     const result = await run(api, (channel) =>
@@ -237,7 +237,7 @@ describe("telegramAdapterLayer", () => {
   });
 
   test.each(["-100500", "-100500:7"])(
-    "reuses conversation %s without creating or claiming its name",
+    "when conversation %s exists, reuses it without creating it or claiming its name",
     async (conversationId) => {
       const api = fakeApi([]);
 
@@ -250,7 +250,7 @@ describe("telegramAdapterLayer", () => {
     },
   );
 
-  test("reports external topic renames", async () => {
+  test("when a topic is renamed externally, reports the new name", async () => {
     const api = fakeApi([
       {
         update_id: 1,
@@ -276,7 +276,7 @@ describe("telegramAdapterLayer", () => {
     expect(result.name).toBe("Renamed by owner");
   });
 
-  test("sends to topics and rejects destinations outside the configured chat", async () => {
+  test("when a topic is addressed, sends only within the configured chat", async () => {
     const api = fakeApi([]);
 
     const result = await run(api, (channel) =>
@@ -304,7 +304,7 @@ describe("telegramAdapterLayer", () => {
     ["a server error", { error: 502 }, "uncertain", 0],
     ["a network failure", "network", "uncertain", 0],
   ] as const)(
-    "classifies %s while sending without exposing the token",
+    "when sending fails with %s, classifies the failure without exposing the token",
     async (_, reply, reason, retryAfterMs) => {
       const api = fakeApi([], new Map([["sendRichMessage", reply]]));
 
@@ -321,7 +321,7 @@ describe("telegramAdapterLayer", () => {
     },
   );
 
-  test("refuses topics when the chat is not a forum", async () => {
+  test("when the chat is not a forum, refuses topic creation", async () => {
     const api = fakeApi([], new Map([["getChat", { result: { id: -100_500, type: "group" } }]]));
 
     const error = await run(api, (channel) =>

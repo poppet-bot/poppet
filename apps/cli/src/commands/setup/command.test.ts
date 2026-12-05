@@ -325,7 +325,7 @@ const saveDiscord = (directory: string) =>
   );
 
 describe("setup", () => {
-  test("fresh setup authenticates, filters models, saves Discord privately, and installs the worker only when chosen", async () => {
+  test("when setup runs for the first time, authenticates, filters models, saves Discord privately and honors the worker choice", async () => {
     const f = await fixture();
     expect(
       await f.run([
@@ -364,7 +364,7 @@ describe("setup", () => {
     );
   });
 
-  test("reruns default to the saved provider and model and preserve skipped Discord and unrelated settings", async () => {
+  test("when setup runs again, defaults to the saved provider and model and preserves skipped settings", async () => {
     const f = await fixture();
     f.state.connected = true;
     f.state.active = true;
@@ -401,7 +401,7 @@ describe("setup", () => {
     ["only the worker", 3, [answer("y")], ["status", "restart"]],
     ["nothing", 4, [], ["status"]],
   ] as const)(
-    "a rerun can change %s without touching the provider",
+    "when a rerun changes %s, keeps the provider",
     async (_label, downs, rest, actions) => {
       const f = await fixture();
       f.state.installed = true;
@@ -416,7 +416,7 @@ describe("setup", () => {
     },
   );
 
-  test("review lists pending changes and can revise or discard them before anything is saved", async () => {
+  test("when changes are pending review, lists them and allows revision or discard before saving", async () => {
     const f = await fixture();
     expect(
       await f.run([
@@ -472,7 +472,7 @@ describe("setup", () => {
     },
   );
 
-  test("setup provider skips the rerun menu and the gateways", async () => {
+  test("when setup targets the provider, skips the rerun menu and gateways", async () => {
     const f = await fixture();
     await writeFile(f.path, JSON.stringify({ provider: "saved-provider", model: "saved-model" }));
     expect(
@@ -581,14 +581,14 @@ describe("setup", () => {
     expect(JSON.parse(await readFile(f.path, "utf8")).discord.ownerId).toBe("250");
   });
 
-  test("setup gateways fails clearly when no gateway supports interactive setup", async () => {
+  test("when no gateway supports interactive setup, explains why gateway setup cannot run", async () => {
     const f = await fixture([]);
     expect(await f.run([], "gateways")).toContain(
       "No installed gateway supports interactive setup",
     );
   });
 
-  test("editing Discord without a live check keeps the saved token and validates typed IDs", async () => {
+  test("when Discord is edited without a live check, keeps the saved token and validates typed IDs", async () => {
     const f = await fixture();
     f.state.connected = true;
     f.state.api = false;
@@ -625,7 +625,7 @@ describe("setup", () => {
   });
 
   test.each(["retry", "skip"] as const)(
-    "a rejected Discord token can be entered again or the gateway skipped (%s)",
+    "when Discord rejects a token and the owner chooses %s, retries entry or skips the gateway",
     async (choice) => {
       const f = await fixture();
 
@@ -647,7 +647,7 @@ describe("setup", () => {
   );
 
   test.each([true, false])(
-    "deselecting configured Discord removes its settings only when confirmed (%p)",
+    "when Discord is deselected with confirmation %p, removes its settings only on confirmation",
     async (remove) => {
       const f = await fixture();
       f.state.connected = true;
@@ -675,7 +675,7 @@ describe("setup", () => {
   );
 
   test.each(["cancel", "discord-cancel", "login", "catalog"])(
-    "%s stops setup without changing existing configuration",
+    "when setup stops at %s, keeps the existing configuration",
     async (failure) => {
       const f = await fixture();
 
@@ -709,7 +709,7 @@ describe("setup", () => {
     },
   );
 
-  test("broken configuration fails before prompts, authentication, or writes", async () => {
+  test("when configuration is broken, fails before prompting, authenticating or writing", async () => {
     const f = await fixture();
     await writeFile(f.path, "broken config");
     expect(await f.run([])).not.toBeNull();
@@ -718,7 +718,7 @@ describe("setup", () => {
     expect(f.actions).toEqual([]);
   });
 
-  test("a failed sign-in can be retried without restarting setup", async () => {
+  test("when sign-in fails during setup, offers a retry in the same session", async () => {
     const f = await fixture([]);
     f.state.loginFailures = 1;
     expect(await f.run([answer(), answer(), answer(), answer(), answer(), answer()])).toBeNull();
@@ -727,7 +727,7 @@ describe("setup", () => {
     expect(JSON.parse(await readFile(f.path, "utf8")).provider).toBe("first-provider");
   });
 
-  test("environment credentials still require login before worker setup", async () => {
+  test("when credentials come from the environment, requires login before worker setup", async () => {
     const f = await fixture();
     f.state.connected = true;
     f.state.source = "environment";
@@ -736,7 +736,7 @@ describe("setup", () => {
     expect(f.actions).toEqual(["status"]);
   });
 
-  test("cancelling worker startup leaves the completed configuration saved", async () => {
+  test("when worker startup is cancelled, keeps the completed configuration", async () => {
     const f = await fixture();
     expect(await f.run([answer(), answer(), answer(), answer(), answer(), []])).toContain(
       "Setup cancelled",
@@ -749,7 +749,7 @@ describe("setup", () => {
     expect(f.output.join("\n")).toContain("Saved provider first-provider");
   });
 
-  test("a running foreground worker prevents installing a second worker", async () => {
+  test("when a foreground worker is running, prevents installation of a second worker", async () => {
     const f = await fixture();
     await mkdir(join(f.directory, "store"), { mode: 0o700 });
     await Effect.runPromise(
@@ -808,7 +808,7 @@ describe("setup", () => {
     },
   );
 
-  test("Slack setup checks both tokens, takes the workspace from the token, and offers member channels", async () => {
+  test("when Slack setup checks both tokens, takes the workspace from the token and offers member channels", async () => {
     const f = await fixture(["slack"]);
     expect(
       await f.run([
@@ -836,7 +836,7 @@ describe("setup", () => {
     expect(output).not.toContain("xoxb-secret");
   });
 
-  test("Telegram setup checks the token and offers the owner and chats from recent messages", async () => {
+  test("when Telegram setup checks a token, offers the owner and chats from recent messages", async () => {
     const f = await fixture(["telegram"]);
     expect(
       await f.run([
@@ -869,7 +869,7 @@ describe("setup", () => {
   });
 
   test.each(["skip", "continue"] as const)(
-    "a rejected Telegram token can be skipped or kept unchecked with typed IDs (%s)",
+    "when a Telegram token is rejected and the owner chooses %s, skips setup or accepts typed IDs",
     async (choice) => {
       const f = await fixture(["telegram"]);
       const typed = [answer("100"), answer(), answer(), answer()];
@@ -929,7 +929,7 @@ describe("setup", () => {
     expect(f.output.join("\n")).toContain("Home gateway  matrix (unchanged)");
   });
 
-  test("with two gateways configured, setup asks for the home gateway and clears it when that gateway is removed", async () => {
+  test("when two gateways are configured, prompts for a home gateway and clears it on removal", async () => {
     const f = await fixture(["discord", "slack"]);
     f.state.connected = true;
     await saveDiscord(f.directory);

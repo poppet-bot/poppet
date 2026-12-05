@@ -20,7 +20,7 @@ import {
 import { WorkerRequestsLive } from "#src/commands/worker/requests";
 
 describe("manageApprovals", () => {
-  test("lists pending approvals with summaries and conversations, and approves or denies through the worker", async () => {
+  test("when approvals are pending, lists their summaries and conversations and routes decisions through the worker", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-cli-approvals-"));
 
     const config = Layer.succeed(AppConfig, {

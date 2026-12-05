@@ -135,7 +135,7 @@ describe("external gateway registrations", () => {
     }
   });
 
-  test("rejects missing packages, malformed exports, unsafe entry points, and conflicting IDs", async () => {
+  test("when a package is missing, malformed, unsafe or conflicts with another ID, rejects registration", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-invalid-gateway-"));
 
     try {

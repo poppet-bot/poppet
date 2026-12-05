@@ -75,7 +75,7 @@ describe.concurrent("settings.ts", () => {
     }
   });
 
-  test("setup accepts reordered flags and equals syntax", async () => {
+  test("when setup flags use equals syntax or a different order, accepts them", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-discord-flags-"));
 
     try {
@@ -143,7 +143,7 @@ describe.concurrent("settings.ts", () => {
       ],
     },
   ])(
-    "setup rejects $name without changing saved settings or exposing values",
+    "when setup receives $name, rejects it without changing saved settings or exposing values",
     async ({ args, extra }) => {
       const directory = await mkdtemp(join(tmpdir(), "poppet-discord-arguments-"));
 
@@ -184,7 +184,7 @@ describe.concurrent("settings.ts", () => {
     },
   );
 
-  test("saving preserves other settings and loading uses only the configured policy", async () => {
+  test("when a gateway policy is saved and loaded, preserves other settings and uses only that policy", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-discord-policy-"));
     const { token: _token, ...policy } = settings;
 
@@ -206,7 +206,7 @@ describe.concurrent("settings.ts", () => {
     }
   });
 
-  test("invalid configuration prevents replacing saved credentials", async () => {
+  test("when configuration is invalid, preserves saved credentials", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-discord-save-failure-"));
 
     try {
