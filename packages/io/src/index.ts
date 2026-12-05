@@ -11,7 +11,7 @@ export {
   writeFileAtomic,
 } from "#src/files";
 
-export { readBounded, readBoundedText, runBounded, type BoundedRun } from "#src/io";
+export { readBounded, readBoundedText, runBounded } from "#src/io";
 
 export { publicHttpURL, urlHostname, publicAddress, resolveAddresses } from "#src/public-url";
 
@@ -32,9 +32,6 @@ export {
   timeoutOrFail,
   timeoutSeconds,
   TimeoutSettings,
-  timeoutSettings,
-  type LimitName,
-  type TimeoutName,
 } from "#src/settings";
 
 export { textPrefix, escapeDisplayText } from "#src/text";

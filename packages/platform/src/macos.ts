@@ -4,8 +4,9 @@ import { join } from "node:path";
 
 import { Effect } from "effect";
 
-import { prepareWorkerLog, readWorkerLogs, regularFileInfo, WorkerError } from "#src/index";
-import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/index";
+import { WorkerError } from "#src/contract";
+import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/contract";
+import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
 
 export const workerPaths = (launch: WorkerLaunch, home: string) => {
@@ -42,7 +43,7 @@ const xmlText = (value: string) => {
   });
 };
 
-export const workerPlist = (launch: WorkerLaunch, home: string) => {
+const workerPlist = (launch: WorkerLaunch, home: string) => {
   const paths = workerPaths(launch, home);
 
   const environment = Array.from(launch.environment, ([key, value]) => {
@@ -71,9 +72,9 @@ export const workerPlist = (launch: WorkerLaunch, home: string) => {
 `;
 };
 
-export type Launchctl = (args: ReadonlyArray<string>, signal?: AbortSignal) => Promise<number>;
+type Launchctl = (args: ReadonlyArray<string>, signal?: AbortSignal) => Promise<number>;
 
-export const runLaunchctl: Launchctl = async (args, signal) => {
+const runLaunchctl: Launchctl = async (args, signal) => {
   const subprocess = Bun.spawn(["/bin/launchctl", ...args], {
     stdin: "ignore",
     stdout: "ignore",

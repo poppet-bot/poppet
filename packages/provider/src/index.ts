@@ -21,7 +21,6 @@ export {
   ProviderError,
   invalidRequest,
   interrupted,
-  validateRequest,
   completeModel,
   type ModelOperations,
   type ProviderOperations,
@@ -35,7 +34,6 @@ export {
   ProviderEnvironment,
   CredentialInput,
   ProviderConnection,
-  type LoginOptions,
   type ConnectionOperations,
   type ProviderRegistration,
 } from "#src/registration";

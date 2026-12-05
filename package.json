@@ -14,7 +14,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "bun --check && bun run --workspaces typecheck",
-    "lint": "oxlint --deny-warnings . && bun tools/checks/doc-paths.ts",
+    "lint": "oxlint --deny-warnings . && bun tools/checks/doc-paths.ts && bun tools/checks/package-exports.ts",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
@@ -28,7 +28,9 @@
     "@effect/tsgo": "0.74.3",
     "@oxlint/plugins": "1.96.0",
     "@types/bun": "1.4.5",
+    "effect": "4.2.0",
     "lefthook": "2.2.4",
+    "oxc-parser": "0.161.0",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
