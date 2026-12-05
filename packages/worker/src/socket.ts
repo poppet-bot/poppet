@@ -61,6 +61,7 @@ export const requestWorker = async (
   const response = await fetch(`http://localhost${route}`, {
     unix: path,
     method: "POST",
+    redirect: "error",
     body: JSON.stringify(command),
     headers: { "content-type": "application/json" },
     signal,
@@ -183,6 +184,7 @@ const isSocketLive = async (path: string, probeSeconds: number) => {
     const response = await fetch("http://localhost/", {
       unix: path,
       method: "GET",
+      redirect: "error",
       signal: AbortSignal.timeout(probeSeconds * 1000),
     });
 

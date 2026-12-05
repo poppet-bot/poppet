@@ -238,7 +238,8 @@ const maxMessageBytes = 4 * 1024 * 1024;
 
 export const fetchHTTP = boundedFetch(
   maxMessageBytes,
-  (url, init) => fetch(url, init),
+  (url, init) =>
+    fetch(url, { ...init, redirect: init?.redirect === "manual" ? "manual" : "error" }),
   16 * 1024 * 1024,
 );
 

@@ -17,7 +17,10 @@ export class GatewayInput extends Context.Service<
 /** The `fetch` that interactive setup uses for live checks, replaceable in tests. */
 export const GatewayFetch = Context.Reference<
   (url: string, init: RequestInit) => Promise<Response>
->("poppet/GatewayFetch", { defaultValue: () => (url, init) => globalThis.fetch(url, init) });
+>("poppet/GatewayFetch", {
+  defaultValue: () => (url, init) =>
+    globalThis.fetch(url, { ...init, redirect: init.redirect === "manual" ? "manual" : "error" }),
+});
 
 export interface GatewaySetupDraft {
   readonly summary: string;
