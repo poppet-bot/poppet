@@ -29,23 +29,24 @@ type Rgb = readonly [number, number, number];
 const escape = "\u001b[";
 const reset = `${escape}0m`;
 
+// R, S and M are the apricot, slate and sand edges of the mascot, face and mug.
 const baseRows: ReadonlyArray<string> = [
-  "............AAA......",
-  "........AAAAAAAA.....",
-  ".AAAAAAAAAAAAAAA.....",
-  "AAAAAAAANNNNNNNAA....",
-  ".AAAAANNNNNNNNNNA....",
-  ".AOAOANNNNNNNNNNA.H.H",
-  ".AAOAANNNNNNNNNNA.HHH",
-  ".AOAOANNNNNNNNNNA.HHH",
-  ".AAAAANNNNNNNNNAA.HH.",
-  "..OOOAAAAAAAAAAA.HH..",
-  ".OHHHO...............",
-  "COHHHOCCCCCCCCCCCC...",
-  "CCOOOCCCCC" + "CCCCCCCC...",
-  ".CCCCCCCCCCCCCCCC....",
-  "..CCCCCCCCCCCCCC.....",
-  "....CCCCCCCCCC.......",
+  ".............RRR.....",
+  ".........RRRRAAAR....",
+  "...RRRRRRAAAAAAAR....",
+  "..RAOAOAASSSSSSAR....",
+  "...RAOASSNNNNNNSAR...",
+  "...ROAOSNNNNNNNSARR.R",
+  ".RR.RAASNNNNNNNSARRHR",
+  "RAAR.RASNNNNNNNSARHHR",
+  "RA.R.RASSSSSSSSAARHR.",
+  "RA....RRAAAAAAAARRR..",
+  ".RRAAAARRAAAAAAR.....",
+  "..MMMMMMMMMMMMMMMMM..",
+  "..MCCCCCCCCCCCCCCCM..",
+  "...MCCCCCCCCCCCCCM...",
+  "....MCCCCCCCCCCCM....",
+  "......MMMMMMMMM......",
 ];
 
 type FaceOverlay = readonly [string, string, string, string, string, string];
@@ -77,6 +78,9 @@ const handHighlight: Rgb = [255, 194, 155];
 const handShadow: Rgb = [239, 152, 114];
 const navyHighlight: Rgb = [35, 50, 80];
 const navyShadow: Rgb = [22, 32, 54];
+const apricotOutline: Rgb = [220, 150, 116];
+const slateOutline: Rgb = [52, 65, 88];
+const sandOutline: Rgb = [221, 201, 175];
 const navyOutline: Rgb = [25, 36, 58];
 const creamHighlight: Rgb = [255, 246, 232];
 const creamShadow: Rgb = [235, 216, 190];
@@ -122,6 +126,18 @@ const pixelColor = (
     const ratio = Math.max(0, Math.min(1, ny * 0.85 + nx * 0.15));
 
     return lerpRgb(navyHighlight, navyShadow, ratio);
+  }
+
+  if (code === "R") {
+    return apricotOutline;
+  }
+
+  if (code === "S") {
+    return slateOutline;
+  }
+
+  if (code === "M") {
+    return sandOutline;
   }
 
   if (code === "O") {
@@ -204,7 +220,7 @@ const composeRows = (expression: MascotExpression): Array<string> => {
       const code = faceRow[column];
 
       if (code !== undefined && code !== ".") {
-        cells[6 + column] = code;
+        cells[7 + column] = code;
       }
     }
 
