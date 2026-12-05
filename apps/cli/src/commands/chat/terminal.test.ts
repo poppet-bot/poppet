@@ -10,6 +10,7 @@ import { WorkerRequestError } from "@poppet/worker";
 import { Effect, Layer, Predicate, Queue, Stream } from "effect";
 import { Locator, TestHost } from "effect/ui/testing";
 
+import type { ApprovalDecision, ParkedApproval } from "#src/commands/chat/approval";
 import type { ChatHistoryMessage } from "#src/commands/chat/history";
 import { ChatTerminalApp } from "#src/commands/chat/terminal";
 import { ChatTerminalBackend } from "#src/commands/chat/tui/backend";
@@ -20,9 +21,23 @@ import type { ChatAppProps } from "#src/commands/chat/tui/state";
 interface HarnessOptions {
   readonly props?: Partial<ChatAppProps>;
   readonly skills?: ReadonlyArray<string>;
-  readonly loadHistory?: ChatTerminalBackendService["loadHistory"];
-  readonly sendTurn?: ChatTerminalBackendService["sendTurn"];
+  readonly loadHistory?: (
+    sessionId: string,
+  ) => Effect.Effect<ReadonlyArray<ChatHistoryMessage>, { readonly message: string }>;
+  readonly waitingApproval?: ParkedApproval;
+  readonly sendTurn?: (
+    ...args: Parameters<ChatTerminalBackendService["sendTurn"]>
+  ) => Effect.Effect<ParkedApproval | null | void, { readonly message: string }>;
+  readonly decide?: ChatTerminalBackendService["decide"];
 }
+
+const waitingApproval: ParkedApproval = {
+  id: "approval-1",
+  runId: "run-1",
+  kind: "bash",
+  summary: "rm -rf build",
+  expiresAt: 5000,
+};
 
 const makeHarness = (options: HarnessOptions = {}) => {
   const sessions: Array<string> = [];
@@ -44,8 +59,13 @@ const makeHarness = (options: HarnessOptions = {}) => {
 
     const backendLayer = Layer.succeed(ChatTerminalBackend, {
       listSkills: Effect.succeed(options.skills ?? []),
-      loadHistory: options.loadHistory ?? (() => Effect.succeed([])),
-      sendTurn: options.sendTurn ?? (() => Effect.void),
+      loadHistory: (sessionId) =>
+        (options.loadHistory?.(sessionId) ?? Effect.succeed([])).pipe(
+          Effect.map((messages) => ({ messages, approval: options.waitingApproval ?? null })),
+        ),
+      sendTurn: (...args) =>
+        (options.sendTurn?.(...args) ?? Effect.void).pipe(Effect.map((parked) => parked ?? null)),
+      decide: options.decide ?? (() => Effect.succeed("Approved.")),
       diagnostics: Stream.fromQueue(diagnostics),
       onSession: (id) => {
         sessions.push(id);
@@ -75,7 +95,7 @@ describe("ChatTerminalApp", () => {
           const harness = yield* makeHarness({
             skills: ["peer-review", "review", "revise"],
             sendTurn: (command, onSession) => {
-              submitted.push(command.text);
+              submitted.push(command.action === "resume" ? "" : command.text);
 
               return onSession("session-1");
             },
@@ -430,6 +450,140 @@ describe("ChatTerminalApp", () => {
     },
   );
 
+  test.each([
+    ["/approve", { action: "approve", always: false }, "Approved."],
+    ["/approve-always", { action: "approve", always: true }, "Approved and saved rule: rm"],
+    ["/deny", { action: "deny", always: false }, "Denied. Nothing was executed."],
+  ] as const)(
+    "when a turn waits for approval, holds the queue and %s decides and resumes the run",
+    async (typed, expected, outcome) => {
+      const commands: Array<ChatTurnRequest> = [];
+      const decisions: Array<ApprovalDecision> = [];
+      const resumed = Promise.withResolvers<void>();
+      const drained = Promise.withResolvers<void>();
+
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* makeHarness({
+              props: { initialWidth: 70, initialHeight: 28 },
+              sendTurn: (command, onSession, output) =>
+                Effect.gen(function* () {
+                  commands.push(command);
+                  yield* onSession("session-1");
+
+                  if (command.action === "resume") {
+                    yield* output.answer("Ran it");
+                    resumed.resolve();
+
+                    return null;
+                  }
+
+                  if (commands.length > 1) {
+                    drained.resolve();
+
+                    return null;
+                  }
+
+                  return waitingApproval;
+                }),
+              decide: (decision) =>
+                Effect.sync(() => {
+                  decisions.push(decision);
+
+                  return outcome;
+                }),
+            });
+
+            const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+              width: 70,
+              height: 28,
+              renderables: markdownRenderables(false),
+            }).pipe(Effect.provide(harness.backendLayer));
+
+            yield* app.typeText("Clean the build");
+            yield* app.pressEnter;
+            yield* app.settle;
+            yield* app.typeText("Next");
+            yield* app.pressEnter;
+            yield* app.settle;
+
+            const waitingFrame = yield* app.render;
+            expect(waitingFrame).toContain("Command needs approval");
+            expect(waitingFrame).toContain("rm -rf build");
+            expect(waitingFrame).toContain("/approve · /approve-always · /deny");
+            expect(waitingFrame).toContain("Waiting for approval");
+            expect(waitingFrame).toContain("1. Next");
+            expect(commands).toHaveLength(1);
+
+            yield* app.typeText(typed);
+            yield* app.pressEnter;
+            yield* Effect.promise(() => resumed.promise);
+            yield* Effect.promise(() => drained.promise);
+            yield* app.settle;
+
+            const finalFrame = yield* app.render;
+            expect(decisions).toEqual([{ id: "approval-1", ...expected }]);
+            expect(commands).toEqual([
+              { action: "new", text: "Clean the build" },
+              { action: "resume", runId: "run-1" },
+              { action: "send", id: "session-1", text: "Next" },
+            ]);
+            expect(finalFrame).toContain(outcome);
+            expect(finalFrame).toContain("Ran it");
+            expect(finalFrame).not.toContain("needs approval");
+          }),
+        ),
+      );
+    },
+  );
+
+  test("when a reopened session waits on an approval that has ended, reports it and pauses the queue", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            props: { sessionId: "session-1", initialWidth: 70, initialHeight: 28 },
+            waitingApproval,
+            decide: () =>
+              Effect.fail(
+                new WorkerRequestError({ message: "This approval has already ended (expired)." }),
+              ),
+          });
+
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 70,
+            height: 28,
+            renderables: markdownRenderables(false),
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* app.settle;
+          expect(yield* app.render).toContain("Command needs approval");
+
+          yield* app.typeText("/appr");
+          yield* app.settle;
+          expect(yield* app.render).toContain("› /approve");
+          expect(yield* app.render).toContain("/approve-always");
+          yield* app.pressKey("u", { ctrl: true });
+
+          yield* app.typeText("/approve");
+          yield* app.pressEnter;
+          yield* app.settle;
+
+          const failedFrame = yield* app.render;
+          expect(failedFrame).toContain("This approval has already ended (expired).");
+          expect(failedFrame).toContain("Queue paused");
+          expect(failedFrame).not.toContain("needs approval");
+
+          yield* app.typeText("/deny");
+          yield* app.pressEnter;
+          yield* app.settle;
+          expect(yield* app.render).toContain("No action is waiting for approval.");
+        }),
+      ),
+    );
+  });
+
   test("when typing Shift+Enter, pasting multiline text, and recalling history, preserves newlines and drafts", async () => {
     const submitted: Array<string> = [];
 
@@ -440,7 +594,7 @@ describe("ChatTerminalApp", () => {
             props: { initialWidth: 70, initialHeight: 24 },
             sendTurn: (command, onSession, output) =>
               Effect.gen(function* () {
-                submitted.push(command.text);
+                submitted.push(command.action === "resume" ? "" : command.text);
                 yield* onSession("session-1");
                 yield* output.answer("ok");
               }),
@@ -890,7 +1044,7 @@ let interrupted = false;
 await Effect.runPromise(
   runChatTerminal({
     sessionId: ${JSON.stringify(mode === "empty" ? undefined : "saved-session")},
-    loadHistory: () => Effect.succeed([]),
+    loadHistory: () => Effect.succeed({ messages: [], approval: null }),
     send: (_command, onSession, output) =>
       Effect.gen(function* () {
         yield* onSession("saved-session");
@@ -1003,7 +1157,7 @@ const customConsole = Object.assign({}, console, {
 
 const outcome = await Effect.runPromise(
   runChatTerminal({
-    loadHistory: () => Effect.succeed([]),
+    loadHistory: () => Effect.succeed({ messages: [], approval: null }),
     send: (_command, onSession) =>
       Effect.gen(function* () {
         yield* onSession("saved-session");

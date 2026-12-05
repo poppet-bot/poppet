@@ -14,6 +14,12 @@ const commands: ReadonlyArray<Candidate> = [
   { name: "/queue", description: "Manage queued messages", argument: "optional" },
 ];
 
+const approvalCommands: ReadonlyArray<Candidate> = [
+  { name: "/approve", description: "Run the waiting action once" },
+  { name: "/approve-always", description: "Run it and save a rule for similar actions" },
+  { name: "/deny", description: "Refuse the waiting action" },
+];
+
 const queueActions = (model: ChatAppModel): Array<Candidate> => [
   ...(model.queue.length > 0
     ? [
@@ -65,7 +71,13 @@ const completionTarget = (model: ChatAppModel) => {
   const command = commandTarget(/^\s*(\/[a-z]*)(?=\s|$)/du, draft, cursor);
 
   if (command && command.query !== "") {
-    return { ...command, candidates: commands };
+    return {
+      ...command,
+      candidates:
+        model.phase === "waiting" && model.approval !== null
+          ? [...approvalCommands, ...commands]
+          : commands,
+    };
   }
 
   if (/^\s*\/queue(?:\s|$)/u.test(draft)) {

@@ -327,6 +327,15 @@ without a queue.
   message queue that pauses after a failed turn until `/queue retry` or
   `/queue resume`). `NO_COLOR` turns off styling and omits the mascot; terminals
   with fewer than 256 colours omit the mascot too.
+- The TUI sends turns with `approvals: true`, so a command or MCP action that
+  needs owner approval parks the run with requester `{ "surface": "cli" }`
+  instead of failing. The approval panel shows the request; queued messages wait.
+  `/approve`, `/approve-always`, and `/deny` record the decision and resume the
+  run (`action: "resume"`) in the same transcript. If the approval has already
+  ended, the error is shown and the queue pauses. Quitting leaves the run
+  waiting, and reopening the session with `poppet chat <session>` shows the
+  approval again until it expires. `chat new`, `chat send`, and the `TERM=dumb`
+  prompt still refuse such actions.
 - `prompt.ts` provides the `TERM=dumb` single-line `You>` fallback and the
   streaming status output used by `chat new`.
 - `mascot.ts` produces structured colour spans for the welcome banner.

@@ -5,18 +5,20 @@ import { AgentError } from "@poppet/agent";
 import { Console, Effect, Layer, Queue, Stream } from "effect";
 import { Component, Head, Subscription } from "effect/ui";
 
+import type { ApprovalDecision, ParkedApproval } from "#src/commands/chat/approval";
 import type { ChatWriter } from "#src/commands/chat/chat";
-import type { ChatHistoryMessage } from "#src/commands/chat/history";
 import { pickMascotExpression } from "#src/commands/chat/mascot";
 import type { MascotExpression } from "#src/commands/chat/mascot";
 import {
   ChatTerminalBackend,
   LoadChatHistory,
   LoadSkillNames,
+  ResolveApproval,
   SendChatTurn,
 } from "#src/commands/chat/tui/backend";
 import type {
   ChatTerminalBackendService,
+  ChatTerminalHistory,
   ChatTurnOutput,
   ChatTurnRequest,
 } from "#src/commands/chat/tui/backend";
@@ -126,6 +128,13 @@ const ChatTerminalAppBase = OpenTui.component({
         );
       }
 
+      if (result.answer !== undefined && result.model.sessionId !== null) {
+        return $.set(result.model).run(
+          ResolveApproval.make({ sessionId: result.model.sessionId, ...result.answer }),
+          scrollTranscriptToBottom(),
+        );
+      }
+
       return $.set(result.model);
     },
     RecalledHistory: ($, { direction }) =>
@@ -139,8 +148,8 @@ const ChatTerminalAppBase = OpenTui.component({
     FinishedScroll: ($) => $.model,
     Resized: ($, { width, height }) => $.evolve({ width, height }),
     TickedActivity: ($) => $.evolve({ activityFrame: (frame) => frame + 1 }),
-    LoadedHistory: ($, { messages }) => {
-      const result = applyLoadedHistory($.model, messages);
+    LoadedHistory: ($, { messages, approval }) => {
+      const result = applyLoadedHistory($.model, messages, approval);
 
       if (result.turn !== null) {
         return $.set(result.model).run(
@@ -203,6 +212,13 @@ const ChatTerminalAppBase = OpenTui.component({
 
       return $.set(dispatched.model);
     },
+    ParkedTurn: ($, { approval }) =>
+      $.set({
+        ...$.model,
+        messages: finishStreamingMessages($.model.messages),
+        approval,
+        phase: "waiting",
+      }).run(scrollTranscriptToBottom()),
     FailedTurn: ($, { message, fatal }) => {
       const finishedMessages = finishStreamingMessages($.model.messages);
 
@@ -333,22 +349,33 @@ const ChatTerminalAppBase = OpenTui.component({
 
 export const ChatTerminalApp = ChatTerminalAppBase.pipe(
   Component.provide(
-    Layer.mergeAll(LoadChatHistory.layer, LoadSkillNames.layer, SendChatTurn.layer),
+    Layer.mergeAll(
+      LoadChatHistory.layer,
+      LoadSkillNames.layer,
+      SendChatTurn.layer,
+      ResolveApproval.layer,
+    ),
   ),
 );
 
-export interface RunChatTerminalOptions<E extends { readonly message: string }, R> {
+type Failure = { readonly message: string };
+
+export interface RunChatTerminalOptions<
+  E extends Failure,
+  R,
+  EH extends Failure = E,
+  ED extends Failure = E,
+> {
   readonly sessionId?: string | undefined;
   readonly skill?: string | undefined;
   readonly send: (
     command: ChatTurnRequest,
     onSession: ChatWriter,
     output: ChatTurnOutput,
-  ) => Effect.Effect<void, E, R>;
+  ) => Effect.Effect<ParkedApproval | null, E, R>;
   readonly listSkills?: Effect.Effect<ReadonlyArray<string>, never, R>;
-  readonly loadHistory: (
-    sessionId: string,
-  ) => Effect.Effect<ReadonlyArray<ChatHistoryMessage>, E, R>;
+  readonly loadHistory: (sessionId: string) => Effect.Effect<ChatTerminalHistory, EH, R>;
+  readonly decide: (decision: ApprovalDecision) => Effect.Effect<string, ED, R>;
   readonly color?: boolean | undefined;
   readonly richColor?: boolean | undefined;
   readonly expression?: MascotExpression | undefined;
@@ -356,14 +383,16 @@ export interface RunChatTerminalOptions<E extends { readonly message: string }, 
 
 const ignoreWriteError = () => {};
 
-const writeExitSummary = (sessionId: string | undefined) => {
+const writeExitSummary = (sessionId: string | undefined, waiting: boolean) => {
   process.stdout.on("error", ignoreWriteError);
 
   try {
     process.stdout.write(
       sessionId === undefined
         ? "Chat closed. No session was created.\n"
-        : `Resume this session with:\n  poppet chat ${sessionId}\n`,
+        : waiting
+          ? `An action is waiting for approval. Reopen this session to approve or deny it:\n  poppet chat ${sessionId}\n`
+          : `Resume this session with:\n  poppet chat ${sessionId}\n`,
     );
   } catch {
     // The PTY may have hung up before the summary is written.
@@ -392,9 +421,14 @@ const makeDiagnosticConsole = (
   });
 };
 
-export const runChatTerminal = <E extends { readonly message: string }, R>(
-  options: RunChatTerminalOptions<E, R>,
-): Effect.Effect<void, E | AgentError, R> =>
+export const runChatTerminal = <
+  E extends Failure,
+  R,
+  EH extends Failure = E,
+  ED extends Failure = E,
+>(
+  options: RunChatTerminalOptions<E, R, EH, ED>,
+): Effect.Effect<void, E | EH | ED | AgentError, R> =>
   Effect.gen(function* () {
     if (options.sessionId !== undefined && options.skill !== undefined) {
       return yield* Effect.fail(
@@ -411,33 +445,49 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
     const diagnosticConsole = makeDiagnosticConsole(baseConsole, diagnosticQueue);
 
     let lastSessionId = options.sessionId;
-    let lastBackendError: E | AgentError | undefined;
-    let fatalError: E | AgentError | undefined;
+    let waiting = false;
+    let lastBackendError: E | EH | ED | AgentError | undefined;
+    let fatalError: E | EH | ED | AgentError | undefined;
 
     const color = options.color ?? !process.env.NO_COLOR;
     const richColor = options.richColor ?? (color && (process.stdout.hasColors?.(256) ?? false));
 
+    const run = <A, F extends E | EH | ED>(effect: Effect.Effect<A, F, R>) =>
+      effect.pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            lastBackendError = error;
+          }),
+        ),
+        Effect.provideService(Console.Console, diagnosticConsole),
+        Effect.provide(services),
+      );
+
     const backend: ChatTerminalBackendService = {
       listSkills: (options.listSkills ?? Effect.succeed([])).pipe(Effect.provide(services)),
       loadHistory: (sessionId) =>
-        options.loadHistory(sessionId).pipe(
-          Effect.tapError((error) =>
+        run(options.loadHistory(sessionId)).pipe(
+          Effect.tap((history) =>
             Effect.sync(() => {
-              lastBackendError = error;
+              waiting = history.approval !== null;
             }),
           ),
-          Effect.provideService(Console.Console, diagnosticConsole),
-          Effect.provide(services),
         ),
       sendTurn: (command, onSession, output) =>
-        options.send(command, onSession, output).pipe(
-          Effect.tapError((error) =>
+        run(options.send(command, onSession, output)).pipe(
+          Effect.tap((approval) =>
             Effect.sync(() => {
-              lastBackendError = error;
+              waiting = approval !== null;
             }),
           ),
-          Effect.provideService(Console.Console, diagnosticConsole),
-          Effect.provide(services),
+        ),
+      decide: (decision) =>
+        run(options.decide(decision)).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              waiting = false;
+            }),
+          ),
         ),
       diagnostics: Stream.fromQueue(diagnosticQueue),
       onSession: (id) => {
@@ -479,11 +529,11 @@ export const runChatTerminal = <E extends { readonly message: string }, R>(
 
     if (fatalError !== undefined) {
       if (lastSessionId !== undefined) {
-        writeExitSummary(lastSessionId);
+        writeExitSummary(lastSessionId, waiting);
       }
 
       return yield* Effect.fail(fatalError);
     }
 
-    writeExitSummary(lastSessionId);
+    writeExitSummary(lastSessionId, waiting);
   });

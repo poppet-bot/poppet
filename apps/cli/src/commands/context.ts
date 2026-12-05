@@ -4,6 +4,7 @@ import type { ProviderRegistration } from "@poppet/provider";
 import { workerSocketPath } from "@poppet/worker";
 import { Effect, Layer } from "effect";
 
+import type { ParkedApproval } from "#src/commands/chat/approval";
 import type { ChatSubmission, ChatWriter, ChatReasoningWriter } from "#src/commands/chat/chat";
 import type { readChatLine } from "#src/commands/chat/prompt";
 import { MessagingWorkerLive, validateGateways } from "#src/commands/gateway/gateways";
@@ -40,7 +41,7 @@ export const createCLIContext = (
 
   const throughWorker = <E>(
     command: ChatSubmission,
-    local: Effect.Effect<void, E>,
+    local: Effect.Effect<ParkedApproval | null, E>,
     onSession: ChatWriter = () => Effect.void,
     output?: {
       readonly answer: ChatWriter;
@@ -60,9 +61,7 @@ export const createCLIContext = (
         output?.announce,
       );
 
-      if (!handled) {
-        yield* local;
-      }
+      return handled === null ? yield* local : handled.parked;
     }).pipe(Effect.provide(runtime.config));
 
   const queryWorker = <A, E>(query: WorkerQuery, local: Effect.Effect<A, E>) =>
