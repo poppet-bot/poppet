@@ -13,6 +13,7 @@ import { Provider, ProviderConnection, invalidRequest } from "@poppet/provider";
 import type { ModelDescription, ModelRequest, ProviderRegistration } from "@poppet/provider";
 import { requestWorker, workerSocketPath } from "@poppet/worker";
 import {
+  Clock,
   ConfigProvider,
   Console,
   Effect,
@@ -28,6 +29,8 @@ import { TestClock } from "effect/testing";
 import { makeCLI } from "#src/cli";
 import { readChatLine } from "#src/commands/chat/prompt";
 import { openWorkerLog } from "#src/commands/worker/log";
+
+import { permitWaiters } from "../../../../../tools/testing/permit-waiters";
 
 const description: ModelDescription = {
   provider: "chat-provider",
@@ -318,7 +321,7 @@ const fixture = async (registeredChannels?: ReadonlyArray<GatewayRegistration>) 
     clock,
     program,
     invoke: (args: ReadonlyArray<string>) => Effect.runPromise(program(args)),
-    startWorker: async (consoleOutput = output) => {
+    startWorker: async (consoleOutput = output, waiters?: ReturnType<typeof permitWaiters>) => {
       const args = ["worker", "run"];
 
       const started = Promise.withResolvers<void>();
@@ -333,7 +336,8 @@ const fixture = async (registeredChannels?: ReadonlyArray<GatewayRegistration>) 
         },
       });
 
-      const worker = clock.runFork(program(args, readChatLine, watched));
+      const run = program(args, readChatLine, watched);
+      const worker = clock.runFork(waiters ? waiters.observe(run) : run);
 
       try {
         await Effect.runPromise(
@@ -1616,10 +1620,21 @@ describe.concurrent("chat.ts", () => {
         socket.once("connect", resolve);
         socket.once("error", reject);
       });
+      const reading = Promise.withResolvers<void>();
+      let response = "";
+      socket.setEncoding("utf8").on("data", (chunk: string) => {
+        response += chunk;
+
+        if (response.includes("100 Continue\r\n\r\n")) {
+          reading.resolve();
+        }
+      });
       socket.write(
-        "POST /v1/commands HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
+        "POST /v1/commands HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 100\r\n\r\n{",
       );
-      await Effect.runPromise(Effect.sleep("50 millis"));
+      await Effect.runPromise(
+        Effect.promise(() => reading.promise).pipe(Effect.timeout("2 seconds")),
+      );
       const stopping = Effect.runPromise(Fiber.interrupt(worker)).then(() => true);
 
       const stopped = await Promise.race([
@@ -1877,7 +1892,8 @@ describe.concurrent("chat.ts", () => {
   test("when a chat disconnects, releases the runner for queued chat and scheduled work", async () => {
     const chat = await fixture();
     await chat.configure({ chat: { maxConcurrentRequests: 1 } });
-    const worker = await chat.startWorker();
+    const waiters = permitWaiters(2);
+    const worker = await chat.startWorker(undefined, waiters);
     chat.state.hold = true;
     const first = Effect.runFork(chat.program(["chat", "new", "Interrupted"]));
 
@@ -1890,16 +1906,18 @@ describe.concurrent("chat.ts", () => {
         }).pipe(Effect.timeout("2 seconds")),
       );
       const second = Effect.runFork(chat.program(["chat", "new", "Queued"]));
+      const due = await chat.clock.runPromise(Clock.currentTimeMillis);
       await chat.invoke([
         "tasks",
         "add",
         "--json",
         "Scheduled",
         "--at",
-        new Date(Date.now()).toISOString(),
+        new Date(due).toISOString(),
         "Scheduled request",
       ]);
-      await Effect.runPromise(Effect.sleep("50 millis"));
+      await chat.clock.runPromise(TestClock.adjust("1 second"));
+      await waiters.ready;
       expect(chat.requests).toHaveLength(1);
       expect(chat.chunks).toContain("An");
       expect(chat.state.peak).toBe(1);

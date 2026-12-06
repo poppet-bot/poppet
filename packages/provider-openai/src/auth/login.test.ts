@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { Effect, Fiber, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Redacted } from "effect";
 
 import { ChatGPTAuth } from "#src/auth/service";
 import { createHarness, login, status, verify } from "#src/test/fixtures/chatgpt";
@@ -177,11 +177,17 @@ describe.concurrent("loginWorkflow", () => {
         Effect.gen(function* () {
           const auth = yield* ChatGPTAuth;
 
+          const awaitingPaste = yield* Deferred.make<void>();
+
           const waiting = yield* auth
-            .login({ noBrowser: true, callbackPort: null, paste: Effect.never })
+            .login({
+              noBrowser: true,
+              callbackPort: null,
+              paste: Deferred.succeed(awaitingPaste, undefined).pipe(Effect.andThen(Effect.never)),
+            })
             .pipe(Effect.forkChild);
 
-          yield* Effect.sleep("20 millis");
+          yield* Deferred.await(awaitingPaste);
 
           const current = yield* status.pipe(
             Effect.timeoutOrElse({

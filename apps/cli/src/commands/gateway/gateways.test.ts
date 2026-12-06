@@ -79,6 +79,7 @@ describe("superviseAdapter", () => {
           started.push(yield* Clock.currentTimeMillis);
 
           if (started.length === 11) {
+            // oxlint-disable-next-line poppet/no-fixed-test-wait -- TestClock advances the adapter through its recovery window.
             yield* Effect.sleep("10 minutes");
           }
 

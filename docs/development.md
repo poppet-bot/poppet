@@ -136,6 +136,11 @@ limits and timeouts, `poppet/require-fetch-redirect` requires an explicit
 `poppet/use-shared-text` requires the shared helpers for surrogate-safe
 prefixes and approval text escaping. `poppet/require-test-condition` requires
 test names to follow `when <condition>, <expected result>`.
+`poppet/no-fixed-test-wait` flags fixed sleeps in tests, including literal
+subprocess scripts passed to `--eval`. Await the fixture event. For state that
+can only be observed, pass a condition name and a predicate to
+`waitForCondition` in `tools/testing/wait-for-condition.ts`. Before checking
+that work is still queued, establish that it reached the queue.
 Vendored code and agent tooling are excluded from linting and formatting.
 
 ## Source layout

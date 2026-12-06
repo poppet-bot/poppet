@@ -189,6 +189,7 @@ describe("Telegram approval adapter", () => {
         pending = [];
 
         if (batch.length === 0) {
+          // oxlint-disable-next-line poppet/no-fixed-test-wait -- Model an empty Telegram long poll.
           await Bun.sleep(20);
         }
 

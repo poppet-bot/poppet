@@ -15,6 +15,8 @@ import { defaultPolicy } from "#src/settings";
 import type { ChatPolicy } from "#src/settings";
 import { agentHarness, gatedStream } from "#src/test/harness";
 
+import { forkWaitingForPermit } from "../../../tools/testing/permit-waiters";
+
 const thinkingText = (line: string): string => {
   const value = line.slice(line.indexOf(" text=") + " text=".length);
 
@@ -1013,13 +1015,6 @@ const gatedModel = () => {
   return { gate, resolve: () => Effect.succeed({ description, stream }) };
 };
 
-const settle = Effect.promise(
-  () =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 50);
-    }),
-);
-
 describe.concurrent("Agent request permits", () => {
   test("when sessions differ, runs up to the limit at once and starts a waiter when a slot frees", async () => {
     const model = gatedModel();
@@ -1035,13 +1030,21 @@ describe.concurrent("Agent request permits", () => {
             store.createSession("test-provider", "test-model"),
           );
 
-          const fibers = yield* Effect.forEach(sessions, (session, index) =>
-            Stream.runDrain(agent.send(session.id, ["A", "B", "C"][index]!)).pipe(Effect.forkChild),
+          const first = yield* Stream.runDrain(agent.send(sessions[0]!.id, "A")).pipe(
+            Effect.forkChild,
+          );
+
+          const second = yield* Stream.runDrain(agent.send(sessions[1]!.id, "B")).pipe(
+            Effect.forkChild,
           );
 
           yield* Deferred.await(model.gate("A").entered);
           yield* Deferred.await(model.gate("B").entered);
-          yield* settle;
+
+          const third = yield* forkWaitingForPermit(
+            Stream.runDrain(agent.send(sessions[2]!.id, "C")),
+          );
+
           expect(yield* Deferred.isDone(model.gate("C").entered)).toBe(false);
           expect(yield* store.runs(sessions[2]!.id)).toEqual([]);
 
@@ -1049,7 +1052,7 @@ describe.concurrent("Agent request permits", () => {
           yield* Deferred.await(model.gate("C").entered);
           yield* Deferred.succeed(model.gate("A").release, undefined);
           yield* Deferred.succeed(model.gate("C").release, undefined);
-          yield* Fiber.joinAll(fibers);
+          yield* Fiber.joinAll([first, second, third]);
 
           for (const session of sessions) {
             expect((yield* store.runs(session.id)).map((run) => run.status)).toEqual(["completed"]);
@@ -1075,11 +1078,9 @@ describe.concurrent("Agent request permits", () => {
           const first = yield* Stream.runDrain(agent.send(busy.id, "First")).pipe(Effect.forkChild);
           yield* Deferred.await(model.gate("First").entered);
 
-          const second = yield* Stream.runDrain(agent.send(busy.id, "Second")).pipe(
-            Effect.forkChild,
+          const second = yield* forkWaitingForPermit(
+            Stream.runDrain(agent.send(busy.id, "Second")),
           );
-
-          yield* settle;
 
           const unrelated = yield* Stream.runDrain(agent.send(other.id, "Other")).pipe(
             Effect.forkChild,
@@ -1125,15 +1126,14 @@ describe.concurrent("Agent request permits", () => {
           const first = yield* Stream.runDrain(agent.send(busy.id, "First")).pipe(Effect.forkChild);
           yield* Deferred.await(model.gate("First").entered);
 
-          const sameSession = yield* Stream.runDrain(agent.send(busy.id, "Same")).pipe(
-            Effect.forkChild,
+          const sameSession = yield* forkWaitingForPermit(
+            Stream.runDrain(agent.send(busy.id, "Same")),
           );
 
-          const otherSession = yield* Stream.runDrain(agent.send(other.id, "Other")).pipe(
-            Effect.forkChild,
+          const otherSession = yield* forkWaitingForPermit(
+            Stream.runDrain(agent.send(other.id, "Other")),
           );
 
-          yield* settle;
           yield* Fiber.interrupt(sameSession);
           yield* Fiber.interrupt(otherSession);
           yield* Deferred.succeed(model.gate("First").release, undefined);

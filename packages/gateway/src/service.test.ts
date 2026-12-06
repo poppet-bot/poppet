@@ -41,6 +41,9 @@ import { chunks } from "#src/pipeline/replies";
 import { GatewayRepository, GatewayRepositoryLive, TaskDeliveriesLive } from "#src/repository";
 import { Gateway, GatewayLive } from "#src/service";
 
+import { forkWaitingForPermit } from "../../../tools/testing/permit-waiters";
+import { waitForCondition } from "../../../tools/testing/wait-for-condition";
+
 const quietConsole: Console.Console = { ...console, log: () => undefined, error: () => undefined };
 
 const message = (
@@ -3364,27 +3367,6 @@ describe("conversationNaming", () => {
   });
 });
 
-const pause = (millis: number) =>
-  Effect.promise(
-    () =>
-      new Promise((resolve) => {
-        setTimeout(resolve, millis);
-      }),
-  );
-
-const until = <E, R>(check: Effect.Effect<boolean, E, R>) =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < 600; attempt++) {
-      if (yield* check) {
-        return;
-      }
-
-      yield* pause(5);
-    }
-
-    return yield* Effect.die("Timed out waiting for the gateway");
-  });
-
 const inboxStates = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -3395,7 +3377,8 @@ const inboxStates = Effect.gen(function* () {
 });
 
 const settledInbox = (...ids: ReadonlyArray<string>) =>
-  until(
+  waitForCondition(
+    `inbox items ${ids.join(", ")} to settle`,
     inboxStates.pipe(
       Effect.map((states) =>
         ids.every((id) => ["completed", "cancelled", "failed"].includes(states[id] ?? "")),
@@ -3423,12 +3406,12 @@ describe.concurrent("Gateway concurrent requests", () => {
 
           yield* Deferred.await(model.gate("A1").entered);
           yield* Deferred.await(model.gate("B1").entered);
-          yield* pause(50);
+          expect(yield* inboxStates).toMatchObject({ c1: "queued", a2: "queued" });
           expect([yield* entered("C1"), yield* entered("A2")]).toEqual([false, false]);
 
           yield* release("B1");
           yield* Deferred.await(model.gate("C1").entered);
-          yield* pause(50);
+          expect(yield* inboxStates).toMatchObject({ a2: "queued" });
           expect(yield* entered("A2")).toBe(false);
 
           yield* release("A1");
@@ -3524,11 +3507,10 @@ describe.concurrent("Gateway concurrent requests", () => {
             "thread-a",
           );
 
-          const cli = yield* Stream.runDrain((yield* Agent).send(session!, "CLI")).pipe(
-            Effect.forkChild,
+          const cli = yield* forkWaitingForPermit(
+            Stream.runDrain((yield* Agent).send(session!, "CLI")),
           );
 
-          yield* pause(50);
           expect(yield* Deferred.isDone(model.gate("CLI").entered)).toBe(false);
 
           yield* Deferred.succeed(model.gate("A1").release, undefined);
@@ -3655,7 +3637,10 @@ describe.concurrent("Gateway concurrent requests", () => {
           yield* TestClock.adjust("0 millis");
           yield* gateway.accept(message("a1", "thread-a", "a"));
           yield* gateway.accept(message("b1", "thread-b", "b"));
-          yield* until(Effect.sync(() => prompts.size === 2));
+          yield* waitForCondition(
+            "both approval prompts",
+            Effect.sync(() => prompts.size === 2),
+          );
 
           yield* gateway.accept(
             message("wrong", "thread-a", `/approve ${prompts.get("thread-b")}`),
