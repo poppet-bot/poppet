@@ -343,6 +343,10 @@ without a queue.
   runs, without calling the provider or replaying tools.
 
 In the rich terminal, type `/` at the start of a draft to list chat commands.
+After `/attach `, the menu lists directories and files in the typed path
+(supporting relative paths, absolute paths, and `~/`, hiding dotfiles unless the
+segment starts with `.`). Completing a directory inserts its trailing `/` and
+lists its contents; completing a file dismisses the menu so Enter attaches it.
 After `/queue `, the suggestions reflect the current queue: `remove` when
 messages are queued, and `retry` or `resume` after a failed turn. Type `$` in a
 message to complete a local skill name, including manual-only skills. Skill

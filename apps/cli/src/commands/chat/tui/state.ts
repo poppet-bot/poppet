@@ -62,6 +62,16 @@ const HistoryEntrySchema = Schema.Struct({
 
 export type HistoryEntry = typeof HistoryEntrySchema.Type;
 
+const PathEntrySchema = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Literals(["directory", "file"]),
+});
+
+const PathCompletionSchema = Schema.Struct({
+  directory: Schema.String,
+  entries: Schema.Array(PathEntrySchema),
+});
+
 const ChatPhaseSchema = Schema.Literals([
   "idle",
   "loading",
@@ -92,6 +102,7 @@ export const ChatAppModelSchema = Schema.Struct({
   completionIndex: Schema.Number,
   dismissedCursor: Schema.NullOr(Schema.Number),
   skillNames: Schema.NullOr(Schema.Array(Schema.String)),
+  pathCompletion: Schema.NullOr(PathCompletionSchema),
   history: Schema.Array(Schema.String),
   historyIndex: Schema.Number,
   savedDraft: Schema.String,
@@ -115,6 +126,10 @@ export const ChatAppMessage = UiSchema.TaggedEnum({
   DismissedCompletion: {},
   AcceptedCompletion: {},
   LoadedSkillNames: { names: Schema.Array(Schema.String) },
+  LoadedPathEntries: {
+    directory: Schema.String,
+    entries: Schema.Array(PathEntrySchema),
+  },
   SubmittedDraft: { value: Schema.String },
   RecalledHistory: { direction: Schema.Literals([-1, 1]) },
   ScrolledTranscript: { delta: Schema.Number },
@@ -163,6 +178,7 @@ export const initialModel = (props: ChatAppProps): ChatAppModel => {
     completionIndex: 0,
     dismissedCursor: null,
     skillNames: null,
+    pathCompletion: null,
     history: [],
     historyIndex: 0,
     savedDraft: "",
@@ -297,6 +313,7 @@ export const submitDraft = (model: ChatAppModel, value: string): DraftSubmission
     ...model,
     dismissedCursor: null,
     completionIndex: 0,
+    pathCompletion: null,
     history,
     historyIndex: history.length,
     savedDraft: "",

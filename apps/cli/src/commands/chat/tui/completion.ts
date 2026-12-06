@@ -6,6 +6,7 @@ interface Candidate {
   readonly name: string;
   readonly description?: string;
   readonly argument?: "required" | "optional";
+  readonly continue?: boolean;
 }
 
 const commands: ReadonlyArray<Candidate> = [
@@ -66,6 +67,32 @@ const commandTarget = (pattern: RegExp, draft: string, cursor: number) => {
   return { start, end, query: draft.slice(start, cursor) };
 };
 
+export const attachPathTarget = (draft: string, cursor: number) => {
+  const span = /^\s*\/attach[ \t]+([^\n]*)$/du.exec(draft)?.indices?.[1];
+
+  if (!span) {
+    return undefined;
+  }
+
+  const [pathStart, end] = span;
+
+  if (cursor < pathStart || cursor > end) {
+    return undefined;
+  }
+
+  const beforeCursor = draft.slice(pathStart, cursor);
+  const slash = beforeCursor.lastIndexOf("/");
+  const directory = slash >= 0 ? beforeCursor.slice(0, slash + 1) : "";
+  const query = slash >= 0 ? beforeCursor.slice(slash + 1) : beforeCursor;
+
+  return {
+    start: pathStart + directory.length,
+    end,
+    directory,
+    query,
+  };
+};
+
 const completionTarget = (model: ChatAppModel) => {
   const { draft, cursor } = model;
   const command = commandTarget(/^\s*(\/[a-z]*)(?=\s|$)/du, draft, cursor);
@@ -73,6 +100,7 @@ const completionTarget = (model: ChatAppModel) => {
   if (command && command.query !== "") {
     return {
       ...command,
+      caseInsensitive: false,
       candidates:
         model.phase === "waiting" && model.approval !== null
           ? [...approvalCommands, ...commands]
@@ -83,7 +111,37 @@ const completionTarget = (model: ChatAppModel) => {
   if (/^\s*\/queue(?:\s|$)/u.test(draft)) {
     const action = commandTarget(/^\s*\/queue ([a-z]*)(?=\s|$)/du, draft, cursor);
 
-    return action && { ...action, candidates: queueActions(model) };
+    return action && { ...action, caseInsensitive: false, candidates: queueActions(model) };
+  }
+
+  const attachPath = attachPathTarget(draft, cursor);
+
+  if (attachPath) {
+    const entries =
+      model.pathCompletion?.directory === attachPath.directory ? model.pathCompletion.entries : [];
+
+    const showHidden = attachPath.query.startsWith(".");
+
+    const candidates: Array<Candidate> = [
+      ...(attachPath.directory === "" && attachPath.query === "~"
+        ? [{ name: "~/", continue: true }]
+        : []),
+      ...entries
+        .filter((entry) => showHidden || !entry.name.startsWith("."))
+        .map((entry): Candidate =>
+          entry.kind === "directory"
+            ? { name: entry.name + "/", continue: true }
+            : { name: entry.name },
+        ),
+    ];
+
+    return {
+      start: attachPath.start,
+      end: attachPath.end,
+      query: attachPath.query,
+      caseInsensitive: true,
+      candidates,
+    };
   }
 
   if (!draft.includes("$") || /^\s*\/attach(?:\s|$)/u.test(draft)) {
@@ -96,6 +154,7 @@ const completionTarget = (model: ChatAppModel) => {
     mention && {
       ...mention,
       query: "$" + mention.query,
+      caseInsensitive: false,
       candidates: (model.skillNames ?? []).map((name): Candidate => ({ name: "$" + name })),
     }
   );
@@ -114,11 +173,14 @@ export const completionMenu = (model: ChatAppModel) => {
 
   const prefixes: Array<Candidate> = [];
   const fuzzy: Array<Candidate> = [];
+  const query = target.caseInsensitive ? target.query.toLowerCase() : target.query;
 
   for (const item of target.candidates) {
-    if (item.name.startsWith(target.query)) {
+    const name = target.caseInsensitive ? item.name.toLowerCase() : item.name;
+
+    if (name.startsWith(query)) {
       prefixes.push(item);
-    } else if (matchesSubsequence(item.name, target.query)) {
+    } else if (matchesSubsequence(name, query)) {
       fuzzy.push(item);
     }
   }

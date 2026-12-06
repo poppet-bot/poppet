@@ -9,9 +9,12 @@ import type { ApprovalDecision, ParkedApproval } from "#src/commands/chat/approv
 import type { ChatWriter } from "#src/commands/chat/chat";
 import { pickMascotExpression } from "#src/commands/chat/mascot";
 import type { MascotExpression } from "#src/commands/chat/mascot";
+import { listPathEntries } from "#src/commands/chat/paths";
+import type { PathEntry } from "#src/commands/chat/paths";
 import {
   ChatTerminalBackend,
   LoadChatHistory,
+  LoadPathEntries,
   LoadSkillNames,
   ResolveApproval,
   SendChatTurn,
@@ -22,7 +25,7 @@ import type {
   ChatTurnOutput,
   ChatTurnRequest,
 } from "#src/commands/chat/tui/backend";
-import { completionMenu } from "#src/commands/chat/tui/completion";
+import { attachPathTarget, completionMenu } from "#src/commands/chat/tui/completion";
 import { PositionCursor } from "#src/commands/chat/tui/cursor";
 import { markdownRenderables } from "#src/commands/chat/tui/markdown";
 import {
@@ -58,6 +61,22 @@ const sendTurnCommand = (model: ChatAppModel, skill: string | null, turn: Queued
     attachments: [...turn.attachments],
   });
 
+const syncPathCompletion = (model: ChatAppModel) => {
+  const target = attachPathTarget(model.draft, model.cursor);
+
+  if (!target || model.pathCompletion?.directory === target.directory) {
+    return { model, command: null };
+  }
+
+  return {
+    model: {
+      ...model,
+      pathCompletion: { directory: target.directory, entries: [] },
+    },
+    command: LoadPathEntries.make({ directory: target.directory }),
+  };
+};
+
 const ChatTerminalAppBase = OpenTui.component({
   name: "PoppetChat",
   props: ChatAppPropsSchema,
@@ -81,17 +100,39 @@ const ChatTerminalAppBase = OpenTui.component({
         return $.model;
       }
 
-      const updated = { ...$.model, draft, completionIndex: 0, dismissedCursor: null };
+      const updated: ChatAppModel = {
+        ...$.model,
+        draft,
+        completionIndex: 0,
+        dismissedCursor: null,
+      };
 
-      if (updated.skillNames === null && draft.includes("$")) {
-        return $.set({ ...updated, skillNames: [] }).run(LoadSkillNames.make());
+      const next = syncPathCompletion(updated);
+
+      if (next.command !== null) {
+        return $.set(next.model).run(next.command);
       }
 
-      return $.set(updated);
+      if (next.model.skillNames === null && draft.includes("$")) {
+        return $.set({ ...next.model, skillNames: [] }).run(LoadSkillNames.make());
+      }
+
+      return $.set(next.model);
     },
     LoadedSkillNames: ($, { names }) => $.evolve({ skillNames: names }),
-    MovedCursor: ($, { cursor }) =>
-      cursor === $.model.cursor ? $.model : $.evolve({ cursor, completionIndex: 0 }),
+    LoadedPathEntries: ($, { directory, entries }) =>
+      $.model.pathCompletion?.directory === directory
+        ? $.evolve({ pathCompletion: { directory, entries }, completionIndex: 0 })
+        : $.model,
+    MovedCursor: ($, { cursor }) => {
+      if (cursor === $.model.cursor) {
+        return $.model;
+      }
+
+      const next = syncPathCompletion({ ...$.model, cursor, completionIndex: 0 });
+
+      return next.command !== null ? $.set(next.model).run(next.command) : $.set(next.model);
+    },
     SelectedCompletion: ($, { index }) => $.evolve({ completionIndex: index }),
     DismissedCompletion: ($) => $.evolve({ dismissedCursor: $.model.cursor }),
     AcceptedCompletion: ($) => {
@@ -102,17 +143,22 @@ const ChatTerminalAppBase = OpenTui.component({
       }
 
       const suffix = $.model.draft.slice(menu.end);
-      const { name, argument } = menu.selected;
+      const { name, argument, continue: keepOpen } = menu.selected;
       const space = argument && !/^\s/u.test(suffix) ? " " : "";
       const draft = $.model.draft.slice(0, menu.start) + name + space + suffix;
       const cursor = menu.start + name.length + (argument ? 1 : 0);
 
-      return $.evolve({
+      const next = syncPathCompletion({
+        ...$.model,
         draft,
         cursor,
         completionIndex: 0,
-        dismissedCursor: argument ? null : cursor,
-      }).run(PositionCursor.make({ draft, cursor }));
+        dismissedCursor: argument || keepOpen ? null : cursor,
+      });
+
+      return next.command !== null
+        ? $.set(next.model).run(PositionCursor.make({ draft, cursor }), next.command)
+        : $.set(next.model).run(PositionCursor.make({ draft, cursor }));
     },
     SubmittedDraft: ($, { value }) => {
       const result = submitDraft($.model, value);
@@ -137,8 +183,16 @@ const ChatTerminalAppBase = OpenTui.component({
 
       return $.set(result.model);
     },
-    RecalledHistory: ($, { direction }) =>
-      $.evolve({ ...recallHistory($.model, direction), dismissedCursor: null, completionIndex: 0 }),
+    RecalledHistory: ($, { direction }) => {
+      const next = syncPathCompletion({
+        ...$.model,
+        ...recallHistory($.model, direction),
+        dismissedCursor: null,
+        completionIndex: 0,
+      });
+
+      return next.command !== null ? $.set(next.model).run(next.command) : $.set(next.model);
+    },
     ScrolledTranscript: ($, { delta }) =>
       $.run(
         OpenTuiCommand.scrollBy(transcriptRef, { x: 0, y: delta }, () =>
@@ -287,7 +341,10 @@ const ChatTerminalAppBase = OpenTui.component({
 
             const enter = event.key === "return" || event.key === "kpenter";
 
-            if (event.key === "tab" || (enter && (partial || needsArgument))) {
+            if (
+              event.key === "tab" ||
+              (enter && (partial || needsArgument || menu.selected.continue))
+            ) {
               return ChatAppMessage.AcceptedCompletion();
             }
           }
@@ -351,6 +408,7 @@ export const ChatTerminalApp = ChatTerminalAppBase.pipe(
   Component.provide(
     Layer.mergeAll(
       LoadChatHistory.layer,
+      LoadPathEntries.layer,
       LoadSkillNames.layer,
       SendChatTurn.layer,
       ResolveApproval.layer,
@@ -374,6 +432,9 @@ export interface RunChatTerminalOptions<
     output: ChatTurnOutput,
   ) => Effect.Effect<ParkedApproval | null, E, R>;
   readonly listSkills?: Effect.Effect<ReadonlyArray<string>, never, R>;
+  readonly listPathEntries?: (
+    directory: string,
+  ) => Effect.Effect<ReadonlyArray<PathEntry>, never, R>;
   readonly loadHistory: (sessionId: string) => Effect.Effect<ChatTerminalHistory, EH, R>;
   readonly decide: (decision: ApprovalDecision) => Effect.Effect<string, ED, R>;
   readonly color?: boolean | undefined;
@@ -465,6 +526,10 @@ export const runChatTerminal = <
 
     const backend: ChatTerminalBackendService = {
       listSkills: (options.listSkills ?? Effect.succeed([])).pipe(Effect.provide(services)),
+      listPathEntries: (directory) =>
+        (options.listPathEntries?.(directory) ?? listPathEntries(directory)).pipe(
+          Effect.provide(services),
+        ),
       loadHistory: (sessionId) =>
         run(options.loadHistory(sessionId)).pipe(
           Effect.tap((history) =>
