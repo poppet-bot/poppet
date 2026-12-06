@@ -128,7 +128,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -- ./*.tar.gz > SHA256SUMS
+          sha256sum -- poppet-*.tar.gz > SHA256SUMS
 
           if existing=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [[ "$existing" == true ]]; then
