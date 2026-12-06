@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: linux-x64-glibc
+            runner: ubuntu-24.04
+            smoke-image: python:3.12-slim-bookworm
+          - target: linux-arm64-glibc
+            runner: ubuntu-24.04-arm
+            smoke-image: python:3.12-slim-bookworm
+          - target: linux-arm64-musl
+            runner: ubuntu-24.04-arm
+            bun-suffix: -alpine
+            smoke-image: python:3.12-alpine
+    env:
+      TARGET: ${{ matrix.target }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare tagged source
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          git archive HEAD > "$RUNNER_TEMP/poppet-source.tar"
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/release"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: runner.os == 'macOS'
+        with:
+          bun-version-file: package.json
+
+      - name: Build on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: sh tools/release/build.sh "$RUNNER_TEMP/poppet-source.tar" "$RUNNER_TEMP/bin"
+
+      - name: Build on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          BUN_SUFFIX: ${{ matrix.bun-suffix }}
+        run: |
+          bun_version=$(jq -er '.packageManager | capture("^bun@(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$").version' package.json)
+          docker run --rm --entrypoint /bin/sh \
+            -v "$PWD/tools/release/build.sh:/input/build.sh:ro" \
+            -v "$RUNNER_TEMP/poppet-source.tar:/input/source.tar:ro" \
+            -v "$RUNNER_TEMP/bin:/output" \
+            "oven/bun:$bun_version$BUN_SUFFIX" /input/build.sh /input/source.tar /output
+
+      - name: Package the executable
+        shell: bash
+        run: |
+          tar -czf "$RUNNER_TEMP/release/poppet-$GITHUB_REF_NAME-$TARGET.tar.gz" \
+            -C "$RUNNER_TEMP/bin" poppet -C "$GITHUB_WORKSPACE" LICENSE
+
+      - name: Smoke-test the macOS archive
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python3 tools/release/smoke.py "$RUNNER_TEMP/release/poppet-$GITHUB_REF_NAME-$TARGET.tar.gz"
+
+      - name: Smoke-test the Linux archive
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          SMOKE_IMAGE: ${{ matrix.smoke-image }}
+        run: |
+          docker run --rm \
+            -v "$PWD/tools/release/smoke.py:/input/smoke.py:ro" \
+            -v "$RUNNER_TEMP/release/poppet-$GITHUB_REF_NAME-$TARGET.tar.gz:/input/poppet.tar.gz:ro" \
+            "$SMOKE_IMAGE" sh -ec '
+              if [ -f /etc/alpine-release ]; then
+                apk add --no-cache libgcc libstdc++
+              fi
+              python3 /input/smoke.py /input/poppet.tar.gz
+            '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: ${{ runner.temp }}/release/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: Attach release archives
+        shell: bash
+        working-directory: release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -- ./*.tar.gz > SHA256SUMS
+
+          if existing=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            if [[ "$existing" == true ]]; then
+              gh release upload "$GITHUB_REF_NAME" --clobber ./*.tar.gz SHA256SUMS
+            else
+              printf 'Release %s is already published.\n' "$GITHUB_REF_NAME"
+            fi
+            exit 0
+          fi
+
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -z "$published" ]]; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --draft ./*.tar.gz SHA256SUMS
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes ./*.tar.gz SHA256SUMS
+          fi

@@ -48,6 +48,19 @@ the matching native dependencies. Linux builds select the OpenTUI library for
 the build environment's libc. Smoke-test from a separate environment where the
 build checkout and `node_modules` are absent.
 
+## Releases
+
+Push a `vX.Y.Z` tag on a commit from `main` to run `.github/workflows/release.yml`.
+It builds macOS ARM64, Linux x64 and ARM64 with glibc, and Linux ARM64 with musl.
+The workflow smoke-tests each archive and attaches all four archives and
+`SHA256SUMS` to the release for the tag. The Alpine build uses `libgcc` and
+`libstdc++` at runtime.
+
+The first release stays in draft. Download and open the macOS archive on a Mac,
+then publish the draft from GitHub. Later tags publish automatically after the
+checks pass. A rerun can replace the assets on an existing draft. Published
+release assets stay as uploaded.
+
 ## Commit hook and agent guard
 
 `bun install` runs `lefthook install` in a Git checkout, unless `CI` is set or
