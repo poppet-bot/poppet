@@ -34,6 +34,7 @@ const fixture = async (toolBytes = 16_384) => {
     applicationName: "Test",
     dataDirectory: directory,
     provider: "test-provider",
+    providerSelected: true,
     model: "test-model",
   });
 

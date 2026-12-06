@@ -41,6 +41,7 @@ const fixture = async (catchUpMs = 0, schema = taskSchema) => {
     applicationName: "Test",
     dataDirectory: directory,
     provider: "test-provider",
+    providerSelected: true,
     model: "test-model",
   });
 

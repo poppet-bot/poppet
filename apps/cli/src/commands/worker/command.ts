@@ -49,7 +49,9 @@ export const workerCommand = (context: CLIContext) => {
         Effect.provide(runtime.messagingStatus),
       );
 
-      const ids = [...new Set([config.provider, ...overview.providers])];
+      const ids = [
+        ...new Set([...(config.providerSelected ? [config.provider] : []), ...overview.providers]),
+      ];
 
       const connections = yield* WorkerConnections.use((service) =>
         Effect.forEach(ids, (id) => service.status(id)),

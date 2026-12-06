@@ -386,7 +386,9 @@ export const makeTaskWorker = Effect.gen(function* () {
   const readStatus = Effect.gen(function* () {
     const overview = yield* repo.status();
 
-    const ids = [...new Set([config.provider, ...overview.providers])];
+    const ids = [
+      ...new Set([...(config.providerSelected ? [config.provider] : []), ...overview.providers]),
+    ];
 
     return {
       ...overview,

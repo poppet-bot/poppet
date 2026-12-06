@@ -88,6 +88,7 @@ export const agentHarness = async (policy: Partial<ChatPolicy> = {}) => {
     applicationName: "Test",
     dataDirectory: directory,
     provider: "test-provider",
+    providerSelected: true,
     model: "test-model",
   });
 
