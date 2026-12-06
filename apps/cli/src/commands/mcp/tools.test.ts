@@ -266,7 +266,8 @@ const fixture = async (
   };
 };
 
-describe.concurrent("ExternalAgentToolsLive", () => {
+// Sequential: Bun 1.4 can drop stdio and exit events when several MCP children run concurrently in one process.
+describe("ExternalAgentToolsLive", () => {
   test("when config retains retired browser settings, leaves MCP and chat usable without browser tools", async () => {
     const state = await fixture();
 
