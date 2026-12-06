@@ -9,3 +9,4 @@ coverage/
 apps/web/.generated/
 .build/
 .claude/worktrees/
+.bun-test-timings.json
