@@ -25,6 +25,7 @@
     "entities": "9.0.0"
   },
   "devDependencies": {
+    "@poppet/provider-fake": "workspace:*",
     "openai": "7.68.0"
   }
 }

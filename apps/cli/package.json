@@ -38,5 +38,8 @@
     "@poppet/tasks": "workspace:*",
     "@poppet/worker": "workspace:*",
     "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@poppet/provider-fake": "workspace:*"
   }
 }

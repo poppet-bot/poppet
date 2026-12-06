@@ -112,9 +112,39 @@ across up to eight sharded workers with at most three concurrent tests each.
   and worker ownership.
 - Do not test test scaffolding or dependency bookkeeping.
 
-Provider suites share local OAuth and model servers in
-`packages/provider-openai/src/test/fixtures`, with signed test identities and
-fake model streams. Storage tests use temporary SQLite databases.
+Provider suites share local OAuth, wire-level streaming, and recorded replay
+servers in `packages/provider-openai/src/test/fixtures`, with signed test
+identities and scripted model streams. Agent, task, gateway, and CLI tests share
+the test-only `@poppet/provider-fake` workspace for deterministic scripted turns
+and request recording, and `apps/cli/src/test/fake-launcher.ts` exercises whole
+CLI, web chat, and gateway conversations against a real worker and SQLite store
+without including the fake provider in the shipped CLI. Storage tests use
+temporary SQLite databases.
+
+### Recorded provider stream fixtures
+
+Sanitized SSE recordings live under
+`packages/provider-openai/src/test/fixtures/recordings/`. Normal test runs only
+read committed fixtures and replay them offline through the local wire server in
+`packages/provider-openai/src/test/fixtures/wire.ts`. Live capture is opt-in and
+requires an explicit developer invocation with a synthetic prompt:
+
+```sh
+OPENAI_API_KEY=<key> bun packages/provider-openai/scripts/capture-fixture.ts \
+  --protocol responses \
+  --model gpt-5.4-mini \
+  --out packages/provider-openai/src/test/fixtures/recordings/responses-tool-call.json
+```
+
+Before committing a refreshed fixture:
+
+1. Inspect the JSON diff and verify only allowlisted headers (`content-type`,
+   `cache-control`) are present.
+2. Confirm no API keys, bearer tokens, cookies, email addresses, organization
+   IDs, or raw encrypted continuation blobs appear anywhere in the file.
+3. Confirm IDs and tool-call references use stable `*_fixture_*` placeholders
+   and that `bun run test packages/provider-openai/src/test/fixtures/recording.test.ts`
+   passes offline.
 
 ## Store migrations
 
@@ -189,6 +219,7 @@ apps/
       bash.ts               Bash process runner for reviewed host commands
       output.ts             Shared table, JSON, and text output
       worker-background.ts  Installed-service entry point, output capture, and shutdown forwarding
+      test/                 Test-only fake provider launcher and end-to-end conversation tests
       commands/             Shared command context, flags, and single-file commands
         api/                API token commands
         chat/               Chat command, streaming output, Markdown rendering, and interactive prompt
@@ -284,8 +315,10 @@ packages/
     src/service.ts          OpenRouter catalog, capabilities, and key configuration
     src/protocol.ts         Routing, reasoning continuation, and stream error rules
   provider-gemini/          @poppet/provider-gemini
-    src/service.ts          Gemini catalog, capabilities, and key configuration
-    src/protocol.ts         Native streaming, thought-signature continuation, and error rules
+    src/
+      service.ts            Gemini catalog, capabilities, and key configuration
+      protocol.ts           Native streaming, thought-signature continuation, and error rules
+  provider-fake/            @poppet/provider-fake, test-only scripted Provider layer and request recorder
   reviewer-jev/             @poppet/reviewer-jev
     src/jev-review.ts       Jev System One Bash command reviewer, noul risk probes, thresholds, and live layer
     src/credentials.ts      Protected Jev API key helpers and doctor inspection

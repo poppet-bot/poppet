@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { AppConfig } from "@poppet/config";
 import { LocalMemoryLive } from "@poppet/memory";
 import type { ModelEvent, ModelOperations, ModelRequest } from "@poppet/provider";
+import type { FakeProvider } from "@poppet/provider-fake";
 import { StoreLive } from "@poppet/store";
 import { Deferred, Effect, Layer, Stream } from "effect";
 import type { Context } from "effect";
@@ -101,7 +102,7 @@ export const agentHarness = async (policy: Partial<ChatPolicy> = {}) => {
     store,
     settings,
     agent: <const S extends ReadonlyArray<Layer.Layer<never, unknown, never>>>(
-      resolve: ModelResolver["Service"]["resolve"],
+      resolve: ModelResolver["Service"]["resolve"] | FakeProvider,
       ...services: S
     ) =>
       AgentLive.pipe(
@@ -111,7 +112,9 @@ export const agentHarness = async (policy: Partial<ChatPolicy> = {}) => {
             LocalMemoryLive.pipe(Layer.provide(store)),
             settings,
             Layer.succeed(Pages, { fetch: () => Effect.die("Unexpected page fetch") }),
-            Layer.succeed(ModelResolver, { resolve }),
+            Layer.succeed(ModelResolver, {
+              resolve: "resolve" in resolve ? resolve.resolve : resolve,
+            }),
             ...services,
           ),
         ),

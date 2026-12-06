@@ -11,37 +11,21 @@ import {
   ProviderError,
   completeModel,
 } from "@poppet/provider";
-import type { ProviderRegistration, ModelOperations, ProviderId } from "@poppet/provider";
+import type { ProviderRegistration, ProviderId } from "@poppet/provider";
+import { createFakeProvider, fakeModelDescription } from "@poppet/provider-fake";
 import { Store } from "@poppet/store";
 import { WorkerConnections } from "@poppet/tasks";
 import { ConfigProvider, Context, Effect, Layer, Stream } from "effect";
 
 import { runtimeLayers } from "#src/runtime";
 
-const fakeModel = (provider: ProviderId, id: string): ModelOperations => ({
-  description: {
-    provider,
-    id,
-    name: id,
-    capabilities: {
-      tools: true,
-      images: false,
-      generationSettings: [],
-      contextWindow: null,
-      maxOutputTokens: null,
-    },
-  },
-  stream: () =>
-    Stream.make({
-      type: "completed",
-      response: {
-        output: [{ type: "text", text: "fake model answer" }],
-        finishReason: "stop",
-        usage: null,
-        continuation: { version: 1, provider, model: id, data: {} },
-      },
-    }),
-});
+const fakeModel = (provider: ProviderId, id: string) =>
+  createFakeProvider({
+    id: provider,
+    models: [id],
+    turns: [{ text: "fake model answer" }],
+    repeatLast: true,
+  }).model(id);
 
 const register = (id: ProviderId, provider: Layer.Layer<Provider>): ProviderRegistration => ({
   id,
@@ -136,19 +120,19 @@ describe("runtimeLayers", () => {
   test.each(["other-provider", "other-model"])(
     "when resolution returns %s, rejects the mismatched selection",
     async (mismatch) => {
-      const selected = fakeModel(
-        mismatch === "other-provider" ? "opencode-go" : "openai-chatgpt",
-        mismatch === "other-model" ? "different-model" : "selected-model",
-      );
-
       const runtime = runtimeLayers([
         register(
           "openai-chatgpt",
-          Layer.succeed(Provider, {
+          createFakeProvider({
             id: "openai-chatgpt",
-            models: Effect.succeed([]),
-            resolve: () => Effect.succeed(selected),
-          }),
+            models: [],
+            turns: [{ text: "fake model answer" }],
+            resolveDescription: () =>
+              fakeModelDescription(
+                mismatch === "other-provider" ? "opencode-go" : "openai-chatgpt",
+                mismatch === "other-model" ? "different-model" : "selected-model",
+              ),
+          }).layer,
         ),
       ]);
 
@@ -279,11 +263,12 @@ describe("runtimeLayers", () => {
         authentication: { apiKey: false, help: "Test" },
         layer: Layer.merge(
           layer,
-          Layer.succeed(Provider, {
+          createFakeProvider({
             id,
-            models: Effect.succeed([]),
-            resolve: () => Effect.succeed(fakeModel(id, "model")),
-          }),
+            models: [],
+            turns: [{ text: "fake model answer" }],
+            repeatLast: true,
+          }).layer,
         ),
       },
     ]);
@@ -333,11 +318,12 @@ describe("runtimeLayers", () => {
         name: "Test",
         authentication: { apiKey: false, help: "Test" },
         layer: Layer.merge(
-          Layer.succeed(Provider, {
+          createFakeProvider({
             id,
-            models: Effect.succeed([]),
-            resolve: () => Effect.succeed(fakeModel(id, "test-model")),
-          }),
+            models: [],
+            turns: [{ text: "fake model answer" }],
+            repeatLast: true,
+          }).layer,
           Layer.unwrap(
             Effect.sync(() =>
               busy

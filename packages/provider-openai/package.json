@@ -22,5 +22,8 @@
     "effect": "4.2.0",
     "jose": "6.2.19",
     "openai": "7.68.0"
+  },
+  "devDependencies": {
+    "@poppet/provider-fake": "workspace:*"
   }
 }

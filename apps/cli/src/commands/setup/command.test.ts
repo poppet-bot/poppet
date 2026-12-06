@@ -5,8 +5,9 @@ import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
 import { GatewayEnvironment, GatewayFetch, GatewayInput } from "@poppet/gateway";
-import { CredentialInput, Provider, ProviderConnection, invalidRequest } from "@poppet/provider";
+import { CredentialInput, ProviderConnection, invalidRequest } from "@poppet/provider";
 import type { ProviderRegistration } from "@poppet/provider";
+import { createFakeProvider, fakeModelDescription } from "@poppet/provider-fake";
 import { serveWorker, workerSocketPath } from "@poppet/worker";
 import { ConfigProvider, Console, Effect, Layer, Option, Queue, Redacted, Terminal } from "effect";
 import type { Cause } from "effect";
@@ -158,28 +159,17 @@ const fixture = async (gatewayIds: ReadonlyArray<string> = ["discord"]) => {
         source: "saved" as const,
       })),
     layer: Layer.merge(
-      Layer.succeed(Provider, {
+      createFakeProvider({
         id,
-        models: Effect.suspend(() =>
+        modelsEffect: Effect.suspend(() =>
           state.failModels
             ? Effect.fail(invalidRequest(id, "Catalog unavailable."))
             : Effect.succeed(
-                ["first-model", "saved-model"].map((model) => ({
-                  provider: id,
-                  id: model,
-                  name: model,
-                  capabilities: {
-                    tools: true,
-                    images: false,
-                    generationSettings: [],
-                    contextWindow: null,
-                    maxOutputTokens: null,
-                  },
-                })),
+                ["first-model", "saved-model"].map((model) => fakeModelDescription(id, model)),
               ),
         ),
-        resolve: () => Effect.die("Setup must not run inference"),
-      }),
+        forbidResolve: "Setup must not run inference",
+      }).layer,
       Layer.succeed(ProviderConnection, {
         status: Effect.sync(() => ({ connected: state.connected, source: state.source })),
         login: () =>
