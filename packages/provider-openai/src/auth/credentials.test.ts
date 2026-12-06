@@ -5,11 +5,32 @@ import { join } from "node:path";
 import { acquireOwnerLock } from "@poppet/credentials/lock";
 import { Effect } from "effect";
 
+import { CredentialStore } from "#src/auth/credentials";
+import { chatGPT } from "#src/registration";
 import { createHarness, login, status } from "#src/test/fixtures/chatgpt";
 
 import { makeFIFO } from "../../../../tools/testing/fifo";
 
 describe("CredentialStore", () => {
+  test("when a saved connection exceeds 64 KiB, status and inspection both recognize it", async () => {
+    const harness = await createHarness();
+
+    try {
+      await harness.run(login);
+      const connection = await harness.saved();
+      const clientId = "x".repeat(70 * 1024);
+      await harness.run(CredentialStore.use((store) => store.write({ ...connection, clientId })));
+
+      expect(await harness.run(status)).toMatchObject({ connected: true, clientId });
+      expect(await Effect.runPromise(chatGPT.inspectSaved!(harness.directory))).toMatchObject({
+        connected: true,
+        expiresAt: connection.credentials?.expiresAt,
+      });
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("when stored credentials are malformed or another owner holds them, rejects access", async () => {
     const harness = await createHarness();
 
