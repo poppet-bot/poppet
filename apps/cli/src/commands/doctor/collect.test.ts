@@ -9,8 +9,9 @@ import { gatewaySchema } from "@poppet/gateway";
 import { StoreLive, migrate } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
 import { serveWorker, workerSocketPath } from "@poppet/worker";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import { createCLIContext } from "#src/commands/context";
 import { collectDoctor, inspectCheck } from "#src/commands/doctor/collect";
@@ -321,7 +322,15 @@ describe("doctor", () => {
   );
 
   test("when a check hangs, reports an incomplete finding without exposing its cause", async () => {
-    const result = await Effect.runPromise(inspectCheck("test", "Try status.", Effect.never));
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(inspectCheck("test", "Try status.", Effect.never));
+        yield* TestClock.adjust("2 seconds");
+
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
     expect(result.incomplete).toBe(true);
     expect(result.message).toContain("two seconds");
     expect(doctorReport([result], null).exitCode).toBe(2);

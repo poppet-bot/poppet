@@ -87,7 +87,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
   });
 };
 
-describe("ChatTerminalApp", () => {
+describe.concurrent("ChatTerminalApp", () => {
   test("when completing a skill in the middle of a draft, keeps the suffix and continues typing at the mention", async () => {
     const submitted: Array<string> = [];
 
@@ -1030,7 +1030,7 @@ describe("ChatTerminalApp", () => {
   );
 });
 
-describe("runChatTerminal", () => {
+describe.concurrent("runChatTerminal", () => {
   test.each(["cancel", "exit", "eof", "empty"] as const)(
     "when a real terminal closes after %s, restores alternate screen and prints the resume summary",
     async (mode) => {

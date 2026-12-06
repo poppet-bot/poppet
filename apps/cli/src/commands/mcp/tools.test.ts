@@ -266,7 +266,7 @@ const fixture = async (
   };
 };
 
-describe("ExternalAgentToolsLive", () => {
+describe.concurrent("ExternalAgentToolsLive", () => {
   test("when config retains retired browser settings, leaves MCP and chat usable without browser tools", async () => {
     const state = await fixture();
 

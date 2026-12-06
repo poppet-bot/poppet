@@ -28,12 +28,14 @@ so your own data stays untouched. `bun unlink` removes the command.
 | `bun run --filter '@poppet/config' typecheck`     | Type-checks one workspace                                      |
 | `bun run --filter '@poppet/provider-openai' test` | Tests one workspace                                            |
 
-GitHub Actions runs `bun run check` on pushes and pull requests. The CLI and the
-packages type-check with the Effect-patched compiler from `@effect/tsgo`
-(`effect-tsgo tsc`), so TypeScript errors, floating Effects, and Effect warnings
-and errors all fail the check. Bun's type checker covers `@poppet/web` and the
-root tooling configs. The plugin options live in `tsconfig.base.json`. Editor
-suggestions are not enforced. The unstable `effect/chat`, `@effect/chat-telegram`, `effect/encoding`,
+GitHub Actions runs `bun run check` on pushes and pull requests. `bun run check`
+runs formatting, lint, type checks, the production web build, and the test suite
+in parallel. `bun run typecheck` runs the Effect-patched compiler from
+`@effect/tsgo` (`effect-tsgo tsc`) in parallel across `tsconfig.typecheck.json`
+(root tooling configs, `@poppet/cli`, and all packages) and
+`apps/web/tsconfig.json`, so TypeScript errors, floating Effects, and Effect
+warnings and errors all fail the check. The plugin options live in
+`tsconfig.base.json`. Editor suggestions are not enforced. The unstable `effect/chat`, `@effect/chat-telegram`, `effect/encoding`,
 `effect/cli`, `effect/http`,
 `effect/http-api`, `effect/sql`, `effect/Terminal`, `effect/reactivity`,
 `effect/ui`, `@effect/platform-bun`, and `@effect/sql-sqlite-bun` modules, along
@@ -73,8 +75,8 @@ It prints the refusal and exits with status 2.
 `tools/testing/run.ts` starts Bun with an empty environment, a temporary home,
 and dotenv loading off. It blocks external HTTP requests and system commands, and
 passes the same guards to CLI subprocesses. Workspace test scripts use it too,
-and a direct `bun test` is rejected. The root command runs four workers with at
-most two concurrent tests each.
+and a direct `bun test` is rejected. The root command balances the full suite
+across up to eight sharded workers with at most three concurrent tests each.
 
 - Name each test file after an existing source module.
 - Use `describe` for the exact source file, function, method, or type under test.
