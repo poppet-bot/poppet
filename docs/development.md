@@ -56,6 +56,8 @@ The workflow smoke-tests each archive and attaches all four archives and
 `SHA256SUMS` to the release for the tag. The Alpine build uses `libgcc` and
 `libstdc++` at runtime.
 
+Run the archive check locally with `bun --no-env-file tools/release/smoke.ts <archive>`.
+
 The first release stays in draft. Download and open the macOS archive on a Mac,
 then publish the draft from GitHub. Later tags publish automatically after the
 checks pass. A rerun can replace the assets on an existing draft. Published

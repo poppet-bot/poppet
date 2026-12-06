@@ -6,6 +6,7 @@
     "tools/checks/**/*.ts",
     "tools/hooks/**/*.ts",
     "tools/oxlint/poppet/**/*.ts",
+    "tools/release/**/*.ts",
     "tools/testing/**/*.ts"
   ]
 }

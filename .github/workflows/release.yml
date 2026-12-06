@@ -23,14 +23,14 @@ jobs:
             runner: macos-15
           - target: linux-x64-glibc
             runner: ubuntu-24.04
-            smoke-image: python:3.12-slim-bookworm
+            smoke-image: debian:bookworm-slim
           - target: linux-arm64-glibc
             runner: ubuntu-24.04-arm
-            smoke-image: python:3.12-slim-bookworm
+            smoke-image: debian:bookworm-slim
           - target: linux-arm64-musl
             runner: ubuntu-24.04-arm
             bun-suffix: -alpine
-            smoke-image: python:3.12-alpine
+            smoke-image: alpine:3.23
     env:
       TARGET: ${{ matrix.target }}
 
@@ -68,7 +68,10 @@ jobs:
             -v "$PWD/tools/release/build.sh:/input/build.sh:ro" \
             -v "$RUNNER_TEMP/poppet-source.tar:/input/source.tar:ro" \
             -v "$RUNNER_TEMP/bin:/output" \
-            "oven/bun:$bun_version$BUN_SUFFIX" /input/build.sh /input/source.tar /output
+            "oven/bun:$bun_version$BUN_SUFFIX" -ec '
+              sh /input/build.sh /input/source.tar /output
+              cp "$(command -v bun)" /output/bun
+            '
 
       - name: Package the executable
         shell: bash
@@ -79,7 +82,7 @@ jobs:
       - name: Smoke-test the macOS archive
         if: runner.os == 'macOS'
         shell: bash
-        run: python3 tools/release/smoke.py "$RUNNER_TEMP/release/poppet-$GITHUB_REF_NAME-$TARGET.tar.gz"
+        run: bun --no-env-file tools/release/smoke.ts "$RUNNER_TEMP/release/poppet-$GITHUB_REF_NAME-$TARGET.tar.gz"
 
       - name: Smoke-test the Linux archive
         if: runner.os == 'Linux'
@@ -88,13 +91,14 @@ jobs:
           SMOKE_IMAGE: ${{ matrix.smoke-image }}
         run: |
           docker run --rm \
-            -v "$PWD/tools/release/smoke.py:/input/smoke.py:ro" \
+            -v "$PWD/tools/release/smoke.ts:/input/smoke.ts:ro" \
+            -v "$RUNNER_TEMP/bin/bun:/input/bun:ro" \
             -v "$RUNNER_TEMP/release/poppet-$GITHUB_REF_NAME-$TARGET.tar.gz:/input/poppet.tar.gz:ro" \
             "$SMOKE_IMAGE" sh -ec '
               if [ -f /etc/alpine-release ]; then
                 apk add --no-cache libgcc libstdc++
               fi
-              python3 /input/smoke.py /input/poppet.tar.gz
+              /input/bun --no-env-file /input/smoke.ts /input/poppet.tar.gz
             '
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
