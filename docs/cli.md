@@ -71,14 +71,16 @@ always prompts with hidden input, even when the environment holds a key.
 
 ## Setup
 
-`poppet setup` needs an interactive terminal and has no noninteractive mode. It
-first prints the saved provider and model, each gateway's state, and the worker
-state, then numbers its steps. A fresh setup runs every step. When `config.json`
-already names a provider, setup asks whether to change everything, only the
-provider and model, only the gateways, only the worker, or nothing. Every choice
-except nothing ends with the worker step. `poppet setup provider`, `poppet setup
-gateways`, and `poppet setup worker` run one step, plus the worker step, without
-asking.
+Run `poppet setup` in an interactive terminal to connect a provider and choose a
+model. After saving, run `poppet chat` to start chatting. Messaging gateways and
+the background worker are optional for terminal chat.
+
+When `config.json` already has a model, `poppet setup` lets you revisit the
+provider and model, messaging gateways, or background worker, run every step, or
+keep the current setup. `poppet setup provider`, `poppet setup gateways`, and
+`poppet setup worker` each open their own step directly. To use a messaging
+gateway, connect it with `poppet setup gateways` and start the worker with
+`poppet setup worker`.
 
 The provider step reuses saved choices, offers to reconnect an existing provider,
 and lists that provider's models. It then offers the provider's verification
@@ -113,14 +115,17 @@ pending change, with tokens shown only as replaced or kept. The owner can save,
 redo the provider or gateway step, or cancel without saving. Redoing the gateway
 step starts again from the saved settings. Saves happen in order: authentication
 at once, then the provider and model, then each gateway. Cancelling or a later
-failure keeps completed saves and reports them. Setup preserves other `config.json` settings, never overwrites
-invalid configuration, and runs inference only for the offered test request. On macOS and
-Linux with systemd, it offers to install, start, or restart the worker. A restart
-can interrupt active runs. When Linux has no `systemctl` or systemd user session,
-setup still saves provider and gateway settings and gives the foreground command
-`poppet worker run`.
+failure keeps completed saves and reports them. Setup preserves other `config.json`
+settings, never overwrites invalid configuration, and runs inference only for
+the offered test request.
 
-Setup ends by running the [doctor](doctor.md) checks and listing only the
-findings that need attention, then prints next steps for the terminal, each
-configured gateway, and doctor. A worker that has just started can show as not
-responding.
+The worker step offers to install, start, or restart the worker on macOS and
+Linux with systemd. A restart can interrupt active runs. When Linux has no
+`systemctl` or systemd user session, the step gives the foreground command
+`poppet worker run`. Use the worker step after saving provider or gateway
+changes to restart an existing worker with the new settings.
+
+After the worker step or choosing to keep the current setup, setup runs the
+[doctor](doctor.md) checks and lists findings that need attention. A worker that
+has just started can take a moment to respond. Run `poppet doctor` for the full
+report at any time.

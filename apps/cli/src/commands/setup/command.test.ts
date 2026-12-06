@@ -325,46 +325,48 @@ const saveDiscord = (directory: string) =>
   );
 
 describe("setup", () => {
-  test("when setup runs for the first time, authenticates, filters models, saves Discord privately and honors the worker choice", async () => {
+  test("when setup runs for the first time, saves the provider and model and offers terminal chat", async () => {
     const f = await fixture();
-    expect(
-      await f.run([
-        answer(),
-        answer("saved"),
-        answer(),
-        selectAll,
-        answer("discord-secret"),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer("y"),
-      ]),
-    ).toBeNull();
+    expect(await f.run([answer(), answer("saved"), answer(), answer()])).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual({
       provider: "first-provider",
       model: "saved-model",
+    });
+    expect(f.state.logins).toBe(1);
+    expect(f.actions).toEqual([]);
+    expect(await readdir(f.directory)).not.toContain("store");
+    const output = f.output.join("\n");
+    expect(output).not.toContain("provider-secret");
+    expect(output).not.toContain("Worker connection:");
+    expect(output).toContain("poppet chat");
+    expect(output).toContain("poppet setup gateways");
+    expect(output).toContain("poppet setup worker");
+  });
+
+  test("when setup targets gateways, saves Discord privately and offers worker setup", async () => {
+    const f = await fixture();
+    expect(
+      await f.run(
+        [selectAll, answer("discord-secret"), answer(), answer(), answer(), answer()],
+        "gateways",
+      ),
+    ).toBeNull();
+    expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual({
       discord: { ownerId: "200", guildId: "300", homeChannelId: "400" },
     });
     const credentials = join(f.directory, "channels/discord.json");
-    expect(JSON.parse(await readFile(credentials, "utf8"))).toEqual({
-      token: "discord-secret",
-    });
+    expect(JSON.parse(await readFile(credentials, "utf8"))).toEqual({ token: "discord-secret" });
     expect((await stat(credentials)).mode & 0o777).toBe(0o600);
-    expect(f.state.logins).toBe(1);
-    expect(f.actions).toEqual(["status", "install"]);
-    expect(f.output.join("\n")).toContain("*".repeat("discord-secret".length));
-    expect(f.output.join("\n")).not.toContain("discord-secret");
-    expect(f.output.join("\n")).not.toContain("provider-secret");
-    expect(await readdir(f.directory)).not.toContain("store");
-    const finish = f.output.slice(f.output.findIndex((line) => line.includes("Setup check")));
-    expect(finish.join("\n")).toContain("- Worker connection: The worker is not responding.");
-    expect(finish.join("\n")).toContain(
-      "  Discord        Mention the bot in a channel to start a thread",
-    );
+    expect(f.state.logins).toBe(0);
+    expect(f.actions).toEqual([]);
+    const output = f.output.join("\n");
+    expect(output).toContain("*".repeat("discord-secret".length));
+    expect(output).not.toContain("discord-secret");
+    expect(output).toContain("Mention the bot in a channel to start a thread");
+    expect(output).toContain("poppet setup worker");
   });
 
-  test("when setup runs again, defaults to the saved provider and model and preserves skipped settings", async () => {
+  test("when a rerun selects Everything, reuses the saved provider and model and offers a worker restart", async () => {
     const f = await fixture();
     f.state.connected = true;
     f.state.active = true;
@@ -380,15 +382,12 @@ describe("setup", () => {
 
     await writeFile(f.path, JSON.stringify(saved));
     expect(
-      await f.run([answer(), answer(), answer(), answer(), answer(), answer(), answer(), answer()]),
+      await f.run([down(3), answer(), answer(), answer(), answer(), answer(), answer(), answer()]),
     ).toBeNull();
-    expect(f.output.join("\n")).toContain(
-      [
-        "  Provider  saved-provider, model saved-model",
-        "  Gateways  Discord not configured",
-        "  Worker    installed and running",
-      ].join("\n"),
-    );
+    const output = f.output.join("\n");
+    expect(output).toContain("  Provider  saved-provider, model saved-model");
+    expect(output).toContain("  Gateways  Discord not configured");
+    expect(output).toContain("  Worker    installed and running");
     expect(f.output.join("\n")).toContain("Step 3 of 3: Background worker");
     expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual(saved);
     expect(f.state.logins).toBe(0);
@@ -397,34 +396,31 @@ describe("setup", () => {
   });
 
   test.each([
-    ["only the gateways", 2, [answer(), answer(), answer()], ["status"]],
-    ["only the worker", 3, [answer("y")], ["status", "restart"]],
-    ["nothing", 4, [], ["status"]],
+    ["only the provider and model", 0, [answer(), answer(), answer(), answer(), answer()], []],
+    ["only the gateways", 1, [answer(), answer()], []],
+    ["only the worker", 2, [answer("y")], ["status", "restart"]],
+    ["nothing", 4, [], []],
   ] as const)(
-    "when a rerun changes %s, keeps the provider",
+    "when a rerun selects %s, keeps the saved provider by default",
     async (_label, downs, rest, actions) => {
       const f = await fixture();
       f.state.installed = true;
       f.state.active = true;
+      f.state.connected = true;
       const saved = { provider: "saved-provider", model: "saved-model" };
       await writeFile(f.path, JSON.stringify(saved));
       expect(await f.run([down(downs), ...rest])).toBeNull();
       expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual(saved);
       expect(f.state.logins).toBe(0);
       expect(f.actions).toEqual([...actions]);
-      expect(f.output.join("\n")).toContain("Setup check");
+      expect(f.output.join("\n")).toContain("Next steps");
     },
   );
 
-  test("when changes are pending review, lists them and allows revision or discard before saving", async () => {
+  test("when provider changes are pending review, allows revision or discard before saving", async () => {
     const f = await fixture();
     expect(
       await f.run([
-        answer(),
-        answer(),
-        answer(),
-        selectAll,
-        answer("discord-secret"),
         answer(),
         answer(),
         answer(),
@@ -433,18 +429,14 @@ describe("setup", () => {
         answer(),
         answer("saved"),
         answer(),
-        down(3),
+        down(2),
       ]),
     ).toContain("Setup cancelled without saving configuration");
     const output = f.output.join("\n");
     expect(output).toContain("Provider  first-provider, model first-model");
     expect(output).toContain("Provider  first-provider, model saved-model");
-    expect(output).toContain(
-      "Discord   owner 200, server 300, home channel 400, bot token replaced, checked as poppet",
-    );
-    expect(await readdir(f.directory)).not.toContain("config.json");
-    expect(await readdir(f.directory)).not.toContain("channels");
-    expect(f.actions).toEqual(["status"]);
+    expect(await Bun.file(f.path).exists()).toBe(false);
+    expect(f.actions).toEqual([]);
   });
 
   test.each(["passes", "fails", "is declined"] as const)(
@@ -459,7 +451,6 @@ describe("setup", () => {
           answer(outcome === "is declined" ? "n" : ""),
           ...(outcome === "fails" ? [answer()] : []),
           answer(),
-          answer(),
         ]),
       ).toBeNull();
       expect(JSON.parse(await readFile(f.path, "utf8")).model).toBe("first-model");
@@ -472,17 +463,15 @@ describe("setup", () => {
     },
   );
 
-  test("when setup targets the provider, skips the rerun menu and gateways", async () => {
+  test("when setup targets the provider, saves the model without inspecting the worker", async () => {
     const f = await fixture();
     await writeFile(f.path, JSON.stringify({ provider: "saved-provider", model: "saved-model" }));
-    expect(
-      await f.run([answer(), answer("first"), answer(), answer(), answer()], "provider"),
-    ).toBeNull();
+    expect(await f.run([answer(), answer("first"), answer(), answer()], "provider")).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual({
       provider: "saved-provider",
       model: "first-model",
     });
-    expect(f.output.join("\n")).toContain("Step 2 of 2: Background worker");
+    expect(f.actions).toEqual([]);
   });
 
   test("when saved gateway settings are unreadable, other steps still run and the gateway step replaces them", async () => {
@@ -491,17 +480,14 @@ describe("setup", () => {
     await mkdir(join(f.directory, "channels"), { mode: 0o700 });
     const credentials = join(f.directory, "channels/discord.json");
     await writeFile(credentials, "not json", { mode: 0o600 });
-    expect(
-      await f.run([answer(), answer("first"), answer(), answer(), answer()], "provider"),
-    ).toBeNull();
-    expect(f.output.join("\n")).toContain("Gateways  Discord unreadable");
+    expect(await f.run([answer(), answer("first"), answer(), answer()], "provider")).toBeNull();
+    expect(await readFile(credentials, "utf8")).toBe("not json");
 
     expect(
       await f.run(
         [
           [key("down"), key("down"), key("space"), enter],
           answer("discord-secret"),
-          answer(),
           answer(),
           answer(),
           answer(),
@@ -534,18 +520,17 @@ describe("setup", () => {
       f.statuses.set(failing, status);
       const serverFails = failing.endsWith("/guilds");
       expect(
-        await f.run([
-          answer(),
-          answer(),
-          answer(),
-          selectAll,
-          answer("discord-secret"),
-          answer(),
-          serverFails ? answer("300") : answer(),
-          serverFails ? answer() : answer("400"),
-          answer(),
-          answer(),
-        ]),
+        await f.run(
+          [
+            selectAll,
+            answer("discord-secret"),
+            answer(),
+            serverFails ? answer("300") : answer(),
+            serverFails ? answer() : answer("400"),
+            answer(),
+          ],
+          "gateways",
+        ),
       ).toBeNull();
       expect(JSON.parse(await readFile(f.path, "utf8")).discord).toEqual({
         ownerId: "200",
@@ -565,18 +550,10 @@ describe("setup", () => {
       team: { owner_user_id: "250" },
     });
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        selectAll,
-        answer("discord-secret"),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [selectAll, answer("discord-secret"), answer(), answer(), answer(), answer()],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).discord.ownerId).toBe("250");
   });
@@ -590,29 +567,26 @@ describe("setup", () => {
 
   test("when Discord is edited without a live check, keeps the saved token and validates typed IDs", async () => {
     const f = await fixture();
-    f.state.connected = true;
     f.state.api = false;
     await saveDiscord(f.directory);
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        down(1),
-        answer(),
-        answer(),
+      await f.run(
         [
-          key("u", undefined, true),
-          ...answer("invalid"),
-          key("u", undefined, true),
-          ...answer("500"),
+          answer(),
+          answer(),
+          down(1),
+          answer(),
+          answer(),
+          [
+            key("u", undefined, true),
+            ...answer("invalid"),
+            key("u", undefined, true),
+            ...answer("500"),
+          ],
+          answer(),
         ],
-        answer(),
-        answer(),
-      ]),
+        "gateways",
+      ),
     ).toBeNull();
     expect(f.output.join("\n")).toContain("Discord rejected the bot token.");
     expect(f.output.join("\n")).toContain("not checked");
@@ -631,15 +605,13 @@ describe("setup", () => {
 
       const after =
         choice === "retry"
-          ? [answer(), answer("discord-secret"), answer(), answer(), answer(), answer(), answer()]
-          : [down(2), answer(), answer()];
+          ? [answer(), answer("discord-secret"), answer(), answer(), answer(), answer()]
+          : [down(2), answer()];
 
-      expect(
-        await f.run([answer(), answer(), answer(), selectAll, answer("bad-token"), ...after]),
-      ).toBeNull();
+      expect(await f.run([selectAll, answer("bad-token"), ...after], "gateways")).toBeNull();
       expect(f.output.join("\n")).toContain("Discord rejected the bot token.");
-      const config = JSON.parse(await readFile(f.path, "utf8"));
-      expect(config.discord?.homeChannelId).toBe(choice === "retry" ? "400" : undefined);
+      const saved = (await Bun.file(f.path).exists()) ? await Bun.file(f.path).json() : {};
+      expect(saved.discord?.homeChannelId).toBe(choice === "retry" ? "400" : undefined);
       expect(await Bun.file(join(f.directory, "channels/discord.json")).exists()).toBe(
         choice === "retry",
       );
@@ -650,20 +622,8 @@ describe("setup", () => {
     "when Discord is deselected with confirmation %p, removes its settings only on confirmation",
     async (remove) => {
       const f = await fixture();
-      f.state.connected = true;
       await saveDiscord(f.directory);
-      expect(
-        await f.run([
-          answer(),
-          answer(),
-          answer(),
-          answer(),
-          selectAll,
-          answer(remove ? "y" : ""),
-          answer(),
-          answer(),
-        ]),
-      ).toBeNull();
+      expect(await f.run([selectAll, answer(remove ? "y" : ""), answer()], "gateways")).toBeNull();
       const config = JSON.parse(await readFile(f.path, "utf8"));
       const credentials = join(f.directory, "channels/discord.json");
       expect(config.discord === undefined).toBe(remove);
@@ -687,13 +647,17 @@ describe("setup", () => {
       f.state.failModels = failure === "catalog";
 
       const steps = {
-        cancel: [answer(), answer(), []],
-        "discord-cancel": [answer(), answer(), answer(), answer(), selectAll, []],
-        login: [answer(), answer(), down(2)],
-        catalog: [answer(), answer(), down(2)],
+        cancel: [answer(), []],
+        "discord-cancel": [selectAll, []],
+        login: [answer(), down(2)],
+        catalog: [answer(), down(2)],
       };
 
-      const result = await f.run(steps[failure]);
+      const result = await f.run(
+        steps[failure],
+        failure === "discord-cancel" ? "gateways" : "provider",
+      );
+
       expect(result).toContain(
         {
           cancel: "Setup cancelled",
@@ -703,8 +667,8 @@ describe("setup", () => {
         }[failure],
       );
       expect(await readFile(f.path, "utf8")).toBe(saved);
-      expect(f.actions).toEqual(["status"]);
-      expect(f.state.logins).toBe(failure === "login" ? 0 : 1);
+      expect(f.actions).toEqual([]);
+      expect(f.state.logins).toBe(failure === "login" || failure === "discord-cancel" ? 0 : 1);
       expect(f.output.join("\n")).toContain("Completed steps above remain saved");
     },
   );
@@ -721,26 +685,25 @@ describe("setup", () => {
   test("when sign-in fails during setup, offers a retry in the same session", async () => {
     const f = await fixture([]);
     f.state.loginFailures = 1;
-    expect(await f.run([answer(), answer(), answer(), answer(), answer(), answer()])).toBeNull();
+    expect(await f.run([answer(), answer(), answer(), answer(), answer()])).toBeNull();
     expect(f.output.join("\n")).toContain("Login failed");
     expect(f.state.logins).toBe(1);
     expect(JSON.parse(await readFile(f.path, "utf8")).provider).toBe("first-provider");
   });
 
-  test("when credentials come from the environment, requires login before worker setup", async () => {
+  test("when credentials come from the environment, prompts for a saved sign-in", async () => {
     const f = await fixture();
     f.state.connected = true;
     f.state.source = "environment";
-    expect(await f.run([answer(), answer(), answer(), answer(), answer(), answer()])).toBeNull();
+    expect(await f.run([answer(), answer(), answer(), answer()])).toBeNull();
     expect(f.state.logins).toBe(1);
-    expect(f.actions).toEqual(["status"]);
+    expect(f.actions).toEqual([]);
   });
 
   test("when worker startup is cancelled, keeps the completed configuration", async () => {
     const f = await fixture();
-    expect(await f.run([answer(), answer(), answer(), answer(), answer(), []])).toContain(
-      "Setup cancelled",
-    );
+    expect(await f.run([answer(), answer(), answer(), answer()])).toBeNull();
+    expect(await f.run([[]], "worker")).toContain("Setup cancelled");
     expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual({
       provider: "first-provider",
       model: "first-model",
@@ -764,9 +727,7 @@ describe("setup", () => {
               return Effect.succeed(Response.json({ ok: true, value: { running: true } }));
             });
 
-            const result = yield* Effect.promise(() =>
-              f.run([answer(), answer(), answer(), answer(), answer()]),
-            );
+            const result = yield* Effect.promise(() => f.run([], "worker"));
 
             expect(result).toBeNull();
           }),
@@ -777,41 +738,19 @@ describe("setup", () => {
     },
   );
 
-  test.each(["restart", "start", "unmanaged"])(
-    "when setup finds worker state %s, uses the matching lifecycle action",
+  test.each(["install", "restart", "start", "unmanaged"] as const)(
+    "when worker setup finds state %s, uses the matching lifecycle action or foreground guidance",
     async (mode) => {
       const f = await fixture();
-      f.state.connected = true;
-      f.state.installed = true;
+      f.state.installed = mode === "restart" || mode === "start";
       f.state.active = mode === "restart";
       f.state.managed = mode !== "unmanaged";
-      expect(
-        await f.run([
-          answer(),
-          answer("y"),
-          answer(),
-          answer(),
-          answer(),
-          answer(),
-          ...(mode === "unmanaged" ? [] : [answer("y")]),
-        ]),
-      ).toBeNull();
-      expect(f.state.logins).toBe(1);
-
-      const expectedActions = {
-        unmanaged: ["status"],
-        restart: ["status", "restart"],
-        start: ["status", "start"],
-      };
-
-      expect(f.actions).toEqual(expectedActions[mode]);
+      expect(await f.run(mode === "unmanaged" ? [] : [answer("y")], "worker")).toBeNull();
+      expect(f.state.logins).toBe(0);
+      expect(f.actions).toEqual(mode === "unmanaged" ? ["status"] : ["status", mode]);
 
       if (mode === "unmanaged") {
         expect(f.output.join("\n")).toContain("poppet worker run");
-        expect(JSON.parse(await readFile(f.path, "utf8"))).toMatchObject({
-          provider: "first-provider",
-          model: "first-model",
-        });
       }
     },
   );
@@ -819,18 +758,17 @@ describe("setup", () => {
   test("when Slack setup checks both tokens, takes the workspace from the token and offers member channels", async () => {
     const f = await fixture(["slack"]);
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        selectAll,
-        answer("xoxb-secret"),
-        answer("xapp-secret"),
-        answer("U100"),
-        answer(),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [
+          selectAll,
+          answer("xoxb-secret"),
+          answer("xapp-secret"),
+          answer("U100"),
+          answer(),
+          answer(),
+        ],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).slack).toEqual({
       ownerId: "U100",
@@ -847,18 +785,10 @@ describe("setup", () => {
   test("when Telegram setup checks a token, offers the owner and chats from recent messages", async () => {
     const f = await fixture(["telegram"]);
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        selectAll,
-        answer("123:secret"),
-        answer(),
-        down(1),
-        answer(),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [selectAll, answer("123:secret"), answer(), down(1), answer(), answer()],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(join(f.directory, "channels/telegram.json"), "utf8"))).toEqual(
       {
@@ -870,7 +800,7 @@ describe("setup", () => {
     );
     const output = f.output.join("\n");
     expect(output).toContain("Telegram accepted the token for @poppet_bot.");
-    expect(output).toContain("  Telegram       Message the bot, or mention it in the group");
+    expect(output).toContain("Message the bot, or mention it in the group");
     expect(output).toContain("Private chat with Owner (100)");
     expect(output).not.toContain("Private chat with @stranger");
     expect(output).not.toContain("123:secret");
@@ -880,17 +810,17 @@ describe("setup", () => {
     "when a Telegram token is rejected and the owner chooses %s, skips setup or accepts typed IDs",
     async (choice) => {
       const f = await fixture(["telegram"]);
-      const typed = [answer("100"), answer(), answer(), answer()];
+      const typed = [answer("100"), answer(), answer()];
       expect(
-        await f.run([
-          answer(),
-          answer(),
-          answer(),
-          selectAll,
-          answer("1:bad-token"),
-          choice === "skip" ? down(2) : down(1),
-          ...(choice === "skip" ? [answer(), answer()] : typed),
-        ]),
+        await f.run(
+          [
+            selectAll,
+            answer("1:bad-token"),
+            choice === "skip" ? down(2) : down(1),
+            ...(choice === "skip" ? [answer()] : typed),
+          ],
+          "gateways",
+        ),
       ).toBeNull();
 
       const saved = await readFile(join(f.directory, "channels/telegram.json"), "utf8").catch(
@@ -908,29 +838,26 @@ describe("setup", () => {
 
   test("when the home gateway comes from an external package, setup offers to keep it", async () => {
     const f = await fixture(["discord", "slack"]);
-    f.state.connected = true;
     await saveDiscord(f.directory);
     const saved = JSON.parse(await readFile(f.path, "utf8"));
     await writeFile(f.path, JSON.stringify({ ...saved, homeGateway: "matrix" }));
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        [key("down"), key("down"), key("down"), key("space"), enter],
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer("xoxb-secret"),
-        answer("xapp-secret"),
-        answer("U100"),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [
+          [key("down"), key("down"), key("down"), key("space"), enter],
+          answer(),
+          answer(),
+          answer(),
+          answer(),
+          answer("xoxb-secret"),
+          answer("xapp-secret"),
+          answer("U100"),
+          answer(),
+          answer(),
+          answer(),
+        ],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).homeGateway).toBe("matrix");
     expect(f.output.join("\n")).toContain("Keep matrix (set up outside this step)");
@@ -939,47 +866,41 @@ describe("setup", () => {
 
   test("when two gateways are configured, prompts for a home gateway and clears it on removal", async () => {
     const f = await fixture(["discord", "slack"]);
-    f.state.connected = true;
     await saveDiscord(f.directory);
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        [key("down"), key("down"), key("down"), key("space"), enter],
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer("xoxb-secret"),
-        answer("xapp-secret"),
-        answer("U100"),
-        answer(),
-        down(1),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [
+          [key("down"), key("down"), key("down"), key("space"), enter],
+          answer(),
+          answer(),
+          answer(),
+          answer(),
+          answer("xoxb-secret"),
+          answer("xapp-secret"),
+          answer("U100"),
+          answer(),
+          down(1),
+          answer(),
+        ],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).homeGateway).toBe("slack");
     expect(f.output.join("\n")).toContain("Home gateway  Slack");
 
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        [key("down"), key("down"), key("down"), key("space"), enter],
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer("y"),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [
+          [key("down"), key("down"), key("down"), key("space"), enter],
+          answer(),
+          answer(),
+          answer(),
+          answer(),
+          answer("y"),
+          answer(),
+        ],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).homeGateway).toBeUndefined();
     expect(f.output.join("\n")).toContain("Cleared the home gateway.");
@@ -989,18 +910,17 @@ describe("setup", () => {
     const f = await fixture(["slack"]);
     f.state.channelError = "missing_scope";
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        selectAll,
-        answer("xoxb-secret"),
-        answer("xapp-secret"),
-        answer("U100"),
-        answer("C300"),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [
+          selectAll,
+          answer("xoxb-secret"),
+          answer("xapp-secret"),
+          answer("U100"),
+          answer("C300"),
+          answer(),
+        ],
+        "gateways",
+      ),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).slack.homeChannelId).toBe("C300");
     const output = f.output.join("\n");
@@ -1012,7 +932,7 @@ describe("setup", () => {
 
   test("when no gateway is set up or selected, the review and save say each is not set up", async () => {
     const f = await fixture(["discord", "slack"]);
-    expect(await f.run([answer(), answer(), answer(), answer(), answer(), answer()])).toBeNull();
+    expect(await f.run([answer(), answer()], "gateways")).toBeNull();
     const output = f.output.join("\n");
     expect(output).toContain("  Discord   not set up");
     expect(output).toContain("  Slack     not set up");
@@ -1034,7 +954,6 @@ describe("setup", () => {
         answer(),
         answer(),
         answer(),
-        answer(),
       ]),
     ).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).model).toBe("saved-model");
@@ -1044,42 +963,42 @@ describe("setup", () => {
   test("when sign-in fails, the owner can choose another provider", async () => {
     const f = await fixture([]);
     f.state.loginFailures = 1;
-    expect(
-      await f.run([answer(), down(1), down(1), answer(), answer(), answer(), answer()]),
-    ).toBeNull();
+    expect(await f.run([answer(), down(1), down(1), answer(), answer(), answer()])).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).provider).toBe("saved-provider");
     expect(f.state.logins).toBe(1);
   });
 
   test("when setup saves a provider other than the default, the final check uses the saved provider", async () => {
     const f = await fixture([]);
-    expect(await f.run([down(1), answer(), answer(), answer(), answer()])).toBeNull();
+    await writeFile(f.path, JSON.stringify({ provider: "first-provider", model: "first-model" }));
+    expect(await f.run([down(2), down(1), answer(), answer(), answer(), answer()])).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).provider).toBe("saved-provider");
-    const finish = f.output.slice(f.output.findIndex((line) => line.includes("Setup check")));
+    const check = f.output.findIndex((line) => line.includes("Setup check"));
+    expect(check).toBeGreaterThanOrEqual(0);
+    const finish = f.output.slice(check);
     expect(finish.join("\n")).not.toContain("Provider sign-in");
   });
 
   test("when the owner changes the gateways from the review, the new answers replace the old ones", async () => {
     const f = await fixture();
     expect(
-      await f.run([
-        answer(),
-        answer(),
-        answer(),
-        selectAll,
-        answer("discord-secret"),
-        answer(),
-        answer(),
-        answer(),
-        down(2),
-        selectAll,
-        answer("second-secret"),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-        answer(),
-      ]),
+      await f.run(
+        [
+          selectAll,
+          answer("discord-secret"),
+          answer(),
+          answer(),
+          answer(),
+          down(1),
+          selectAll,
+          answer("second-secret"),
+          answer(),
+          answer(),
+          answer(),
+          answer(),
+        ],
+        "gateways",
+      ),
     ).toBeNull();
     const credentials = join(f.directory, "channels/discord.json");
     expect(JSON.parse(await readFile(credentials, "utf8"))).toEqual({ token: "second-secret" });
@@ -1097,18 +1016,17 @@ describe("setup", () => {
           : { ok: true, result: [] },
       );
       expect(
-        await f.run([
-          answer(),
-          answer(),
-          answer(),
-          selectAll,
-          answer("123:secret"),
-          ...(recent === "empty" ? [answer(), down(1)] : []),
-          answer("100"),
-          answer(),
-          answer(),
-          answer(),
-        ]),
+        await f.run(
+          [
+            selectAll,
+            answer("123:secret"),
+            ...(recent === "empty" ? [answer(), down(1)] : []),
+            answer("100"),
+            answer(),
+            answer(),
+          ],
+          "gateways",
+        ),
       ).toBeNull();
       expect(
         JSON.parse(await readFile(join(f.directory, "channels/telegram.json"), "utf8")),
