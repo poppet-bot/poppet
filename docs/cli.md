@@ -116,7 +116,9 @@ at once, then the provider and model, then each gateway. Cancelling or a later
 failure keeps completed saves and reports them. Setup preserves other `config.json` settings, never overwrites
 invalid configuration, and runs inference only for the offered test request. On macOS and
 Linux with systemd, it offers to install, start, or restart the worker. A restart
-can interrupt active runs.
+can interrupt active runs. When Linux has no `systemctl` or systemd user session,
+setup still saves provider and gateway settings and gives the foreground command
+`poppet worker run`.
 
 Setup ends by running the [doctor](doctor.md) checks and listing only the
 findings that need attention, then prints next steps for the terminal, each

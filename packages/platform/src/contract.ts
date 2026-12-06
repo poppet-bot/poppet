@@ -14,6 +14,7 @@ export type WorkerAction = typeof WorkerAction.Type;
 
 export class WorkerError extends Data.TaggedError("WorkerError")<{
   readonly message: string;
+  readonly reason?: "unavailable";
 }> {}
 
 export interface WorkerLaunch {
@@ -24,9 +25,11 @@ export interface WorkerLaunch {
   readonly environment: ReadonlyMap<string, string>;
 }
 
-export interface WorkerStatus {
-  readonly installed: boolean;
-  readonly active: boolean;
-  readonly file: string;
-  readonly log: string;
-}
+export const WorkerStatus = Schema.Struct({
+  installed: Schema.Boolean,
+  active: Schema.Boolean,
+  file: Schema.String,
+  log: Schema.String,
+});
+
+export type WorkerStatus = typeof WorkerStatus.Type;

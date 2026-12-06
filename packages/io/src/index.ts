@@ -11,7 +11,7 @@ export {
   writeFileAtomic,
 } from "#src/files";
 
-export { readBounded, readBoundedText, readProcessText, runBounded } from "#src/io";
+export { readBounded, readBoundedText, readProcessText } from "#src/io";
 
 export { publicHttpURL, urlHostname, publicAddress, resolveAddresses } from "#src/public-url";
 

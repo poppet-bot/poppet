@@ -7,6 +7,8 @@ import { Effect } from "effect";
 
 import { openWorkerLog, prepareWorkerLogDirectory, workerLogBytes } from "#src/commands/worker/log";
 
+export const backgroundWorkerFlag = "--worker-background";
+
 export const runLoggedWorker = async (command: ReadonlyArray<string>, dataDirectory: string) => {
   const directory = join(dataDirectory, "logs");
   prepareWorkerLogDirectory(directory);
@@ -116,7 +118,7 @@ export const runLoggedWorker = async (command: ReadonlyArray<string>, dataDirect
   );
 };
 
-if (import.meta.main) {
+export const startBackgroundWorker = async (args: ReadonlyArray<string>) => {
   try {
     const directory = process.env.POPPET_DATA_DIR;
 
@@ -124,18 +126,20 @@ if (import.meta.main) {
       throw new Error("The background worker requires POPPET_DATA_DIR.");
     }
 
-    process.exitCode = await runLoggedWorker(
-      [
-        process.execPath,
-        fileURLToPath(new URL("./main.ts", import.meta.url)),
-        ...Bun.argv.slice(2),
-      ],
-      directory,
-    );
+    const command = Bun.isStandaloneExecutable
+      ? [process.execPath, ...args]
+      : [process.execPath, fileURLToPath(new URL("./main.ts", import.meta.url)), ...args];
+
+    return await runLoggedWorker(command, directory);
   } catch {
     process.stderr.write(
       "Could not run the background worker. Check worker log permissions and ownership.\n",
     );
-    process.exitCode = 1;
+
+    return 1;
   }
+};
+
+if (!Bun.isStandaloneExecutable && import.meta.main) {
+  process.exitCode = await startBackgroundWorker(Bun.argv.slice(2));
 }

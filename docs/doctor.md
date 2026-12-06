@@ -58,10 +58,10 @@ provider reachability, or live delivery.
 ## Deadlines
 
 Each check has a two-second deadline. Configuration, the concurrent local checks,
-and worker inspection run in bounded stages within a ten-second budget. Each
-platform command has a 1.8-second process timeout and a 64 KiB output limit, and
-worker responses are limited to 32 KiB. If a worker reply stalls after the headers
-arrive, the deadline cancels the body read.
+and worker inspection run in bounded stages within a ten-second budget. The
+service check uses the same inspection as `worker status` and skips systems
+without service management. Worker responses are limited to 32 KiB. If a worker
+reply stalls after the headers arrive, the deadline cancels the body read.
 
 ## JSON contract
 

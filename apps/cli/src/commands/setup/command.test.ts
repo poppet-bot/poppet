@@ -749,38 +749,42 @@ describe("setup", () => {
     expect(f.output.join("\n")).toContain("Saved provider first-provider");
   });
 
-  test("when a foreground worker is running, prevents installation of a second worker", async () => {
-    const f = await fixture();
-    await mkdir(join(f.directory, "store"), { mode: 0o700 });
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* serveWorker(workerSocketPath(f.directory), (_request, body) => {
-            expect(body).toEqual({ action: "status" });
+  test.each([true, false])(
+    "when a foreground worker is running with login service support %s, prevents installation of a second worker",
+    async (managed) => {
+      const f = await fixture();
+      f.state.managed = managed;
+      await mkdir(join(f.directory, "store"), { mode: 0o700 });
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* serveWorker(workerSocketPath(f.directory), (_request, body) => {
+              expect(body).toEqual({ action: "status" });
 
-            return Effect.succeed(Response.json({ ok: true, value: { running: true } }));
-          });
+              return Effect.succeed(Response.json({ ok: true, value: { running: true } }));
+            });
 
-          const result = yield* Effect.promise(() =>
-            f.run([answer(), answer(), answer(), answer(), answer()]),
-          );
+            const result = yield* Effect.promise(() =>
+              f.run([answer(), answer(), answer(), answer(), answer()]),
+            );
 
-          expect(result).toBeNull();
-        }),
-      ),
-    );
-    expect(f.actions).toEqual(["status"]);
-    expect(f.output.join("\n")).toContain("A foreground worker is running");
-  });
+            expect(result).toBeNull();
+          }),
+        ),
+      );
+      expect(f.actions).toEqual(["status"]);
+      expect(f.output.join("\n")).toContain("A foreground worker is running");
+    },
+  );
 
-  test.each(["restart", "start", "foreground"])(
+  test.each(["restart", "start", "unmanaged"])(
     "when setup finds worker state %s, uses the matching lifecycle action",
     async (mode) => {
       const f = await fixture();
       f.state.connected = true;
       f.state.installed = true;
       f.state.active = mode === "restart";
-      f.state.managed = mode !== "foreground";
+      f.state.managed = mode !== "unmanaged";
       expect(
         await f.run([
           answer(),
@@ -789,21 +793,25 @@ describe("setup", () => {
           answer(),
           answer(),
           answer(),
-          ...(mode === "foreground" ? [] : [answer("y")]),
+          ...(mode === "unmanaged" ? [] : [answer("y")]),
         ]),
       ).toBeNull();
       expect(f.state.logins).toBe(1);
 
       const expectedActions = {
-        foreground: ["status"],
+        unmanaged: ["status"],
         restart: ["status", "restart"],
         start: ["status", "start"],
       };
 
       expect(f.actions).toEqual(expectedActions[mode]);
 
-      if (mode === "foreground") {
+      if (mode === "unmanaged") {
         expect(f.output.join("\n")).toContain("poppet worker run");
+        expect(JSON.parse(await readFile(f.path, "utf8"))).toMatchObject({
+          provider: "first-provider",
+          model: "first-model",
+        });
       }
     },
   );

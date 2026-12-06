@@ -39,6 +39,10 @@ serves the compressed copy the browser accepts. Hashed scripts and styles are
 cached for a year. `index.html` and the API are never cached. The Markdown
 renderer is a separate script that loads after the page starts.
 
+`bun run build:binary` embeds the web build and its compressed copies in
+`dist/poppet`. The compiled worker serves those embedded files. Rebuild the
+executable and restart the worker to pick up frontend changes.
+
 ## Settings
 
 `web.json` must be a `0600` file owned by the Poppet user:

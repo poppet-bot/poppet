@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { Effect, Fiber } from "effect";
 
-import { manageWorker, workerPaths } from "#src/macos";
+import { manageWorker } from "#src/macos";
+import { macOSWorkerPaths as workerPaths } from "#src/service-paths";
 
 describe("manageWorker", () => {
   test("when a status check is interrupted, aborts the running launchctl", async () => {

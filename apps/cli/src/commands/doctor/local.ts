@@ -1,18 +1,16 @@
 import { lstat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { CommandReviewSettings } from "@poppet/config";
-import { isMissingFile, runBounded } from "@poppet/io";
+import { isMissingFile } from "@poppet/io";
 import { readContextFile } from "@poppet/memory";
-import { workerPaths as linuxPaths, userConfigHome } from "@poppet/platform/linux";
-import { workerPaths as macPaths } from "@poppet/platform/macos";
+import { WorkerStatus } from "@poppet/platform";
 import type { ProviderRegistration } from "@poppet/provider";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { jevReviewer } from "#src/command-review";
 import { finding } from "#src/commands/doctor/report";
-import { workerLaunch } from "#src/commands/worker/service";
+import { manageWorker } from "#src/commands/worker/service";
 
 export const fileInfo = (path: string) =>
   lstat(path).catch((cause: unknown) => {
@@ -102,50 +100,21 @@ export const inspectCommandReview = (directory: string, settings: CommandReviewS
   });
 
 export const inspectService = (directory: string) =>
-  Effect.tryPromise(async (signal) => {
-    const launch = workerLaunch(directory);
-    const mac = macPaths(launch, homedir());
-    const linux = linuxPaths(launch, userConfigHome(homedir(), process.env.XDG_CONFIG_HOME));
+  Effect.gen(function* () {
+    const status = yield* manageWorker("status", directory);
 
-    if (process.platform !== "darwin" && process.platform !== "linux") {
+    if (status === null) {
       return finding(
         "worker.service",
         "skipped",
         "not-checked",
-        "Doctor cannot check background services on this operating system.",
+        "Background service management is unavailable. You can still run Poppet in a terminal.",
       );
     }
 
-    const darwin = process.platform === "darwin";
-    const info = await fileInfo(darwin ? mac.plist : linux.file);
+    const { installed, active } = yield* Schema.decodeUnknownEffect(WorkerStatus)(status);
 
-    if (info !== null && (!info.isFile() || info.isSymbolicLink())) {
-      throw new Error("Invalid service file");
-    }
-
-    const args = darwin
-      ? ["/bin/launchctl", "print", `gui/${process.getuid?.()}/${mac.label}`]
-      : ["systemctl", "--user", "show", "--property=LoadState,ActiveState", linux.unit];
-
-    const run = await runBounded(
-      Bun.spawn(args, { stdin: "ignore", stdout: "pipe", stderr: "pipe" }),
-      {
-        signal,
-        timeout: 1800,
-        maxBytes: 65_536,
-        tooLarge: () => new Error("Service output limit"),
-      },
-    );
-
-    if (run.expired || run.aborted || (run.code !== 0 && !(darwin && run.code === 113))) {
-      throw new Error("Service inspection failed");
-    }
-
-    const active = darwin
-      ? run.code === 0
-      : /^ActiveState=(active|activating|reloading)$/m.test(run.stdout);
-
-    if (info === null) {
+    if (!installed) {
       return finding(
         "worker.service",
         "skipped",

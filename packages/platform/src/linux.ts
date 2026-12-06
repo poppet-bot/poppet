@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdir, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
@@ -9,6 +8,7 @@ import { WorkerError } from "#src/contract";
 import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/contract";
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
+import { linuxWorkerPaths as workerPaths } from "#src/service-paths";
 
 interface SystemctlRun {
   readonly code: number;
@@ -20,19 +20,6 @@ type Systemctl = (args: ReadonlyArray<string>, signal?: AbortSignal) => Promise<
 
 export const userConfigHome = (home: string, configured: string | undefined) =>
   configured !== undefined && isAbsolute(configured) ? configured : join(home, ".config");
-
-export const workerPaths = (launch: WorkerLaunch, configHome: string) => {
-  const id = createHash("sha256").update(launch.dataDirectory).digest("hex").slice(0, 12);
-  const unit = `bot.poppet.worker.${id}.service`;
-
-  return {
-    unit,
-    units: join(configHome, "systemd", "user"),
-    file: join(configHome, "systemd", "user", unit),
-    logs: join(launch.dataDirectory, "logs"),
-    log: join(launch.dataDirectory, "logs", "worker.log"),
-  };
-};
 
 const plainText = (value: string) => {
   // eslint-disable-next-line no-control-regex -- The check targets control characters.
@@ -90,10 +77,21 @@ WantedBy=default.target
 const outputTooLarge = () => new WorkerError({ message: "systemctl output exceeded 64 KiB." });
 
 const runSystemctl: Systemctl = async (args, signal) => {
-  const subprocess = Bun.spawn(["systemctl", "--user", ...args], {
+  const executable = Bun.which("systemctl");
+
+  if (executable === null) {
+    throw new WorkerError({
+      reason: "unavailable",
+      message:
+        "systemctl is unavailable. Run poppet worker run to start the worker in the foreground.",
+    });
+  }
+
+  const subprocess = Bun.spawn([executable, "--user", ...args], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    env: { ...process.env, LC_ALL: "C" },
     timeout: 35_000,
     killSignal: "SIGKILL",
   });
@@ -132,11 +130,13 @@ const properties = (stdout: string) =>
 const failure = (args: ReadonlyArray<string>, run: SystemctlRun, detail: string) => {
   const bus = /Failed to connect to .*bus/i.test(run.stderr);
 
-  return new WorkerError({
-    message: bus
-      ? "systemctl --user could not reach this user's systemd instance. Run it from a login session, or set XDG_RUNTIME_DIR for this user."
-      : `systemctl ${args[0]} failed (exit ${run.code}). ${detail}`,
-  });
+  return bus
+    ? new WorkerError({
+        reason: "unavailable",
+        message:
+          "systemctl --user could not reach this user's systemd instance. Run it from a login session, or set XDG_RUNTIME_DIR for this user.",
+      })
+    : new WorkerError({ message: `systemctl ${args[0]} failed (exit ${run.code}). ${detail}` });
 };
 
 export const manageWorker = (
@@ -247,7 +247,14 @@ export const manageWorker = (
           }),
   });
 
-  return action === "status" || action === "logs"
-    ? operation
-    : operation.pipe(Effect.uninterruptible);
+  if (action === "status") {
+    return operation.pipe(
+      Effect.catchIf(
+        (error) => error.reason === "unavailable",
+        () => Effect.succeed(null),
+      ),
+    );
+  }
+
+  return action === "logs" ? operation : operation.pipe(Effect.uninterruptible);
 };
