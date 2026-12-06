@@ -4,7 +4,7 @@
 
 ## Commands and tooling
 
-Bun 1.4.4 is pinned in `mise.toml` and `package.json`.
+Bun 1.4.5 is pinned in `mise.toml` and `package.json`.
 
 ```sh
 bun install --frozen-lockfile
@@ -16,7 +16,7 @@ bun run check
 `bun link` adds `poppet` to Bun's global bin directory and points it at this
 checkout, so source changes take effect without linking again. Bun must be on
 `PATH` outside the checkout. With mise and no global Bun, run
-`mise use -g bun@1.4.4` once. Use a disposable `POPPET_DATA_DIR` while developing
+`mise use -g bun@1.4.5` once. Use a disposable `POPPET_DATA_DIR` while developing
 so your own data stays untouched. `bun unlink` removes the command.
 
 | Command                                           | Does                                                           |
