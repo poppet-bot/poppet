@@ -39,28 +39,26 @@ const chooseSections = (only: SetupSection | null, rerun: boolean, hasGateways: 
     }
 
     if (only !== null) {
-      return only === "worker" ? [only] : [only, "worker" as const];
+      return [only];
     }
 
     if (!rerun) {
-      return everything;
+      return ["provider"] as const;
     }
 
     return yield* Prompt.Select<ReadonlyArray<SetupSection>>({
       message: "What do you want to set up?",
       choices: [
-        { title: "Everything", value: everything },
-        { title: "Provider and model", value: ["provider", "worker"] },
-        ...(hasGateways
-          ? [{ title: "Messaging gateways", value: ["gateways", "worker"] as const }]
-          : []),
+        { title: "Provider and model", value: ["provider"] },
+        ...(hasGateways ? [{ title: "Messaging gateways", value: ["gateways"] as const }] : []),
         { title: "Background worker", value: ["worker"] },
+        { title: "Everything", value: everything },
         { title: "Nothing, keep the current setup", value: [] },
       ],
     });
   });
 
-const finish = (context: CLIContext, service: typeof inspectService, hasGateways: boolean) =>
+const setupCheck = (context: CLIContext, service: typeof inspectService) =>
   Effect.gen(function* () {
     yield* heading("Setup check");
     const report = yield* collectDoctor(context, service);
@@ -81,20 +79,38 @@ const finish = (context: CLIContext, service: typeof inspectService, hasGateways
             "Run poppet doctor for the full report.",
           ].join("\n"),
     );
+  });
 
-    const configured = (yield* gatewayStates(context).pipe(
-      Effect.provideService(GatewayEnvironment, {
-        dataDirectory: (yield* AppConfig).dataDirectory,
-      }),
-      Effect.orElseSucceed(() => []),
-    )).filter((gateway) => gateway.configured);
+const finish = (
+  context: CLIContext,
+  service: typeof inspectService,
+  sections: ReadonlyArray<SetupSection>,
+  hasGateways: boolean,
+) =>
+  Effect.gen(function* () {
+    const checkedWorker = sections.includes("worker");
+
+    if (checkedWorker || sections.length === 0) {
+      yield* setupCheck(context, service);
+    }
+
+    const configured = sections.includes("gateways")
+      ? (yield* gatewayStates(context).pipe(
+          Effect.provideService(GatewayEnvironment, {
+            dataDirectory: (yield* AppConfig).dataDirectory,
+          }),
+        )).filter((gateway) => gateway.configured)
+      : [];
 
     const rows = [
       ["poppet chat", "Chat in the terminal"],
-      ...configured.map(({ name, setup }) => [name, setup.firstMessage]),
       ...(hasGateways && configured.length === 0
-        ? [["poppet setup gateways", "Connect a messaging gateway later"]]
+        ? [["poppet setup gateways", "Connect or change messaging gateways"]]
         : []),
+      ...(checkedWorker
+        ? []
+        : [["poppet setup worker", "Set up or restart the background worker"]]),
+      ...configured.map(({ name, setup }) => [name, setup.firstMessage]),
       ["poppet doctor", "Check this setup again later"],
     ];
 
@@ -116,27 +132,21 @@ export const runSetup = (
     const { path, file } = yield* readConfigFile(config.dataDirectory);
     const environment = { dataDirectory: config.dataDirectory };
 
-    const gateways = yield* gatewayStates(context).pipe(
-      Effect.provideService(GatewayEnvironment, environment),
-    );
-
-    const worker = yield* workerState(context, config.dataDirectory);
+    const hasGateways = context.gateways.some(({ promptSetup }) => promptSetup !== undefined);
 
     yield* Console.log(
       [
         `Setting up ${path}`,
         `  Provider  ${file.provider === undefined ? "not chosen" : `${file.provider}, model ${file.model ?? "not chosen"}`}`,
-        `  Gateways  ${describeGateways(gateways)}`,
-        `  Worker    ${describeWorker(worker)}`,
         "Sign-ins are saved immediately; other changes are saved after you review them.",
       ].join("\n"),
     );
 
-    const sections = yield* chooseSections(only, file.provider !== undefined, gateways.length > 0);
+    const sections = yield* chooseSections(only, file.model !== undefined, hasGateways);
 
     if (sections.length === 0) {
       yield* Console.log("Setup left everything unchanged.");
-      yield* finish(context, service, gateways.length > 0);
+      yield* finish(context, service, sections, hasGateways);
 
       return;
     }
@@ -146,9 +156,12 @@ export const runSetup = (
         `Step ${sections.indexOf(section) + 1} of ${sections.length}: ${sectionTitles[section]}`,
       );
 
-    const promptDrafts = promptGateways(gateways, file.homeGateway).pipe(
-      Effect.provideService(GatewayEnvironment, environment),
-    );
+    const promptDrafts = Effect.gen(function* () {
+      const gateways = yield* gatewayStates(context);
+      yield* Console.log(`  Gateways  ${describeGateways(gateways)}`);
+
+      return yield* promptGateways(gateways, file.homeGateway);
+    }).pipe(Effect.provideService(GatewayEnvironment, environment));
 
     let chosen = sections.includes("provider")
       ? yield* step("provider").pipe(Effect.andThen(promptProvider(context, config)))
@@ -229,9 +242,14 @@ export const runSetup = (
       );
     }
 
-    yield* step("worker");
-    yield* setupWorker(context, config.dataDirectory, worker);
-    yield* finish(context, service, gateways.length > 0);
+    if (sections.includes("worker")) {
+      yield* step("worker");
+      const worker = yield* workerState(context, config.dataDirectory);
+      yield* Console.log(`  Worker    ${describeWorker(worker)}`);
+      yield* setupWorker(context, config.dataDirectory, worker);
+    }
+
+    yield* finish(context, service, sections, hasGateways);
   }).pipe(
     Effect.catchTag("QuitError", () =>
       Effect.fail(new UsageError({ message: "Setup cancelled." })),
@@ -254,9 +272,7 @@ const interactive = (context: CLIContext, only: SetupSection | null) =>
 
 export const setupCommand = (context: CLIContext) =>
   Command.make("setup", {}, () => interactive(context, null)).pipe(
-    Command.withDescription(
-      "Set up a provider, model, messaging gateways, and the background worker",
-    ),
+    Command.withDescription("Set up Poppet for terminal chat"),
     Command.withSubcommands(
       (["provider", "gateways", "worker"] as const).map((section) =>
         Command.make(section, {}, () => interactive(context, section)).pipe(
