@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { Effect, Exit, Fiber } from "effect";
 
-import { manageWorker, userConfigHome, workerPaths } from "#src/linux";
+import { manageWorker, userConfigHome } from "#src/linux";
+import { linuxWorkerPaths as workerPaths } from "#src/service-paths";
 
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
 
@@ -222,10 +223,26 @@ describe("manageWorker", () => {
         }),
       );
       expect(calls.every((args) => args[0] === "show")).toBe(true);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
 
+  test("when the user bus is unavailable, reports unmanaged status and leaves the service file alone", async () => {
+    const home = await mkdtemp(join(tmpdir(), "poppet-systemd-no-bus-"));
+    const launch = launchIn(home);
+    const { systemctl } = fakeSystemd();
+
+    try {
+      await Effect.runPromise(manageWorker("install", launch, home, systemctl));
+      const { file } = workerPaths(launch, home);
+      const original = await readFile(file, "utf8");
+
+      expect(await Effect.runPromise(manageWorker("status", launch, home, noBus))).toBeNull();
       await expect(
-        Effect.runPromise(manageWorker("status", launch, home, noBus)),
+        Effect.runPromise(manageWorker("uninstall", launch, home, noBus)),
       ).rejects.toMatchObject({ message: expect.stringContaining("XDG_RUNTIME_DIR") });
+      expect(await readFile(file, "utf8")).toBe(original);
     } finally {
       await rm(home, { recursive: true, force: true });
     }

@@ -1,3 +1,4 @@
+import { WorkerStatus } from "@poppet/platform";
 import { Schema } from "effect";
 
 import { fields, plural, sections, table, time, yesNo } from "#src/output";
@@ -7,12 +8,7 @@ const Time = Schema.NullOr(Schema.Number);
 const Count = Schema.optionalKey(Schema.Number);
 
 export const WorkerStatusReport = Schema.Struct({
-  service: Schema.Struct({
-    installed: Schema.Boolean,
-    active: Schema.Boolean,
-    file: Schema.String,
-    log: Schema.String,
-  }),
+  service: Schema.NullOr(WorkerStatus),
   worker: Schema.Struct({
     running: Schema.Boolean,
     pid: Schema.NullOr(Schema.Number),
@@ -107,12 +103,14 @@ export const renderWorkerStatus = ({ service, worker: report }: typeof WorkerSta
   sections([
     [
       "Login service",
-      fields([
-        ["Installed", yesNo(service.installed)],
-        ["Active", yesNo(service.active)],
-        ["Service file", service.file],
-        ["Log", service.log],
-      ]),
+      service === null
+        ? "Service management unavailable."
+        : fields([
+            ["Installed", yesNo(service.installed)],
+            ["Active", yesNo(service.active)],
+            ["Service file", service.file],
+            ["Log", service.log],
+          ]),
     ],
     [
       "Worker",

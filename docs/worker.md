@@ -88,14 +88,16 @@ dead worker left its socket behind.
 
 ## Login services
 
-`service.ts` parses actions, picks the platform, and passes absolute paths to Bun
-and the entry point, the working directory, and `POPPET_DATA_DIR`. The platform
+`service.ts` parses actions, picks the platform, and gives it the launch command,
+working directory, and `POPPET_DATA_DIR`. Source installs launch Bun with the
+absolute path to the launcher script. Compiled installs launch the absolute
+path to `poppet` with its internal launcher flag. The platform
 package defines the shared action, error, status, and launch types, and neither
 platform module imports scheduling or CLI configuration. Other platforms report
 no service, and `service` in `worker status` is `null`. The service environment
 holds only the data directory. API keys stay in protected storage, and the worker
-reads `config.json` at start. Moving the checkout or Bun needs uninstall and
-install. Each data directory gets its own service.
+reads `config.json` at start. Moving the checkout, Bun, or the compiled
+executable needs uninstall and install. Each data directory gets its own service.
 
 `worker stop`, `worker uninstall`, and `worker logs` use only the data directory,
 so they work when `config.json` is invalid. `worker restart` validates
@@ -128,8 +130,9 @@ enable --now`. `stop` stops the unit and leaves it enabled. `uninstall` disables
 it and removes the file. A unit that is present but not loaded is reloaded before
 it is started or disabled. `systemctl show` reports an absent unit as
 `LoadState=not-found`. Without lingering, the user manager stops after the last
-session ends, and the worker with it. Commands need the user bus, so they fail
-when `XDG_RUNTIME_DIR` is missing, as under `su` or in some containers. The
+session ends, and the worker with it. Login service actions need the user bus.
+When `systemctl` or the user bus is unavailable, setup offers foreground operation
+and `worker status` reports the worker socket with `service` set to `null`. The
 launcher's own startup errors go to the journal. See
 [systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 and [systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html).
@@ -141,13 +144,15 @@ the old service definition. Saved data, credentials, and logs stay.
 
 - Installations that launch `tasks work` instead of `worker run`.
 - Installations without the background launcher.
+- Installations that switch between a source checkout and a compiled executable.
 - Older LaunchAgents that saved settings or budget overrides in their
   environment. Those values still override `config.json` until reinstalled.
 
 ## Launcher and logs
 
-The installed entry point is `worker-background.ts`. It holds its own log
-ownership lock and starts `main.ts worker run` with piped stdout and stderr. It
+The launcher holds its own log ownership lock and starts `worker run` with
+piped stdout and stderr. A source install runs `worker-background.ts`, which
+starts `main.ts`. A compiled install runs both processes from `poppet`. The launcher
 forwards SIGINT and SIGTERM, drains both streams, and exits with the child's
 code. It kills a child that has not exited after 25 seconds, inside the service
 manager's 30-second stop deadline. A logging failure stops the child, so the

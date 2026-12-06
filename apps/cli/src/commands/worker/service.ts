@@ -10,14 +10,14 @@ import {
 import { manageWorker as manageMacOSWorker } from "@poppet/platform/macos";
 import { Effect } from "effect";
 
+import { backgroundWorkerFlag } from "#src/worker-background";
+
 export const workerLaunch = (dataDirectory: string): WorkerLaunch => ({
   dataDirectory,
   executable: process.execPath,
-  arguments: [
-    fileURLToPath(new URL("../../worker-background.ts", import.meta.url)),
-    "worker",
-    "run",
-  ],
+  arguments: Bun.isStandaloneExecutable
+    ? [backgroundWorkerFlag]
+    : [fileURLToPath(new URL("../../worker-background.ts", import.meta.url)), "worker", "run"],
   workingDirectory: process.cwd(),
   environment: new Map([["POPPET_DATA_DIR", dataDirectory]]),
 });

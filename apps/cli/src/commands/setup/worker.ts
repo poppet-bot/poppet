@@ -11,9 +11,10 @@ export type WorkerState = "unmanaged" | "foreground" | "active" | "installed" | 
 export const workerState = (context: CLIContext, directory: string) =>
   Effect.gen(function* () {
     const managed = yield* context.worker("status", directory);
+    const running = yield* remoteTaskCommand(workerSocketPath(directory), { action: "status" });
 
     if (managed === null) {
-      return "unmanaged" as const;
+      return running === null ? ("unmanaged" as const) : ("foreground" as const);
     }
 
     const status = yield* Schema.decodeUnknownEffect(
@@ -21,8 +22,6 @@ export const workerState = (context: CLIContext, directory: string) =>
     )(managed).pipe(
       Effect.mapError(() => new UsageError({ message: "Unexpected worker status." })),
     );
-
-    const running = yield* remoteTaskCommand(workerSocketPath(directory), { action: "status" });
 
     return running !== null && !status.active
       ? ("foreground" as const)

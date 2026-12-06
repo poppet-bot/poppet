@@ -21,6 +21,7 @@
     "test": "bun run build:web && bun --no-env-file tools/testing/run.ts --shards --max-concurrency=3",
     "check": "bun tools/checks/run.ts check",
     "build:web": "bun run --cwd apps/web build",
+    "build:binary": "bun run build:web && bun --no-env-file tools/build-binary.ts",
     "prepare": "test x\"$CI\" != x || test ! -e .git || lefthook install"
   },
   "devDependencies": {

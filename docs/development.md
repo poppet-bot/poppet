@@ -22,6 +22,7 @@ so your own data stays untouched. `bun unlink` removes the command.
 | Command                                           | Does                                                           |
 | ------------------------------------------------- | -------------------------------------------------------------- |
 | `bun run check`                                   | Format check, lint, types, the production web build, and tests |
+| `bun run build:binary`                            | Build `dist/poppet` for the current OS and architecture        |
 | `bun run format`                                  | Formats files with Oxfmt                                       |
 | `bun run lint:fix`                                | Applies safe Oxlint fixes                                      |
 | `bun run test <path>`                             | Runs focused tests                                             |
@@ -42,6 +43,12 @@ warnings and errors all fail the check. The plugin options live in
 with the experimental `@effect/ui-opentui` package, are allowed because Poppet is
 built on them. TypeScript stays installed for editor support.
 The workspaces are listed in [architecture](architecture.md#workspaces).
+
+The compiled executable includes Bun, the production web assets, OpenTUI's
+native library, and RE2's WASM file. Build on the target platform so Bun installs
+the matching native dependencies. Linux builds select the OpenTUI library for
+the build environment's libc. Smoke-test from a separate environment where the
+build checkout and `node_modules` are absent.
 
 ## Commit hook and agent guard
 

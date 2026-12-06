@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -8,18 +7,7 @@ import { WorkerError } from "#src/contract";
 import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/contract";
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
-
-export const workerPaths = (launch: WorkerLaunch, home: string) => {
-  const id = createHash("sha256").update(launch.dataDirectory).digest("hex").slice(0, 12);
-  const label = `bot.poppet.worker.${id}`;
-
-  return {
-    label,
-    plist: join(home, "Library", "LaunchAgents", `${label}.plist`),
-    logs: join(launch.dataDirectory, "logs"),
-    log: join(launch.dataDirectory, "logs", "worker.log"),
-  };
-};
+import { macOSWorkerPaths as workerPaths } from "#src/service-paths";
 
 const xmlText = (value: string) => {
   // eslint-disable-next-line no-control-regex -- XML 1.0 forbids these control characters.

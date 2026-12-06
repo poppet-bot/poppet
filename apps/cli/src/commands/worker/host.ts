@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { serveWebChat } from "@poppet/api";
@@ -17,7 +18,9 @@ import { SqlClient } from "effect/sql";
 import { doctorSnapshot, gatewayObservation } from "#src/commands/doctor/worker";
 import { MessagingWorker } from "#src/commands/gateway/gateways";
 
-export const webAssetDirectory = fileURLToPath(new URL("../../../../web/dist/", import.meta.url));
+export const webAssetDirectory = Bun.isStandaloneExecutable
+  ? join(import.meta.dir, "dist")
+  : fileURLToPath(new URL("../../../../web/dist/", import.meta.url));
 
 export const runWorker = Effect.scoped(
   Effect.gen(function* () {
