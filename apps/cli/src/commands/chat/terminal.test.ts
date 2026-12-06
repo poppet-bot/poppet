@@ -1134,6 +1134,7 @@ console.log("RESULT " + JSON.stringify({ interrupted, raw: process.stdin.isRaw }
   test("when caller provides Console and a fatal turn error happens after a session exists, captures worker logs in the TUI and prints the resume hint before failing", async () => {
     let transcript = "";
     let submitted = false;
+    let acknowledgedLog = false;
     const finished = Promise.withResolvers<void>();
 
     const child = Bun.spawn(
@@ -1146,6 +1147,7 @@ import { Console, Effect, Result } from "effect";
 import { runChatTerminal } from "./terminal.ts";
 
 const leaked = [];
+const logRendered = new Promise((resolve) => process.once("SIGUSR2", resolve));
 
 const customConsole = Object.assign({}, console, {
   log: (...values) => leaked.push(values.join(" ")),
@@ -1162,7 +1164,7 @@ const outcome = await Effect.runPromise(
       Effect.gen(function* () {
         yield* onSession("saved-session");
         yield* Console.log("CAPTURED_WORKER_LOG");
-        yield* Effect.sleep("50 millis");
+        yield* Effect.promise(() => logRendered);
         return yield* Effect.fail(new AgentError({ reason: "interrupted", message: "Output closed" }));
       }),
   }).pipe(
@@ -1197,6 +1199,11 @@ console.log(
             if (!submitted && transcript.includes("/attach <path>")) {
               submitted = true;
               terminal.write("Hello\r");
+            }
+
+            if (!acknowledgedLog && transcript.includes("CAPTURED_WORKER_LOG")) {
+              acknowledgedLog = true;
+              child.kill("SIGUSR2");
             }
           },
           exit: () => finished.resolve(),
