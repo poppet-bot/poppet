@@ -22,6 +22,7 @@ const fixture = async () => {
     applicationName: "Test",
     dataDirectory: directory,
     provider: "first-provider",
+    providerSelected: true,
     model: null,
   });
 

@@ -183,8 +183,9 @@ pending counts, the next scheduled time, provider holds, five recent outcomes,
 gateway state under `worker.messaging`, and local connection metadata with
 suggested actions. Connection metadata is not a live check. During a request that
 holds the provider's credentials, the worker reports the last observed metadata,
-marked `cached` with its time. Status includes the providers of saved tasks, even
-when the CLI default differs. See [tasks](tasks.md#logs-and-status).
+marked `cached` with its time. Status lists the providers of saved tasks and the
+`provider` set in config. It skips the built-in default provider until you choose it
+or a task uses it. See [tasks](tasks.md#logs-and-status).
 
 The worker does not keep the computer awake. See
 [the scheduler](tasks.md#scheduler) for what runs after sleep or a restart.

@@ -334,6 +334,7 @@ describe("doctor", () => {
       applicationName: "Test",
       dataDirectory: directory,
       provider: "openrouter",
+      providerSelected: true,
       model: null,
     });
 

@@ -81,6 +81,7 @@ export interface Settings {
   readonly applicationName: string;
   readonly dataDirectory: string;
   readonly provider: ProviderId;
+  readonly providerSelected: boolean;
   readonly model: string | null;
 }
 
@@ -94,19 +95,25 @@ export const loadConfig = (defaultProvider: ProviderId, providers: ReadonlyArray
 
     const dataDirectory = yield* configuredDataDirectory;
 
-    const provider = yield* Config.schema(
+    const selected = yield* Config.schema(
       ProviderId.check(
         Schema.makeFilter((id) => providers.includes(id) || "Choose a registered provider."),
       ),
       "provider",
-    ).pipe(Config.withDefault(defaultProvider));
+    ).pipe(Config.option, Config.map(Option.getOrNull));
 
     const model = yield* Config.schema(ConfigText, "model").pipe(
       Config.option,
       Config.map(Option.getOrNull),
     );
 
-    return { applicationName, dataDirectory, provider, model } satisfies Settings;
+    return {
+      applicationName,
+      dataDirectory,
+      provider: selected ?? defaultProvider,
+      providerSelected: selected !== null,
+      model,
+    } satisfies Settings;
   });
 
 export const makeAppConfigLive = (

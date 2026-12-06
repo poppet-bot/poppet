@@ -62,6 +62,7 @@ describe("runWorker", () => {
       applicationName: "Test",
       dataDirectory: directory,
       provider: "test-provider",
+      providerSelected: true,
       model: "test-model",
     });
 

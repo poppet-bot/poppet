@@ -28,6 +28,7 @@ describe("loadConfig", () => {
       applicationName: "My Poppet",
       dataDirectory: resolve("./test-data"),
       provider: "other-provider",
+      providerSelected: true,
       model: "glm-5.3",
     });
   });

@@ -301,4 +301,4 @@ supplies `WorkerConnections` from its provider layers. Status keeps only safe
 metadata and caches it before model resolution, so it stays readable while a run
 holds ChatGPT credentials. The cached status records when it was observed. It
 reports local credentials and consent, not a live account check. The provider set
-comes from the configured provider and saved tasks.
+comes from saved tasks and the `provider` set in config, not the built-in default.

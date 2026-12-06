@@ -473,7 +473,7 @@ describe("makeCLI", () => {
     }
   });
 
-  test("when the worker is stopped, includes saved-task providers in status", async () => {
+  test("when the worker is stopped and no provider is chosen, lists only saved-task providers", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-worker-providers-"));
 
     try {
@@ -499,7 +499,6 @@ describe("makeCLI", () => {
         taskCount: 1,
         providers: ["openrouter"],
         connections: [
-          { provider: "openai-chatgpt", connected: false },
           { provider: "openrouter", connected: false, action: "Run provider login openrouter." },
         ],
       });
