@@ -108,7 +108,7 @@ const invoke = async (
 
 const utcClock = (offset: number) => new Date(Date.now() + offset).toISOString().slice(11, 16);
 
-describe("makeCLI", () => {
+describe.concurrent("makeCLI", () => {
   test.each([false, true])(
     "when gateway settings are unreadable=%j, reports status without exposing secrets",
     async (unreadable) => {

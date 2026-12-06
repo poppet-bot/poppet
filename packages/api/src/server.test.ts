@@ -369,7 +369,7 @@ const fixture = async (
   return { runtime, chat, tokens, state, send, handler, login, release, entered, settled };
 };
 
-describe("web chat", () => {
+describe.concurrent("web chat", () => {
   test("when web and Discord decide the same requests, settles both prompts and delivers one reply to Discord", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-discord-"));
     const executed: Array<string> = [];
@@ -1906,7 +1906,7 @@ describe("web chat", () => {
   });
 });
 
-describe("createClient", () => {
+describe.concurrent("createClient", () => {
   test.each([
     [null, null, "Request failed (HTTP 502)."],
     [{ code: 502, message: "Gateway unavailable" }, null, "Gateway unavailable"],

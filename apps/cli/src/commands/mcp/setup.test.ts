@@ -2,28 +2,57 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
-import { Schema } from "effect";
+import { ConfigProvider, Console, Effect, Schema } from "effect";
+
+import { makeCLI } from "#src/cli";
+import { providers } from "#src/providers";
 
 import { serveOAuth } from "../../../../../packages/mcp/src/test/oauth-server";
 
-const invoke = async (directory: string, args: ReadonlyArray<string>, input: string | null) => {
-  const subprocess = Bun.spawn([process.execPath, "apps/cli/src/main.ts", ...args], {
-    cwd: fileURLToPath(new URL("../../../../..", import.meta.url)),
-    env: { PATH: process.env.PATH ?? "", POPPET_DATA_DIR: directory },
-    stdin: input === null ? "ignore" : new TextEncoder().encode(input),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+const invoke = async (
+  directory: string,
+  args: ReadonlyArray<string>,
+  onOutput?: (chunk: string) => void,
+) => {
+  let output = "";
 
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(subprocess.stdout).text(),
-    new Response(subprocess.stderr).text(),
-    subprocess.exited,
-  ]);
+  const append = (text: string) => {
+    output += text;
+    onOutput?.(text);
+  };
 
-  return { output: stdout + stderr, exitCode };
+  const captured: Console.Console = {
+    ...console,
+    log: (...values) => append(`${values.join(" ")}\n`),
+    error: (...values) => append(`${stripVTControlCharacters(values.join(" "))}\n`),
+  };
+
+  const run = makeCLI(providers, (text) => Effect.sync(() => append(text)));
+
+  const exitCode = await Effect.runPromise(
+    run(args).pipe(
+      Effect.provideService(Console.Console, captured),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromEnv({
+          env: { PATH: process.env.PATH ?? "", POPPET_DATA_DIR: directory },
+          preserveEmptyStrings: true,
+        }),
+      ),
+      Effect.match({
+        onSuccess: () => 0,
+        onFailure: (error) => {
+          append(`${error.message}\n`);
+
+          return 1;
+        },
+      }),
+    ),
+  );
+
+  return { output, exitCode };
 };
 
 const Request = Schema.Struct({ id: Schema.optionalKey(Schema.Json), method: Schema.String });
@@ -106,11 +135,16 @@ describe("mcp add and remove", () => {
     const server = serve("mcp-flag-secret");
 
     try {
-      const added = await invoke(
-        state.directory,
-        ["mcp", "add", "remote", server.url, "--auth", "api-key", "--api-key", "mcp-flag-secret"],
-        null,
-      );
+      const added = await invoke(state.directory, [
+        "mcp",
+        "add",
+        "remote",
+        server.url,
+        "--auth",
+        "api-key",
+        "--api-key",
+        "mcp-flag-secret",
+      ]);
 
       expect(added.exitCode).toBe(0);
       expect(added.output).toContain("mcp tools remote");
@@ -132,7 +166,7 @@ describe("mcp add and remove", () => {
         JSON.parse(await readFile(join(state.directory, "auth/mcp-remote.json"), "utf8")).key,
       ).toBe("mcp-flag-secret");
 
-      const removed = await invoke(state.directory, ["mcp", "remove", "remote"], null);
+      const removed = await invoke(state.directory, ["mcp", "remove", "remote"]);
       expect(removed.exitCode).toBe(0);
       expect((await state.config()).mcpServers).toEqual([]);
       expect(await readdir(join(state.directory, "auth"))).not.toContain("mcp-remote.json");
@@ -145,7 +179,7 @@ describe("mcp add and remove", () => {
   test.concurrent("when permissions change, discovers blocked tools and keeps scheduled access an explicit subset", async () => {
     const state = await harness();
     const server = serve("mcp-flag-secret");
-    const run = (...args: Array<string>) => invoke(state.directory, ["mcp", ...args], null);
+    const run = (...args: Array<string>) => invoke(state.directory, ["mcp", ...args]);
 
     try {
       expect(
@@ -219,7 +253,7 @@ describe("mcp add and remove", () => {
     }
   }, 30_000);
 
-  test.each([
+  test.concurrent.each([
     { name: "missing tool names", args: ["allow", "remote"] },
     { name: "unknown tool", args: ["allow", "remote", "missing"] },
     { name: "names with all", args: ["allow", "remote", "read", "--all"] },
@@ -235,24 +269,20 @@ describe("mcp add and remove", () => {
       try {
         expect(
           (
-            await invoke(
-              state.directory,
-              [
-                "mcp",
-                "add",
-                "remote",
-                server.url,
-                "--auth",
-                "api-key",
-                "--api-key",
-                "mcp-flag-secret",
-              ],
-              null,
-            )
+            await invoke(state.directory, [
+              "mcp",
+              "add",
+              "remote",
+              server.url,
+              "--auth",
+              "api-key",
+              "--api-key",
+              "mcp-flag-secret",
+            ])
           ).exitCode,
         ).toBe(0);
         const before = await state.config();
-        expect((await invoke(state.directory, ["mcp", ...args], null)).exitCode).toBe(1);
+        expect((await invoke(state.directory, ["mcp", ...args])).exitCode).toBe(1);
         expect(await state.config()).toEqual(before);
       } finally {
         await server.stop();
@@ -271,14 +301,19 @@ describe("mcp add and remove", () => {
     });
 
     try {
-      const added = await invoke(
-        state.directory,
-        ["mcp", "add", "remote", server.url, "--auth", "api-key", "--api-key", "mcp-flag-secret"],
-        null,
-      );
+      const added = await invoke(state.directory, [
+        "mcp",
+        "add",
+        "remote",
+        server.url,
+        "--auth",
+        "api-key",
+        "--api-key",
+        "mcp-flag-secret",
+      ]);
 
       expect(added.exitCode).toBe(0);
-      const allowed = await invoke(state.directory, ["mcp", "allow", "remote", "--all"], null);
+      const allowed = await invoke(state.directory, ["mcp", "allow", "remote", "--all"]);
       expect(allowed.exitCode).toBe(1);
       expect(allowed.output).toContain("configuration changed");
       expect((await state.config()).mcpServers[0]).toMatchObject({ enabled: false, tools: [] });
@@ -288,7 +323,7 @@ describe("mcp add and remove", () => {
     }
   });
 
-  test.each([
+  test.concurrent.each([
     {
       name: "duplicate server",
       args: [
@@ -327,7 +362,7 @@ describe("mcp add and remove", () => {
       );
 
       try {
-        const result = await invoke(state.directory, ["mcp", "add", ...args], null);
+        const result = await invoke(state.directory, ["mcp", "add", ...args]);
 
         expect(result.exitCode).toBe(1);
         expect(result.output).toContain(message);
@@ -360,11 +395,13 @@ describe("mcp add and remove", () => {
         { args: ["--auth", "api-key"], message: "interactive terminal or --api-key" },
         { args: ["--auth", "api-key", "--key-stdin"], message: "Unrecognized flag: --key-stdin" },
       ]) {
-        const result = await invoke(
-          state.directory,
-          ["mcp", "add", "remote", "https://mcp.example/mcp", ...args],
-          null,
-        );
+        const result = await invoke(state.directory, [
+          "mcp",
+          "add",
+          "remote",
+          "https://mcp.example/mcp",
+          ...args,
+        ]);
 
         expect(result.exitCode).toBe(1);
         expect(result.output).toContain(message);
@@ -384,54 +421,45 @@ describe("mcp add and remove", () => {
     const server = serveOAuth();
 
     try {
-      const added = await invoke(
-        state.directory,
-        ["mcp", "add", "remote", server.url, "--auth", "oauth"],
-        null,
-      );
+      const added = await invoke(state.directory, [
+        "mcp",
+        "add",
+        "remote",
+        server.url,
+        "--auth",
+        "oauth",
+      ]);
 
       expect(added.exitCode).toBe(0);
       expect(added.output).toContain("mcp login remote");
       expect(await readdir(state.directory)).not.toContain("auth");
       expect(
-        (await invoke(state.directory, ["mcp", "login", "remote", "--callback-port", "80"], null))
+        (await invoke(state.directory, ["mcp", "login", "remote", "--callback-port", "80"]))
           .exitCode,
       ).toBe(1);
 
-      const subprocess = Bun.spawn(
-        [process.execPath, "apps/cli/src/main.ts", "mcp", "login", "remote", "--no-browser"],
-        {
-          cwd: fileURLToPath(new URL("../../../../..", import.meta.url)),
-          env: { PATH: process.env.PATH ?? "", POPPET_DATA_DIR: state.directory },
-          stdin: "ignore",
-          stdout: "pipe",
-          stderr: "pipe",
+      let printed = "";
+      let approval: Promise<void> | undefined;
+
+      const login = await invoke(
+        state.directory,
+        ["mcp", "login", "remote", "--no-browser"],
+        (chunk) => {
+          printed += chunk;
+          const link = /http:\/\/127\.0\.0\.1:\d+\/authorize\?\S+/.exec(printed)?.[0];
+
+          if (link !== undefined && approval === undefined) {
+            approval = server
+              .approve(new URL(link))
+              .then((callback) => fetch(callback))
+              .then(() => undefined);
+          }
         },
       );
 
-      let output = "";
-      let approved = false;
-      const decoder = new TextDecoder();
-      const reader = subprocess.stdout.getReader();
-
-      while (true) {
-        const { done, value } = await reader.read();
-
-        if (done) {
-          break;
-        }
-
-        output += decoder.decode(value);
-        const link = /http:\/\/127\.0\.0\.1:\d+\/authorize\?\S+/.exec(output)?.[0];
-
-        if (link !== undefined && !approved) {
-          approved = true;
-          await fetch(await server.approve(new URL(link)));
-        }
-      }
-
-      expect(await subprocess.exited).toBe(0);
-      expect(output).toContain("Signed in to MCP server remote.");
+      await approval;
+      expect(login.exitCode).toBe(0);
+      expect(login.output).toContain("Signed in to MCP server remote.");
 
       expect((await state.config()).mcpServers[0].oauth).toEqual({});
 
@@ -440,20 +468,20 @@ describe("mcp add and remove", () => {
       expect(await readFile(join(state.directory, "config.json"), "utf8")).not.toContain("access-");
 
       const status = JSON.parse(
-        (await invoke(state.directory, ["mcp", "servers", "--json"], null)).output,
+        (await invoke(state.directory, ["mcp", "servers", "--json"])).output,
       );
 
       expect(status[0].signIn).toMatchObject({ signedIn: true, scopes: ["read"] });
 
-      expect((await invoke(state.directory, ["mcp", "logout", "remote"], null)).exitCode).toBe(0);
+      expect((await invoke(state.directory, ["mcp", "logout", "remote"])).exitCode).toBe(0);
 
       const after = JSON.parse(
-        (await invoke(state.directory, ["mcp", "servers", "--json"], null)).output,
+        (await invoke(state.directory, ["mcp", "servers", "--json"])).output,
       );
 
       expect(after[0].signIn).toMatchObject({ signedIn: false });
 
-      expect((await invoke(state.directory, ["mcp", "remove", "remote"], null)).exitCode).toBe(0);
+      expect((await invoke(state.directory, ["mcp", "remove", "remote"])).exitCode).toBe(0);
       expect(await readdir(join(state.directory, "auth"))).not.toContain("mcp-oauth-remote.json");
     } finally {
       await server.stop();

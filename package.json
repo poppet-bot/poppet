@@ -13,13 +13,13 @@
   ],
   "type": "module",
   "scripts": {
-    "typecheck": "bun --check && bun run --workspaces typecheck",
-    "lint": "oxlint --deny-warnings . && bun tools/checks/doc-paths.ts && bun tools/checks/package-exports.ts",
+    "typecheck": "bun tools/checks/run.ts typecheck",
+    "lint": "bun tools/checks/run.ts lint",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "test": "bun run build:web && bun --no-env-file tools/testing/run.ts --parallel=4 --max-concurrency=2",
-    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test",
+    "test": "bun run build:web && bun --no-env-file tools/testing/run.ts --shards --max-concurrency=3",
+    "check": "bun tools/checks/run.ts check",
     "build:web": "bun run --cwd apps/web build",
     "prepare": "test x\"$CI\" != x || test ! -e .git || lefthook install"
   },

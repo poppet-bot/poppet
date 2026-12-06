@@ -4,7 +4,8 @@ import { AgentError } from "@poppet/agent";
 import type { BashArguments } from "@poppet/agent";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
-import { ConfigProvider, Effect, Redacted } from "effect";
+import { ConfigProvider, Effect, Fiber, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   interpretJevReview,
@@ -346,19 +347,27 @@ describe("makeJevCommandReviewer", () => {
 
     await expect(
       Effect.runPromise(
-        reviewer
-          .review({
-            model: unusedModel,
-            run: sampleRun,
-            ownerRequest: "List /tmp",
-            request: sampleRequest,
-          })
-          .pipe(
-            Effect.provideService(
-              ConfigProvider.ConfigProvider,
-              ConfigProvider.fromUnknown({ timeouts: { actionReviewSeconds: 1 } }),
-            ),
-          ),
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            reviewer
+              .review({
+                model: unusedModel,
+                run: sampleRun,
+                ownerRequest: "List /tmp",
+                request: sampleRequest,
+              })
+              .pipe(
+                Effect.provideService(
+                  ConfigProvider.ConfigProvider,
+                  ConfigProvider.fromUnknown({ timeouts: { actionReviewSeconds: 1 } }),
+                ),
+              ),
+          );
+
+          yield* TestClock.adjust("1 second");
+
+          return yield* Fiber.join(fiber);
+        }).pipe(Effect.provide(TestClock.layer())),
       ),
     ).rejects.toMatchObject({
       reason: "command-review",
