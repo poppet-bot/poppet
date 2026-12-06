@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
-import { readBoundedText } from "@poppet/io";
+import { readProcessText } from "@poppet/io";
 import { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
@@ -107,8 +107,8 @@ const runSystemctl: Systemctl = async (args, signal) => {
     }
 
     const [stdout, stderr, code] = await Promise.all([
-      readBoundedText(subprocess.stdout, 65_536, outputTooLarge),
-      readBoundedText(subprocess.stderr, 65_536, outputTooLarge),
+      readProcessText(subprocess, "stdout", 65_536, outputTooLarge),
+      readProcessText(subprocess, "stderr", 65_536, outputTooLarge),
       subprocess.exited,
     ]);
 

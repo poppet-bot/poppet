@@ -84,6 +84,7 @@ const inspectWorker = (directory: string, identity: string | null) =>
         reply.body,
         32_768,
         () => new Error("Worker response limit"),
+        signal,
       );
 
       return Schema.decodeUnknownSync(Schema.fromJsonString(DoctorSnapshot))(text);

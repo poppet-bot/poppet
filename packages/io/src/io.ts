@@ -1,4 +1,4 @@
-export const readBounded = async (
+const collectBytes = async (
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   tooLarge: () => Error,
@@ -46,14 +46,31 @@ export const readBounded = async (
   }
 };
 
+export const readBounded: (
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  tooLarge: () => Error,
+  signal: AbortSignal,
+) => Promise<Uint8Array> = collectBytes;
+
 export const readBoundedText = async (
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   tooLarge: () => Error,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<string> =>
   new TextDecoder("utf-8", { fatal: true }).decode(
     await readBounded(stream, maxBytes, tooLarge, signal),
+  );
+
+export const readProcessText = async (
+  child: Bun.Subprocess<"ignore", "pipe", "pipe">,
+  pipe: "stdout" | "stderr",
+  maxBytes: number,
+  tooLarge: () => Error,
+): Promise<string> =>
+  new TextDecoder("utf-8", { fatal: true }).decode(
+    await collectBytes(child[pipe], maxBytes, tooLarge),
   );
 
 export interface BoundedRun {
@@ -89,8 +106,8 @@ export const runBounded = async (
     }
 
     const [stdout, , code] = await Promise.all([
-      readBounded(child.stdout, maxBytes, tooLarge),
-      readBounded(child.stderr, maxBytes, tooLarge),
+      collectBytes(child.stdout, maxBytes, tooLarge),
+      collectBytes(child.stderr, maxBytes, tooLarge),
       child.exited,
     ]);
 
