@@ -52,10 +52,11 @@ build checkout and `node_modules` are absent.
 
 ## Releases
 
-Push a `vX.Y.Z` tag on a commit from `main` to run `.github/workflows/release.yml`.
+Push a `vX.Y.Z` or `vX.Y.Z-*` tag on a commit from `main` to run `.github/workflows/release.yml`.
 It builds macOS ARM64, Linux x64 and ARM64 with glibc, and Linux ARM64 with musl.
 The workflow smoke-tests each archive and attaches all four archives and
-`SHA256SUMS` to the release for the tag. The Alpine build uses `libgcc` and
+`SHA256SUMS` to the release for the tag. Tags with a `-` suffix are marked as
+pre-releases. The Alpine build uses `libgcc` and
 `libstdc++` at runtime.
 
 Run the archive check locally with `bun --no-env-file tools/release/smoke.ts <archive>`.
@@ -66,7 +67,7 @@ checks pass. A rerun can replace the assets on an existing draft. Published
 release assets stay as uploaded.
 
 The installer hosted on `poppet.bot` depends on the release asset layout:
-`vX.Y.Z` tags, `poppet-<tag>-<target>.tar.gz` archives (`darwin-arm64`,
+`vX.Y.Z` (or `vX.Y.Z-*`) tags, `poppet-<tag>-<target>.tar.gz` archives (`darwin-arm64`,
 `linux-x64-glibc`, `linux-arm64-glibc`, `linux-arm64-musl`) containing `poppet`
 at the archive root, and `SHA256SUMS` with matching archive filenames. Update
 the website installer alongside any change to these names.

@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 permissions:
   contents: read
@@ -132,16 +133,21 @@ jobs:
 
           if existing=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [[ "$existing" == true ]]; then
-              gh release upload "$GITHUB_REF_NAME" --clobber ./*.tar.gz SHA256SUMS
+              gh release upload "$GITHUB_REF_NAME" --clobber poppet-*.tar.gz SHA256SUMS
             else
               printf 'Release %s is already published.\n' "$GITHUB_REF_NAME"
             fi
             exit 0
           fi
 
+          flags=(--verify-tag --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+
           published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           if [[ -z "$published" ]]; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --draft ./*.tar.gz SHA256SUMS
-          else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes ./*.tar.gz SHA256SUMS
+            flags+=(--draft)
           fi
+
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" poppet-*.tar.gz SHA256SUMS
