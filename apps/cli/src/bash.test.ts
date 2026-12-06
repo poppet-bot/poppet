@@ -9,24 +9,20 @@ import { Effect, Fiber } from "effect";
 import { BashLive, executeBash } from "#src/bash";
 
 import { bashFixtures } from "../../../tools/testing/bash-fixtures";
+import { waitForCondition } from "../../../tools/testing/wait-for-condition";
 
 const signal = () => new AbortController().signal;
 
-const exited = async (pid: number, deadline = Date.now() + 2000): Promise<boolean> => {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return true;
-  }
+const exited = (pid: number) =>
+  Effect.sync(() => {
+    try {
+      process.kill(pid, 0);
 
-  if (Date.now() >= deadline) {
-    return false;
-  }
-
-  await Bun.sleep(10);
-
-  return exited(pid, deadline);
-};
+      return false;
+    } catch {
+      return true;
+    }
+  });
 
 describe("executeBash", () => {
   test("when a detached descendant holds output pipes, returns promptly on timeout", async () => {
@@ -131,7 +127,9 @@ describe("Bash execution", () => {
       );
 
       expect(result.exitCode).toBe(0);
-      expect(await exited(Number(result.stdout.trim()))).toBe(true);
+      await Effect.runPromise(
+        waitForCondition("the detached process to exit", exited(Number(result.stdout.trim()))),
+      );
       expect(Date.now() - started).toBeLessThan(3000);
     } finally {
       await rm(cwd, { recursive: true, force: true });

@@ -18,6 +18,8 @@ import type { ChatTerminalBackendService, ChatTurnRequest } from "#src/commands/
 import { markdownRenderables } from "#src/commands/chat/tui/markdown";
 import type { ChatAppProps } from "#src/commands/chat/tui/state";
 
+import { waitForCondition } from "../../../../../tools/testing/wait-for-condition";
+
 interface HarnessOptions {
   readonly props?: Partial<ChatAppProps>;
   readonly skills?: ReadonlyArray<string>;
@@ -886,7 +888,10 @@ describe("ChatTerminalApp", () => {
           expect(recorder.actions.some(isQuit)).toBe(false);
 
           releaseTurn.resolve();
-          yield* Effect.sleep("20 millis");
+          yield* waitForCondition(
+            "the turn to fail",
+            Effect.sync(() => play.root.model()?.phase === "failed"),
+          );
           yield* play.pressKey("d", { ctrl: true });
           expect(play.root.model()?.phase).toBe("failed");
           expect(recorder.actions.some(isQuit)).toBe(true);
@@ -957,7 +962,7 @@ describe("ChatTerminalApp", () => {
       await Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
-            const recorder = TestOpenTuiEvents.makeHostRecorder();
+            const quit = Promise.withResolvers<void>();
 
             const harness = yield* makeHarness({
               props: {
@@ -996,7 +1001,10 @@ describe("ChatTerminalApp", () => {
                 Layer.mergeAll(
                   TestHost.layer(),
                   harness.backendLayer,
-                  Layer.succeed(OpenTui.Host, recorder),
+                  Layer.succeed(OpenTui.Host, {
+                    ...TestOpenTuiEvents.makeHostRecorder(),
+                    quit: quit.resolve,
+                  }),
                 ),
               ),
             );
@@ -1005,9 +1013,7 @@ describe("ChatTerminalApp", () => {
               yield* play.fire(Locator.tag("textarea"), "submit", { value: "Hello" });
             }
 
-            yield* Effect.sleep("20 millis");
-
-            expect(recorder.actions.some(Predicate.isTagged("Quit"))).toBe(true);
+            yield* Effect.promise(() => quit.promise);
             expect(harness.fatals).toHaveLength(1);
             expect(harness.fatals[0]?.message).toContain(
               {

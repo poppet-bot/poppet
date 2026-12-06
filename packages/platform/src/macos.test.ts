@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 
 import { manageWorker, workerPaths } from "#src/macos";
 
@@ -390,30 +390,18 @@ describe("manageWorker", () => {
     };
 
     const owner = Effect.runFork(manageWorker("install", launch, home, launchctl));
-    let interrupted = false;
-    let stopped: Promise<boolean> | null = null;
 
     try {
       await entered.promise;
-      stopped = Effect.runPromise(Fiber.interrupt(owner)).then(() => {
-        interrupted = true;
-
-        return true;
-      });
-      await Bun.sleep(10);
-      expect(interrupted).toBe(false);
+      owner.interruptUnsafe();
+      expect(owner.pollUnsafe()).toBeUndefined();
       expect(await Bun.file(workerPaths(launch, home).plist).exists()).toBe(false);
       release.resolve();
-      await stopped;
-      expect(interrupted).toBe(true);
+      expect(Exit.hasInterrupts(await Effect.runPromise(Fiber.await(owner)))).toBe(true);
       expect(calls.map((args) => args[0])).toEqual(["print", "bootstrap"]);
       expect(await Bun.file(workerPaths(launch, home).plist).exists()).toBe(true);
     } finally {
       release.resolve();
-
-      if (stopped !== null) {
-        await stopped;
-      }
 
       await Effect.runPromise(Fiber.interrupt(owner));
       await rm(home, { recursive: true, force: true });
