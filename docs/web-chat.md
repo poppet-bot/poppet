@@ -161,7 +161,8 @@ Clients branch on `code`. Messages may change.
 
 - `@poppet/api/client` is a typed `fetch` client. It imports only types, so it
   adds no runtime dependencies to a browser bundle. Pass `token` to send an API
-  token instead of the sign-in cookie.
+  token instead of the sign-in cookie. A failed request throws `ApiError` with the
+  HTTP status, even when a proxy returns an empty or malformed error body.
 - Effect programs — including web chat — can call `HttpApiClient.make(Api)` with
   `Api` from `@poppet/api/contract`, which decodes every response.
 - Other languages can generate a client from `openapi.json`.

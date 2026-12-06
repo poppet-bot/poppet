@@ -6,7 +6,6 @@ import type {
   Decision,
   DecisionResult,
   ErrorCode,
-  Failure,
   InboxApproval,
   MessagePage,
   MessagePageQuery,
@@ -42,6 +41,13 @@ export interface ClientOptions {
 interface Ok {
   readonly ok: true;
 }
+
+const isErrorBody = (
+  body: unknown,
+): body is { readonly code?: unknown; readonly message?: unknown } =>
+  body !== null && typeof body === "object" && !Array.isArray(body);
+
+const isString = (value: unknown): value is string => typeof value === "string";
 
 const pageQuery = (query: MessagePageQuery) => {
   const params = new URLSearchParams();
@@ -88,15 +94,13 @@ export const createClient = (options: ClientOptions = {}) => {
     });
 
     if (!response.ok) {
-      // The API answers every failure with a Failure body, but a proxy in front of it may not.
-      // SAFETY: Every field is optional, so a body without them still fits.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const failure = (await response.json().catch(() => ({}))) as Partial<Failure>;
+      const body: unknown = await response.json().catch(() => null);
+      const failure = isErrorBody(body) ? body : {};
 
       throw new ApiError(
         response.status,
-        failure.code ?? null,
-        failure.message ?? `Request failed (HTTP ${response.status}).`,
+        isString(failure.code) ? failure.code : null,
+        isString(failure.message) ? failure.message : `Request failed (HTTP ${response.status}).`,
       );
     }
 

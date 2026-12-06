@@ -1907,6 +1907,20 @@ describe("web chat", () => {
 });
 
 describe("createClient", () => {
+  test.each([
+    [null, null, "Request failed (HTTP 502)."],
+    [{ code: 502, message: "Gateway unavailable" }, null, "Gateway unavailable"],
+    [{ code: "future_code", message: [] }, "future_code", "Request failed (HTTP 502)."],
+  ] as const)(
+    "when a proxy returns %j, reports an API error with the HTTP status and valid fields",
+    async (body, code, message) => {
+      const client = createClient({ fetch: async () => Response.json(body, { status: 502 }) });
+      const request = client.sessions();
+      await expect(request).rejects.toBeInstanceOf(ApiError);
+      await expect(request).rejects.toMatchObject({ status: 502, code, message });
+    },
+  );
+
   test("when used against the listener, sends a message, reports failures with their code, and signs in an integration with a token", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
     const app = await fixture(directory);
