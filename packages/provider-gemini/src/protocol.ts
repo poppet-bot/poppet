@@ -162,7 +162,7 @@ export const apiFailure = (status: number | undefined, error: typeof ApiError.Ty
   return remoteFailure(provider, status, error?.status, undefined, () => reason);
 };
 
-export const httpFailure = async (response: Response, signal?: AbortSignal) => {
+export const httpFailure = async (response: Response, signal: AbortSignal) => {
   let error: typeof ApiError.Type | undefined;
 
   try {
