@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "protocol": "responses",
+  "model": "gpt-5.4-mini",
+  "status": 200,
+  "headers": {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache"
+  },
+  "frames": [
+    "event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_fixture_1\",\"summary_index\":0,\"delta\":\"Checking synthetic status.\"}\n\n",
+    "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Looking up \"}\n\n",
+    "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"status.\"}\n\n",
+    "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"reasoning\",\"id\":\"rs_fixture_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Checking synthetic status.\"}],\"encrypted_content\":\"encrypted_fixture_1\"}}\n\n",
+    "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"msg_fixture_1\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Looking up status.\",\"annotations\":[]}]}}\n\n",
+    "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":2,\"item\":{\"type\":\"function_call\",\"id\":\"fc_fixture_1\",\"call_id\":\"call_fixture_1\",\"name\":\"lookup_status\",\"arguments\":\"{\\\"target\\\":\\\"demo\\\"}\",\"status\":\"completed\"}}\n\n",
+    "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fixture_1\",\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_fixture_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Checking synthetic status.\"}],\"encrypted_content\":\"encrypted_fixture_1\"},{\"type\":\"message\",\"id\":\"msg_fixture_1\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Looking up status.\",\"annotations\":[]}]},{\"type\":\"function_call\",\"id\":\"fc_fixture_1\",\"call_id\":\"call_fixture_1\",\"name\":\"lookup_status\",\"arguments\":\"{\\\"target\\\":\\\"demo\\\"}\",\"status\":\"completed\"}],\"usage\":{\"input_tokens\":42,\"output_tokens\":19},\"error\":null}}\n\n",
+    "data: [DONE]\n\n"
+  ]
+}

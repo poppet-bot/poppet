@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Memory } from "@poppet/memory";
 import { ProviderError } from "@poppet/provider";
 import type { Completion, ModelOperations, ModelRequest, Output } from "@poppet/provider";
+import { createFakeProvider } from "@poppet/provider-fake";
 import { responsesModel } from "@poppet/provider/protocol";
 import { SessionReadResult, SessionSearchMatch, Store } from "@poppet/store";
 import { Effect, Fiber, Schema, Stream } from "effect";
@@ -2414,6 +2415,96 @@ describe("saved approval rules", () => {
       );
     } finally {
       await state.close();
+    }
+  });
+
+  test("when driven by a scripted provider across two turns, records the tool result on the second request", async () => {
+    const harness = await agentHarness();
+
+    const fake = createFakeProvider({
+      id: "test-provider",
+      name: "two-turn-memory",
+      models: ["test-model"],
+      turns: [
+        {
+          toolCalls: [
+            {
+              callId: "mem_1",
+              name: "memory",
+              namespace: "poppet_memory",
+              arguments: JSON.stringify({
+                action: "remember",
+                key: "drink",
+                value: "tea",
+              }),
+            },
+          ],
+          usage: { inputTokens: 15, outputTokens: 10 },
+        },
+        {
+          text: "Remembered that you like tea.",
+          usage: { inputTokens: 25, outputTokens: 8 },
+        },
+      ],
+    });
+
+    const layer = harness.agent(fake);
+
+    try {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const store = yield* Store;
+          const session = yield* store.createSession("test-provider", "test-model");
+          yield* Stream.runDrain(
+            (yield* Agent).send(session.id, "Please remember that my drink is tea."),
+          );
+
+          const messages = yield* store.messages(session.id);
+          expect(messages.at(-1)?.message).toMatchObject({
+            role: "assistant",
+            output: [{ type: "text", text: "Remembered that you like tea." }],
+          });
+        }).pipe(Effect.provide(layer)),
+      );
+
+      expect(fake.requests).toHaveLength(2);
+      const secondLast = fake.requests[1]!.messages.at(-1);
+      expect(secondLast).toMatchObject({
+        role: "tool",
+        callId: "mem_1",
+        output: expect.stringContaining('"key":"drink"'),
+      });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("when a scripted provider fails a turn, persists the failure without networking", async () => {
+    const harness = await agentHarness();
+
+    const fake = createFakeProvider({
+      id: "test-provider",
+      name: "provider-failure",
+      models: ["test-model"],
+      turns: [{ error: { reason: "rate-limit", message: "Slow down.", status: 429 } }],
+    });
+
+    const layer = harness.agent(fake);
+
+    try {
+      const error = await Effect.runPromise(
+        Effect.gen(function* () {
+          const store = yield* Store;
+          const session = yield* store.createSession("test-provider", "test-model");
+
+          return yield* Stream.runDrain((yield* Agent).send(session.id, "Hello")).pipe(Effect.flip);
+        }).pipe(Effect.provide(layer)),
+      );
+
+      expect(error).toMatchObject({ reason: "rate-limit", message: "Slow down." });
+      expect(fake.requests).toHaveLength(1);
+    } finally {
+      await harness.close();
     }
   });
 });

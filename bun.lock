@@ -49,6 +49,9 @@
         "@poppet/worker": "workspace:*",
         "effect": "4.2.0",
       },
+      "devDependencies": {
+        "@poppet/provider-fake": "workspace:*",
+      },
     },
     "apps/web": {
       "name": "@poppet/web",
@@ -75,6 +78,7 @@
         "entities": "9.0.0",
       },
       "devDependencies": {
+        "@poppet/provider-fake": "workspace:*",
         "openai": "7.68.0",
       },
     },
@@ -125,6 +129,9 @@
         "@poppet/store": "workspace:*",
         "@poppet/tasks": "workspace:*",
         "effect": "4.2.0",
+      },
+      "devDependencies": {
+        "@poppet/provider-fake": "workspace:*",
       },
     },
     "packages/gateway-discord": {
@@ -217,6 +224,14 @@
         "openai": "7.68.0",
       },
     },
+    "packages/provider-fake": {
+      "name": "@poppet/provider-fake",
+      "version": "0.0.0",
+      "dependencies": {
+        "@poppet/provider": "workspace:*",
+        "effect": "4.2.0",
+      },
+    },
     "packages/provider-gemini": {
       "name": "@poppet/provider-gemini",
       "version": "0.0.0",
@@ -238,6 +253,9 @@
         "effect": "4.2.0",
         "jose": "6.2.19",
         "openai": "7.68.0",
+      },
+      "devDependencies": {
+        "@poppet/provider-fake": "workspace:*",
       },
     },
     "packages/provider-opencode": {
@@ -307,6 +325,7 @@
       },
       "devDependencies": {
         "@poppet/memory": "workspace:*",
+        "@poppet/provider-fake": "workspace:*",
       },
     },
     "packages/worker": {
@@ -584,6 +603,8 @@
     "@poppet/platform": ["@poppet/platform@workspace:packages/platform"],
 
     "@poppet/provider": ["@poppet/provider@workspace:packages/provider"],
+
+    "@poppet/provider-fake": ["@poppet/provider-fake@workspace:packages/provider-fake"],
 
     "@poppet/provider-gemini": ["@poppet/provider-gemini@workspace:packages/provider-gemini"],
 

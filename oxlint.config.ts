@@ -131,13 +131,45 @@ export default defineConfig({
       rules: { "no-restricted-imports": "off" },
     },
     {
-      files: ["**/*.test.ts", "**/*.test.tsx", "packages/*/src/test/**/*.ts"],
+      files: [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "packages/*/src/test/**/*.ts",
+        "apps/cli/src/test/**/*.ts",
+      ],
       rules: {
         "poppet/require-fetch-redirect": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: [
+                  "@poppet/provider-*",
+                  "!@poppet/provider-fake",
+                  "@poppet/provider-*/**",
+                  "!@poppet/provider-fake/**",
+                ],
+                message:
+                  "Use the shared provider interface. Concrete providers may only be imported by the registration list.",
+              },
+              {
+                group: ["@poppet/gateway-*", "@poppet/gateway-*/**"],
+                message:
+                  "Use the shared gateway interface. Concrete gateways may only be imported by the registration list.",
+              },
+              {
+                group: ["@poppet/reviewer-*", "@poppet/reviewer-*/**"],
+                message:
+                  "Use the shared CommandReviewer interface. Concrete reviewers may only be imported by command-review wiring.",
+              },
+            ],
+          },
+        ],
       },
     },
     {
-      files: ["packages/provider-openai/src/test/fixtures/**/*.ts"],
+      files: ["packages/provider-openai/src/test/fixtures/**/*.ts", "apps/cli/src/test/**/*.ts"],
       rules: {
         "anti-slop-effect/no-service-constructor-imports": "off",
       },
@@ -156,6 +188,7 @@ export default defineConfig({
         "**/*.test.ts",
         "**/*.test.tsx",
         "packages/*/src/test/**/*.ts",
+        "apps/cli/src/test/**/*.ts",
       ],
       rules: {
         "poppet/no-effect-run-in-services": "off",

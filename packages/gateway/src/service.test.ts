@@ -8,6 +8,8 @@ import { agentHarness, gatedStream, optionalService, testModel } from "@poppet/a
 import { LogfmtLoggerLive } from "@poppet/io";
 import { ProviderError } from "@poppet/provider";
 import type { ModelOperations, ModelRequest } from "@poppet/provider";
+import { createFakeProvider } from "@poppet/provider-fake";
+import type { FakeProvider } from "@poppet/provider-fake";
 import type { DeliveryDestination } from "@poppet/store";
 import { Store } from "@poppet/store";
 import {
@@ -78,7 +80,7 @@ const response = (text = "Answer") =>
 
 const fixture = async (
   overrides: Partial<GatewayAdapter["Service"]> = {},
-  stream: ModelOperations["stream"] = () => response(),
+  stream: ModelOperations["stream"] | FakeProvider = () => response(),
   tools = false,
   policy: Partial<ChatPolicy> = {},
   pages: Pages["Service"] = { fetch: () => Effect.die("Unexpected page fetch") },
@@ -129,19 +131,21 @@ const fixture = async (
   const tasks = TaskRepositoryLive.pipe(Layer.provideMerge(store));
   const skills = SkillsLive.pipe(Layer.provide(config));
 
-  const model = testModel({
-    stream,
-    answer: () => response(),
-    requests,
-    capabilities: { tools, images: true },
-  });
-
   const agent = harness.agent(
-    (provider, id) => {
-      expect([provider, id]).toEqual(["test-provider", "test-model"]);
+    "resolve" in stream
+      ? stream
+      : (provider, id) => {
+          expect([provider, id]).toEqual(["test-provider", "test-model"]);
 
-      return Effect.succeed(model);
-    },
+          return Effect.succeed(
+            testModel({
+              stream,
+              answer: () => response(),
+              requests,
+              capabilities: { tools, images: true },
+            }),
+          );
+        },
     ChatTasksLive.pipe(Layer.provide([tasks, store, skills, settings])),
     skills,
     Layer.succeed(Pages, pages),
@@ -3857,6 +3861,85 @@ test("when queued requests overlap, claims each once and binds concurrent reques
         ]).toEqual([sessions[0]!.id, sessions[1]!.id]);
       }),
     );
+  } finally {
+    await state.close();
+  }
+});
+
+test("when a gateway turn is driven by a scripted provider with an approved action, records the tool result on the final request", async () => {
+  const fake = createFakeProvider({
+    id: "test-provider",
+    name: "gateway-approval-approve",
+    models: ["test-model"],
+    turns: [
+      {
+        toolCalls: [
+          {
+            callId: "bash_1",
+            name: "bash",
+            namespace: "poppet_system",
+            arguments: JSON.stringify({
+              command: "restart-service",
+              cwd: "/tmp",
+              timeoutSeconds: 5,
+            }),
+          },
+        ],
+      },
+      { text: '{"decision":"needs_approval","reason":"Restart a service"}' },
+      { text: "The service has been restarted." },
+    ],
+  });
+
+  const executed: Array<string> = [];
+  const requested = Deferred.makeUnsafe<string>();
+
+  const state = await fixture(
+    {
+      approvals: {
+        actions: Stream.never,
+        send: (_conversation, prompt) =>
+          Deferred.succeed(requested, prompt.requestId).pipe(Effect.as("approval-msg-1")),
+        update: () => Effect.void,
+      },
+    },
+    fake,
+    true,
+    {},
+    undefined,
+    {
+      run: (request) =>
+        Effect.sync(() => {
+          executed.push(request.command);
+
+          return { stdout: "restarted ok", stderr: "", exitCode: 0, truncated: false };
+        }),
+    },
+  );
+
+  try {
+    await state.run(
+      Effect.gen(function* () {
+        const gateway = yield* Gateway;
+        yield* gateway.accept(message("approve-req", "thread-approval", "Restart service"));
+        expect(yield* gateway.processNext).toBe(true);
+
+        const approvalId = yield* Deferred.await(requested);
+        yield* gateway.accept(message("approve-ans", "thread-approval", `/approve ${approvalId}`));
+        expect(yield* gateway.processNext).toBe(true);
+        expect(yield* gateway.deliverNext).toBe(true);
+      }),
+    );
+
+    expect(executed).toEqual(["restart-service"]);
+    expect(state.sent.map((entry) => entry.text)).toContain("The service has been restarted.");
+    expect(fake.requests).toHaveLength(3);
+    expect(fake.requests[1]!.settings.toolChoice).toBe("none");
+    expect(fake.requests[2]!.messages.at(-1)).toMatchObject({
+      role: "tool",
+      callId: "bash_1",
+      output: expect.stringContaining("restarted ok"),
+    });
   } finally {
     await state.close();
   }
