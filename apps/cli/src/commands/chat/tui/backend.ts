@@ -6,6 +6,7 @@ import { ApprovalDecision } from "#src/commands/chat/approval";
 import type { ParkedApproval } from "#src/commands/chat/approval";
 import type { ChatCommand, ChatReasoningWriter, ChatWriter } from "#src/commands/chat/chat";
 import type { ChatHistoryMessage } from "#src/commands/chat/history";
+import type { PathEntry } from "#src/commands/chat/paths";
 import { ChatAppMessage } from "#src/commands/chat/tui/state";
 import type { ChatAppMessageType } from "#src/commands/chat/tui/state";
 
@@ -24,6 +25,7 @@ export interface ChatTerminalHistory {
 
 export interface ChatTerminalBackendService {
   readonly listSkills: Effect.Effect<ReadonlyArray<string>>;
+  readonly listPathEntries: (directory: string) => Effect.Effect<ReadonlyArray<PathEntry>>;
   readonly loadHistory: (
     sessionId: string,
   ) => Effect.Effect<ChatTerminalHistory, { readonly message: string }>;
@@ -57,6 +59,25 @@ export class LoadSkillNames extends Command.Service<LoadSkillNames>()("chat/Load
         backend.listSkills.pipe(
           Effect.map((names) => ChatAppMessage.LoadedSkillNames({ names: [...names] })),
         ),
+    ),
+  );
+}
+
+export class LoadPathEntries extends Command.Service<LoadPathEntries>()("chat/LoadPathEntries", {
+  args: { directory: Schema.String },
+  success: ChatAppMessage,
+}) {
+  static readonly layer = this.toLayer(
+    ChatTerminalBackend.useSync(
+      (backend) =>
+        ({ directory }) =>
+          backend
+            .listPathEntries(directory)
+            .pipe(
+              Effect.map((entries) =>
+                ChatAppMessage.LoadedPathEntries({ directory, entries: [...entries] }),
+              ),
+            ),
     ),
   );
 }

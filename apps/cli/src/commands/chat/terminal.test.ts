@@ -12,6 +12,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 
 import type { ApprovalDecision, ParkedApproval } from "#src/commands/chat/approval";
 import type { ChatHistoryMessage } from "#src/commands/chat/history";
+import type { PathEntry } from "#src/commands/chat/paths";
 import { ChatTerminalApp } from "#src/commands/chat/terminal";
 import { ChatTerminalBackend } from "#src/commands/chat/tui/backend";
 import type { ChatTerminalBackendService, ChatTurnRequest } from "#src/commands/chat/tui/backend";
@@ -23,6 +24,7 @@ import { waitForCondition } from "../../../../../tools/testing/wait-for-conditio
 interface HarnessOptions {
   readonly props?: Partial<ChatAppProps>;
   readonly skills?: ReadonlyArray<string>;
+  readonly listPathEntries?: (directory: string) => Effect.Effect<ReadonlyArray<PathEntry>>;
   readonly loadHistory?: (
     sessionId: string,
   ) => Effect.Effect<ReadonlyArray<ChatHistoryMessage>, { readonly message: string }>;
@@ -61,6 +63,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
 
     const backendLayer = Layer.succeed(ChatTerminalBackend, {
       listSkills: Effect.succeed(options.skills ?? []),
+      listPathEntries: options.listPathEntries ?? (() => Effect.succeed([])),
       loadHistory: (sessionId) =>
         (options.loadHistory?.(sessionId) ?? Effect.succeed([])).pipe(
           Effect.map((messages) => ({ messages, approval: options.waitingApproval ?? null })),
@@ -169,6 +172,109 @@ describe.concurrent("ChatTerminalApp", () => {
           yield* app.typeText("1");
           yield* app.pressEnter;
           expect(yield* app.render).not.toContain("Queued ·");
+        }),
+      ),
+    );
+  });
+
+  test("when completing /attach paths, drills into directories, filters dotfiles, supports ~/, and attaches selected files", async () => {
+    const sent: Array<ChatTurnRequest> = [];
+
+    const directories = new Map<string, ReadonlyArray<PathEntry>>([
+      [
+        "",
+        [
+          { name: ".git", kind: "directory" },
+          { name: "docs", kind: "directory" },
+          { name: ".env", kind: "file" },
+          { name: "README.md", kind: "file" },
+        ],
+      ],
+      [
+        "docs/",
+        [
+          { name: "notes.md", kind: "file" },
+          { name: "screen shot.png", kind: "file" },
+        ],
+      ],
+      ["~/", [{ name: "Desktop", kind: "directory" }]],
+      ["~/Desktop/", [{ name: "capture.png", kind: "file" }]],
+    ]);
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            listPathEntries: (directory) => Effect.succeed(directories.get(directory) ?? []),
+            sendTurn: (command, onSession) => {
+              sent.push(command);
+
+              return onSession("session-1");
+            },
+          });
+
+          const app = yield* OpenTuiTest.mount(ChatTerminalApp, harness.props, {
+            width: 60,
+            height: 20,
+            kittyKeyboard: true,
+          }).pipe(Effect.provide(harness.backendLayer));
+
+          yield* app.typeText("/at");
+          yield* app.pressKey("TAB");
+          yield* app.settle;
+
+          const rootMenu = yield* app.render;
+          expect(rootMenu).toContain("› docs/");
+          expect(rootMenu).toContain("README.md");
+          expect(rootMenu).not.toContain(".env");
+          expect(rootMenu).not.toContain(".git/");
+
+          // Typing '.' reveals dotfiles.
+          yield* app.typeText(".");
+          expect(yield* app.render).toContain(".env");
+          yield* app.pressKey("BACKSPACE");
+
+          // Pressing Enter on a directory drills into it instead of submitting.
+          yield* app.pressEnter;
+          yield* app.settle;
+          const docsMenu = yield* app.render;
+          expect(docsMenu).toContain("│ /attach docs/");
+          expect(docsMenu).toContain("› notes.md");
+          expect(docsMenu).toContain("screen shot.png");
+          expect(docsMenu).not.toContain("1 attached");
+
+          // Case-insensitive match completes a file with spaces and dismisses the menu.
+          yield* app.typeText("SCREEN");
+          yield* app.pressKey("TAB");
+          const completed = yield* app.render;
+          expect(completed).toContain("│ /attach docs/screen shot.png");
+          expect(completed).not.toContain("Esc dismiss");
+
+          yield* app.pressEnter;
+          expect(yield* app.render).toContain("1 attached");
+
+          // Completing ~ expands to ~/ and loads home directory entries.
+          yield* app.typeText("/attach ~");
+          yield* app.pressKey("TAB");
+          yield* app.settle;
+          expect(yield* app.render).toContain("› Desktop/");
+
+          yield* app.pressKey("TAB");
+          yield* app.settle;
+          expect(yield* app.render).toContain("› capture.png");
+          yield* app.pressKey("TAB");
+          yield* app.pressEnter;
+          expect(yield* app.render).toContain("2 attached");
+
+          yield* app.typeText("Check these");
+          yield* app.pressEnter;
+          expect(sent).toEqual([
+            {
+              action: "new",
+              text: "Check these",
+              attachments: ["docs/screen shot.png", "~/Desktop/capture.png"],
+            },
+          ]);
         }),
       ),
     );

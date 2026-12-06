@@ -17,6 +17,7 @@ import { Clock, Effect, Schema, Stream } from "effect";
 
 import { parkedApproval, terminalApprovalRequester } from "#src/commands/chat/approval";
 import type { ParkedApproval } from "#src/commands/chat/approval";
+import { expandHomePath } from "#src/commands/chat/paths";
 
 export const MessageText = Schema.NonEmptyString.check(
   Schema.makeFilter((text) => text.trim().length > 0 || "Enter a nonempty message."),
@@ -218,8 +219,9 @@ const showSession = (id: string) =>
 const readAttachment = (path: string, attachmentLimit: number) =>
   Effect.tryPromise({
     try: async () => {
-      const name = basename(path);
-      await using handle = await open(resolve(path), constants.O_RDONLY | constants.O_NONBLOCK);
+      const resolved = resolve(expandHomePath(path));
+      const name = basename(resolved);
+      await using handle = await open(resolved, constants.O_RDONLY | constants.O_NONBLOCK);
 
       if (!(await handle.stat()).isFile()) {
         throw new AgentError({

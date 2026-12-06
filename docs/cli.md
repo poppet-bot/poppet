@@ -24,8 +24,9 @@ lists every command for users.
   commands, subcommands, and flags. It covers no saved values and needs no
   configuration.
 
-In interactive `poppet chat`, type `/` for chat commands or `$` for local skills.
-Use ↑/↓ to choose, Tab to complete, and Esc to dismiss.
+In interactive `poppet chat`, type `/` for chat commands, `/attach ` for file
+and directory paths, or `$` for local skills. Use ↑/↓ to choose, Tab to
+complete, and Esc to dismiss.
 See [Interactive prompt](chat.md#interactive-prompt) for the keyboard controls.
 
 ## Output
