@@ -3,7 +3,7 @@ import { CredentialInput, ProviderConnection, ProviderError } from "@poppet/prov
 import type { ProviderRegistration } from "@poppet/provider";
 import { Effect, Layer, Schema } from "effect";
 
-import { CredentialStoreLive } from "#src/auth/credentials";
+import { connectionFile, CredentialStoreLive } from "#src/auth/credentials";
 import { ChatGPTAuth, ChatGPTAuthLive } from "#src/auth/service";
 import { Connection, ConnectionError } from "#src/connection";
 import { providerFailure } from "#src/model/errors";
@@ -81,7 +81,9 @@ export const chatGPT: ProviderRegistration = {
   },
   inspectSaved: (directory) =>
     Effect.gen(function* () {
-      const text = yield* Effect.tryPromise(() => readCredentialFile(directory, "connection.json"));
+      const text = yield* Effect.tryPromise(() =>
+        readCredentialFile(directory, connectionFile.name, connectionFile.maxBytes),
+      );
 
       if (text === null) {
         return { connected: false, expiresAt: null, source: "saved" as const };

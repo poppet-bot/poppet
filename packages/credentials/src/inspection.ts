@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { ensurePrivateDirectory, readProtectedFile } from "@poppet/io";
 
-export const readCredentialFile = async (directory: string, name: string) => {
+export const readCredentialFile = async (directory: string, name: string, maxBytes = 65_536) => {
   if (!/^[a-z][a-z0-9-]*\.json$/.test(name)) {
     throw new Error("Invalid credential name");
   }
@@ -12,7 +12,7 @@ export const readCredentialFile = async (directory: string, name: string) => {
   }
 
   return readProtectedFile(join(directory, "auth", name), {
-    maxBytes: 65_536,
+    maxBytes,
     privateOnly: true,
     strictUtf8: true,
   });

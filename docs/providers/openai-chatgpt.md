@@ -54,7 +54,9 @@ plan-usage consent when the saved credentials lack it, and status reports
 ## Credentials
 
 `auth/connection.json` is a `0600` file in a `0700` directory, written by atomic
-replacement. Tokens are redacted in application values and never printed.
+replacement. Doctor and the runtime both accept connection records larger than
+64 KiB, with no application-level size cap. Tokens are redacted in application
+values and never printed.
 
 `CredentialStoreLive` holds the [owner lock](../storage.md#owner-lock) while any
 of its builds in the process is open. All builds share one lock and one permit

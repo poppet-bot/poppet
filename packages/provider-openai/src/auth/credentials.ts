@@ -25,6 +25,8 @@ export class CredentialStore extends Context.Service<CredentialStore, StoreOpera
   "poppet/CredentialStore",
 ) {}
 
+export const connectionFile = { name: "connection.json", maxBytes: Infinity } as const;
+
 const ConnectionJson = Schema.fromJsonString(Connection);
 
 const storageError = () =>
@@ -46,7 +48,7 @@ export const CredentialStoreLive = Layer.effect(
   Effect.gen(function* () {
     const config = yield* ProviderEnvironment;
     const directory = join(config.dataDirectory, "auth");
-    const path = join(directory, "connection.json");
+    const path = join(directory, connectionFile.name);
     const lockPath = join(directory, "owner.lock");
 
     yield* Effect.tryPromise({
@@ -75,7 +77,8 @@ export const CredentialStoreLive = Layer.effect(
 
     const read = Effect.gen(function* () {
       const contents = yield* Effect.tryPromise({
-        try: () => readProtectedFile(path, { makePrivate: true }),
+        try: () =>
+          readProtectedFile(path, { makePrivate: true, maxBytes: connectionFile.maxBytes }),
         catch: storageError,
       });
 
