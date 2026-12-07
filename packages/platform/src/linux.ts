@@ -5,7 +5,7 @@ import { readProcessText } from "@poppet/io";
 import { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
-import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/contract";
+import type { WorkerAction, WorkerActionResult, WorkerLaunch, WorkerStatus } from "#src/contract";
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
 import { linuxWorkerPaths as workerPaths } from "#src/service-paths";
@@ -139,12 +139,18 @@ const failure = (args: ReadonlyArray<string>, run: SystemctlRun, detail: string)
     : new WorkerError({ message: `systemctl ${args[0]} failed (exit ${run.code}). ${detail}` });
 };
 
-export const manageWorker = (
+export function manageWorker<A extends WorkerAction>(
+  action: A,
+  launch: WorkerLaunch,
+  configHome: string,
+  systemctl?: Systemctl,
+): Effect.Effect<WorkerActionResult<A>, WorkerError>;
+export function manageWorker(
   action: WorkerAction,
   launch: WorkerLaunch,
   configHome: string,
   systemctl: Systemctl = runSystemctl,
-) => {
+): Effect.Effect<WorkerStatus | string | null, WorkerError> {
   const operation = Effect.tryPromise({
     try: async (signal) => {
       const paths = workerPaths(launch, configHome);
@@ -257,4 +263,4 @@ export const manageWorker = (
   }
 
   return action === "logs" ? operation : operation.pipe(Effect.uninterruptible);
-};
+}

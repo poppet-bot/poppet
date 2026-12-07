@@ -4,9 +4,8 @@ import { join } from "node:path";
 import type { CommandReviewSettings } from "@poppet/config";
 import { isMissingFile } from "@poppet/io";
 import { readContextFile } from "@poppet/memory";
-import { WorkerStatus } from "@poppet/platform";
 import type { ProviderRegistration } from "@poppet/provider";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import { jevReviewer } from "#src/command-review";
 import { finding } from "#src/commands/doctor/report";
@@ -112,7 +111,7 @@ export const inspectService = (directory: string) =>
       );
     }
 
-    const { installed, active } = yield* Schema.decodeUnknownEffect(WorkerStatus)(status);
+    const { installed, active } = status;
 
     if (!installed) {
       return finding(

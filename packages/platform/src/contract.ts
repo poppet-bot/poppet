@@ -33,3 +33,7 @@ export const WorkerStatus = Schema.Struct({
 });
 
 export type WorkerStatus = typeof WorkerStatus.Type;
+
+export type WorkerActionResult<A extends WorkerAction> = A extends "status"
+  ? WorkerStatus | null
+  : string;

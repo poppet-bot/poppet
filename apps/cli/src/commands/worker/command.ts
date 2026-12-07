@@ -24,11 +24,12 @@ export const workerCommand = (context: CLIContext) => {
 
     return Effect.gen(function* () {
       const config = yield* AppConfig;
-      const managed = yield* worker(action, config.dataDirectory);
 
       if (action !== "status") {
-        return yield* Console.log(managed);
+        return yield* Console.log(yield* worker(action, config.dataDirectory));
       }
+
+      const managed = yield* worker(action, config.dataDirectory);
 
       const reply = yield* remoteTaskCommand(workerSocketPath(config.dataDirectory), {
         action: "status",

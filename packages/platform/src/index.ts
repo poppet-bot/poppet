@@ -1,1 +1,7 @@
-export { WorkerAction, WorkerError, type WorkerLaunch, WorkerStatus } from "#src/contract";
+export {
+  WorkerAction,
+  type WorkerActionResult,
+  WorkerError,
+  type WorkerLaunch,
+  WorkerStatus,
+} from "#src/contract";
