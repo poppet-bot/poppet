@@ -2,12 +2,10 @@
   "extends": "./tsconfig.base.json",
   "include": [
     "*.config.ts",
-    "tools/checks/**/*.ts",
-    "tools/hooks/**/*.ts",
-    "tools/oxlint/poppet/**/*.ts",
-    "tools/testing/**/*.ts",
+    "tools/**/*.ts",
     "apps/cli/src/**/*.ts",
     "packages/*/src/**/*.ts",
     "packages/*/scripts/**/*.ts"
-  ]
+  ],
+  "exclude": ["tools/oxlint/anti-slop/**"]
 }
