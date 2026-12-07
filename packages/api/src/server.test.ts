@@ -13,7 +13,6 @@ import {
   Pages,
   SkillsLive,
 } from "@poppet/agent";
-import { AppConfig } from "@poppet/config";
 import {
   gatewaySchema,
   Gateway,
@@ -47,6 +46,8 @@ import type {
 import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
 import type { WebAsset } from "#src/server";
 import { ApiTokens, ApiTokensLive, createToken, listTokens, revokeToken } from "#src/tokens";
+
+import { testAppConfig } from "../../../tools/testing/app-config";
 
 const accessKey = "test-only-web-chat-key-with-at-least-32-characters";
 
@@ -176,17 +177,8 @@ const applyEvents = (events: ReadonlyArray<StreamEvent>, start?: StreamView) => 
   } satisfies StreamView;
 };
 
-const storeLayer = (directory: string) => {
-  const config = Layer.succeed(AppConfig, {
-    applicationName: "Test",
-    dataDirectory: directory,
-    provider: "test-provider",
-    providerSelected: true,
-    model: "test-model",
-  });
-
-  return StoreLive.pipe(Layer.provideMerge(config));
-};
+const storeLayer = (directory: string) =>
+  StoreLive.pipe(Layer.provideMerge(testAppConfig(directory)));
 
 const fixture = async (
   directory: string,

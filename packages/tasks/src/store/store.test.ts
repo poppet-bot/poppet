@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppConfig } from "@poppet/config";
 import { memorySchema } from "@poppet/memory";
 import { Store, StoreLive, migrate } from "@poppet/store";
 import { Effect, Layer } from "effect";
@@ -16,6 +15,8 @@ import { taskSchema } from "#src/store/migrations";
 import { recurringExpiry } from "#src/store/records";
 import { makeTaskStore } from "#src/store/store";
 import type { TaskStore } from "#src/store/store";
+
+import { testAppConfig } from "../../../../tools/testing/app-config";
 
 const start = Date.parse("2026-10-14T09:00:00Z");
 
@@ -37,13 +38,7 @@ const morning: NewTask = {
 const fixture = async (catchUpMs = 0, schema = taskSchema) => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-tasks-"));
 
-  const config = Layer.succeed(AppConfig, {
-    applicationName: "Test",
-    dataDirectory: directory,
-    provider: "test-provider",
-    providerSelected: true,
-    model: "test-model",
-  });
+  const config = testAppConfig(directory);
 
   const layer = StoreLive.pipe(Layer.provide(config));
 

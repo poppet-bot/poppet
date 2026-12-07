@@ -6,6 +6,7 @@ import { requireFetchRedirectRule } from "./rules/require-fetch-redirect.ts";
 import { requireTestConditionRule } from "./rules/require-test-condition.ts";
 import { useConfiguredBoundsRule } from "./rules/use-configured-bounds.ts";
 import { useSharedTextRule } from "./rules/use-shared-text.ts";
+import { useTestAppConfigRule } from "./rules/use-test-app-config.ts";
 
 const poppetPlugin = eslintCompatPlugin({
   meta: { name: "poppet" },
@@ -16,6 +17,7 @@ const poppetPlugin = eslintCompatPlugin({
     "require-test-condition": requireTestConditionRule,
     "use-configured-bounds": useConfiguredBoundsRule,
     "use-shared-text": useSharedTextRule,
+    "use-test-app-config": useTestAppConfigRule,
   },
 });
 

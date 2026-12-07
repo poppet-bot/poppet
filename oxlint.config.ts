@@ -139,6 +139,7 @@ export default defineConfig({
       ],
       rules: {
         "poppet/require-fetch-redirect": "off",
+        "poppet/use-test-app-config": "error",
         "no-restricted-imports": [
           "error",
           {

@@ -202,6 +202,9 @@ subprocess scripts passed to `--eval`. Await the fixture event. For state that
 can only be observed, pass a condition name and a predicate to
 `waitForCondition` in `tools/testing/wait-for-condition.ts`. Before checking
 that work is still queued, establish that it reached the queue.
+`poppet/use-test-app-config` requires tests to use `testAppConfig` in
+`tools/testing/app-config.ts` instead of hand-rolling
+`Layer.succeed(AppConfig, { ... })`.
 Vendored code and agent tooling are excluded from linting and formatting.
 
 ## Source layout

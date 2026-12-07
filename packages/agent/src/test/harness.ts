@@ -2,7 +2,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppConfig } from "@poppet/config";
 import { LocalMemoryLive } from "@poppet/memory";
 import type { ModelEvent, ModelOperations, ModelRequest } from "@poppet/provider";
 import type { FakeProvider } from "@poppet/provider-fake";
@@ -14,6 +13,8 @@ import { Pages } from "#src/pages/pages";
 import { AgentLive, ModelResolver } from "#src/service";
 import { ChatSettings, defaultPolicy } from "#src/settings";
 import type { ChatPolicy } from "#src/settings";
+
+import { testAppConfig } from "../../../../tools/testing/app-config";
 
 export const optionalService = <I, S>(tag: Context.Key<I, S>, value: S | undefined) =>
   value === undefined ? Layer.empty : Layer.succeed(tag, value);
@@ -85,13 +86,7 @@ export const gatedStream = (answer: (prompt: string) => Stream.Stream<ModelEvent
 export const agentHarness = async (policy: Partial<ChatPolicy> = {}) => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-agent-test-"));
 
-  const config = Layer.succeed(AppConfig, {
-    applicationName: "Test",
-    dataDirectory: directory,
-    provider: "test-provider",
-    providerSelected: true,
-    model: "test-model",
-  });
+  const config = testAppConfig(directory);
 
   const store = StoreLive.pipe(Layer.provideMerge(config));
   const settings = Layer.succeed(ChatSettings, { ...defaultPolicy, ...policy });

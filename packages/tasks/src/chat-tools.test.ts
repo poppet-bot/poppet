@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { AgentError, ChatSettings, ChatTasks, SkillsLive, defaultPolicy } from "@poppet/agent";
 import type { ChatTaskAction, ChatTaskContext } from "@poppet/agent";
-import { AppConfig } from "@poppet/config";
 import { Store, StoreLive } from "@poppet/store";
 import type { Run } from "@poppet/store";
 import { Deferred, Effect, Fiber, Layer } from "effect";
@@ -14,6 +13,8 @@ import { TestClock } from "effect/testing";
 
 import { ChatTasksLive } from "#src/chat-tools";
 import { TaskRepository, TaskRepositoryLive } from "#src/store/store";
+
+import { testAppConfig } from "../../../tools/testing/app-config";
 
 const now = Date.parse("2026-10-17T10:00:00Z");
 
@@ -30,13 +31,7 @@ const create: ChatTaskAction = {
 const fixture = async (toolBytes = 16_384) => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-chat-tasks-"));
 
-  const config = Layer.succeed(AppConfig, {
-    applicationName: "Test",
-    dataDirectory: directory,
-    provider: "test-provider",
-    providerSelected: true,
-    model: "test-model",
-  });
+  const config = testAppConfig(directory);
 
   const store = StoreLive.pipe(Layer.provideMerge(config));
   const tasks = TaskRepositoryLive.pipe(Layer.provideMerge(store));

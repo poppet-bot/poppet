@@ -3,26 +3,17 @@ import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppConfig } from "@poppet/config";
 import { Effect, Layer } from "effect";
 
 import { Skills, SkillsLive } from "#src/skills/skills";
+
+import { testAppConfig } from "../../../../tools/testing/app-config";
 
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-skills-"));
   const root = join(directory, "skills");
 
-  const layer = SkillsLive.pipe(
-    Layer.provide(
-      Layer.succeed(AppConfig, {
-        applicationName: "Test",
-        dataDirectory: directory,
-        provider: "test",
-        providerSelected: true,
-        model: null,
-      }),
-    ),
-  );
+  const layer = SkillsLive.pipe(Layer.provide(testAppConfig(directory)));
 
   return {
     directory,
