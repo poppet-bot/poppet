@@ -52,7 +52,7 @@ try {
     stderr: "inherit",
   } as const;
 
-  for (const args of [["--help"], ["store", "status"]]) {
+  for (const args of [["--help"], ["--version"], ["store", "status"]]) {
     const command = Bun.spawn(["./poppet", ...args], {
       ...options,
       timeout: 10_000,

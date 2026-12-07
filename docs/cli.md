@@ -20,6 +20,8 @@ lists every command for users.
   text, and unknown task options are rejected.
 - Options such as `--skill`, `--attach`, and `--json` go before free text. After
   it, they are part of the text.
+- `poppet --version` prints the compiled release version (`0.0.0-dev` in a local
+  source checkout).
 - `poppet --completions <bash|zsh|fish>` prints a completion script for
   commands, subcommands, and flags. It covers no saved values and needs no
   configuration.
@@ -41,8 +43,8 @@ Unix-millisecond timestamps: `api token` (`create`, `list`, and `revoke`),
 `approvals` (`list`, `approve`, `deny`, and `rules list|revoke`),
 `config`, `doctor`, `provider status` and
 `models`, `review status` and `review jev status`, `chat rename`, `delete`, `prune`, `search`, `sessions`, and `show`,
-`skills list` and `show`, every `memory` and `tasks` command, `mcp servers` and
-`tools`, `store status`, and `worker status`. Commands that stream answers,
+`skills list` and `show`, every `memory` and `tasks` command, `mcp servers` and `tools`, `store status`, `update` (including `--check` and
+`rollback`), and `worker status`. Commands that stream answers,
 prompt for input, or confirm a setup step print text only. Chat streams the
 answer to stdout and IDs to stderr. See [chat](chat.md#command-output).
 
@@ -53,17 +55,17 @@ data go to the worker when it owns the data directory, and run locally
 otherwise. They fall back to local only when the socket is absent or refuses the
 connection. See [socket transport](worker.md#socket-transport).
 
-| Command group                                                            | Needs a model | Opens the store | Uses the worker |
-| ------------------------------------------------------------------------ | ------------- | --------------- | --------------- |
-| `--help`, `config`, `skills`, `provider`, `review`, `gateway <id> setup` | No            | No              | No              |
-| `chat new`, `chat send`, `chat`                                          | Yes           | Yes             | Yes             |
-| `chat sessions`, `show`, `search`, `rename`, `delete`, `prune`           | No            | Yes             | Yes             |
-| `memory`, `store status`, `approvals`, `api token`                       | No            | Yes             | Yes             |
-| `tasks`                                                                  | No            | Yes             | Yes             |
-| `mcp servers`, `mcp tools`                                               | No            | No              | Yes             |
-| `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`                  | No            | No              | No              |
-| `doctor`                                                                 | No            | Never           | For saved work  |
-| `worker run`                                                             | Per run       | Owns it         | Is the worker   |
+| Command group                                                                                   | Needs a model | Opens the store | Uses the worker |
+| ----------------------------------------------------------------------------------------------- | ------------- | --------------- | --------------- |
+| `--help`, `--version`, `config`, `skills`, `provider`, `review`, `gateway <id> setup`, `update` | No            | No              | No              |
+| `chat new`, `chat send`, `chat`                                                                 | Yes           | Yes             | Yes             |
+| `chat sessions`, `show`, `search`, `rename`, `delete`, `prune`                                  | No            | Yes             | Yes             |
+| `memory`, `store status`, `approvals`, `api token`                                              | No            | Yes             | Yes             |
+| `tasks`                                                                                         | No            | Yes             | Yes             |
+| `mcp servers`, `mcp tools`                                                                      | No            | No              | Yes             |
+| `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`                                         | No            | No              | No              |
+| `doctor`                                                                                        | No            | Never           | For saved work  |
+| `worker run`                                                                                    | Per run       | Owns it         | Is the worker   |
 
 `memory history` and `memory revert` need a running worker. Provider commands
 take a provider name or `--provider <id>` and default to `provider` in
@@ -130,3 +132,31 @@ After the worker step or choosing to keep the current setup, setup runs the
 [doctor](doctor.md) checks and lists findings that need attention. A worker that
 has just started can take a moment to respond. Run `poppet doctor` for the full
 report at any time.
+
+## Updates and rollback
+
+Standalone `poppet` binaries can update themselves from GitHub Releases on
+`poppet-bot/poppet` with `poppet update`. Source checkouts linked with `bun link`
+can run `poppet update --check`, but self-update and rollback require a packaged
+binary.
+
+- `poppet update --check` compares the current version against GitHub Releases
+  for the host target (`darwin-arm64`, `linux-x64-glibc`, `linux-arm64-glibc`,
+  or `linux-arm64-musl`) and reports whether a rollback snapshot is saved.
+- `poppet update` installs the latest stable release (`vX.Y.Z`). Pass `--pre` to
+  include prereleases (`vX.Y.Z-*`), or `--version <tag>` to install a specific
+  release. Installations already running a prerelease follow prereleases until a
+  newer stable release is published.
+- Before swapping the executable, Poppet verifies the archive against
+  `SHA256SUMS`, extracts the binary next to the current executable, runs a
+  `--version` smoke check, saves the single previous binary and a SQLite store
+  snapshot under `<POPPET_DATA_DIR>/updates/previous/`, and stops an active
+  background worker unless `--no-restart` is set.
+- After atomically replacing the executable, an active background worker is
+  restarted and checked. If startup fails, Poppet automatically restores the
+  previous binary (and store snapshot if migrations ran) and restarts the worker.
+- `poppet update rollback` restores the saved previous binary and restarts the
+  worker if it was active. If no database migrations ran after the update, the
+  live store is left untouched; if a newer version migrated the store forward,
+  rollback refuses until `--restore-store` is passed, saving a copy of the newer
+  store aside before restoring the pre-update snapshot.

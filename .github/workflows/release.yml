@@ -56,6 +56,8 @@ jobs:
       - name: Build on macOS
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          POPPET_VERSION: ${{ github.ref_name }}
         run: sh tools/release/build.sh "$RUNNER_TEMP/poppet-source.tar" "$RUNNER_TEMP/bin"
 
       - name: Build on Linux
@@ -66,6 +68,7 @@ jobs:
         run: |
           bun_version=$(jq -er '.packageManager | capture("^bun@(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$").version' package.json)
           docker run --rm --entrypoint /bin/sh \
+            -e "POPPET_VERSION=$GITHUB_REF_NAME" \
             -v "$PWD/tools/release/build.sh:/input/build.sh:ro" \
             -v "$RUNNER_TEMP/poppet-source.tar:/input/source.tar:ro" \
             -v "$RUNNER_TEMP/bin:/output" \

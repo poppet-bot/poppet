@@ -46,6 +46,9 @@ export const timeoutSettings = {
   gatewayRetrySeconds: setting(30, 1, 3600),
   gatewayRestartMaxSeconds: setting(300, 1, 3600),
   telegramPollSeconds: setting(30, 1, 50),
+  updateRequestSeconds: setting(30, 5, 300),
+  updateDownloadSeconds: setting(180, 10, 1800),
+  updateVerifySeconds: setting(10, 2, 120),
 } as const;
 
 export const limitSettings = {
