@@ -4,7 +4,6 @@ import { link, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppConfig } from "@poppet/config";
 import type { Completion, Message, ProviderId } from "@poppet/provider";
 import { Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
@@ -15,21 +14,13 @@ import type { StoreError } from "#src/errors";
 import type { SessionReadResult, SessionSearchResult } from "#src/schema";
 import { Store, StoreLive } from "#src/service";
 
+import { testAppConfig } from "../../../tools/testing/app-config";
+
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-store-"));
   const path = join(directory, "store/poppet.sqlite");
 
-  const layer = StoreLive.pipe(
-    Layer.provide(
-      Layer.succeed(AppConfig, {
-        applicationName: "Test",
-        dataDirectory: directory,
-        provider: "first-provider",
-        providerSelected: true,
-        model: null,
-      }),
-    ),
-  );
+  const layer = StoreLive.pipe(Layer.provide(testAppConfig(directory)));
 
   const run = <A, E>(program: Effect.Effect<A, E, Store | StoreDatabase | SqlClient.SqlClient>) =>
     Effect.runPromise(program.pipe(Effect.provide(layer)));

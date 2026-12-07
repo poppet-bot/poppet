@@ -5,28 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-bun";
-import { AppConfig } from "@poppet/config";
 import { Effect, Exit, Layer } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { StoreDatabase, StoreDatabaseLive } from "#src/database";
 import { migrate, packageSchema, storeSchema } from "#src/migrations";
 
+import { testAppConfig } from "../../../tools/testing/app-config";
+
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-migrations-"));
   const path = join(directory, "store/poppet.sqlite");
 
-  const layer = StoreDatabaseLive.pipe(
-    Layer.provide(
-      Layer.succeed(AppConfig, {
-        applicationName: "Test",
-        dataDirectory: directory,
-        provider: "first-provider",
-        providerSelected: true,
-        model: null,
-      }),
-    ),
-  );
+  const layer = StoreDatabaseLive.pipe(Layer.provide(testAppConfig(directory)));
 
   const open = () =>
     Effect.runPromise(

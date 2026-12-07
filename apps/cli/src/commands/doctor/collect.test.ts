@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { AppConfig, ConfigIdentity, ConfigSourceLive } from "@poppet/config";
+import { ConfigIdentity, ConfigSourceLive } from "@poppet/config";
 import { gatewaySchema } from "@poppet/gateway";
 import { StoreLive, migrate } from "@poppet/store";
 import { taskSchema } from "@poppet/tasks";
@@ -18,6 +18,8 @@ import { collectDoctor, inspectCheck } from "#src/commands/doctor/collect";
 import { doctorReport, finding, renderDoctor } from "#src/commands/doctor/report";
 import { doctorSnapshot, gatewayObservation } from "#src/commands/doctor/worker";
 import { providers } from "#src/providers";
+
+import { testAppConfig } from "../../../../../tools/testing/app-config";
 
 const context = createCLIContext(
   providers,
@@ -339,13 +341,7 @@ describe("doctor", () => {
   test("when the worker has saved failures, holds or uncertain deliveries, reports them without changing rows", async () => {
     const directory = await fixture();
 
-    const config = Layer.succeed(AppConfig, {
-      applicationName: "Test",
-      dataDirectory: directory,
-      provider: "openrouter",
-      providerSelected: true,
-      model: null,
-    });
+    const config = testAppConfig(directory, { provider: "openrouter", model: null });
 
     try {
       await Effect.runPromise(

@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppConfig } from "@poppet/config";
 import type { Completion } from "@poppet/provider";
 import { migrate, packageSchema, Store, StoreLive } from "@poppet/store";
 import { Array, Effect, Layer } from "effect";
@@ -15,16 +14,12 @@ import { memoryMigrations } from "#src/migrations";
 import type { MemoryError } from "#src/service";
 import { Memory } from "#src/service";
 
+import { testAppConfig } from "../../../tools/testing/app-config";
+
 const fixture = async () => {
   const directory = await mkdtemp(join(tmpdir(), "poppet-local-memory-"));
 
-  const config = Layer.succeed(AppConfig, {
-    applicationName: "Test",
-    dataDirectory: directory,
-    provider: "first-provider",
-    providerSelected: true,
-    model: null,
-  });
+  const config = testAppConfig(directory);
 
   const store = StoreLive.pipe(Layer.provideMerge(config));
   const layer = LocalMemoryLive.pipe(Layer.provideMerge(store));

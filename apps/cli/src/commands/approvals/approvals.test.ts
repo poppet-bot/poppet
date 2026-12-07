@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Agent, ChatSettings, defaultPolicy, SkillsLive } from "@poppet/agent";
-import { AppConfig } from "@poppet/config";
 import { MCP } from "@poppet/mcp";
 import { LocalMemoryLive } from "@poppet/memory";
 import { Store, StoreLive } from "@poppet/store";
@@ -19,17 +18,13 @@ import {
 } from "#src/commands/approvals/approvals";
 import { WorkerRequestsLive } from "#src/commands/worker/requests";
 
+import { testAppConfig } from "../../../../../tools/testing/app-config";
+
 describe("manageApprovals", () => {
   test("when approvals are pending, lists their summaries and conversations and routes decisions through the worker", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-cli-approvals-"));
 
-    const config = Layer.succeed(AppConfig, {
-      applicationName: "Test",
-      dataDirectory: directory,
-      provider: "test-provider",
-      providerSelected: true,
-      model: "test-model",
-    });
+    const config = testAppConfig(directory);
 
     const storeLayer = StoreLive.pipe(Layer.provideMerge(config));
 

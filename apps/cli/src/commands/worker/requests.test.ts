@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { Agent, ChatSettings, defaultPolicy, SkillsLive } from "@poppet/agent";
 import type { ChatEvent, SendOptions } from "@poppet/agent";
-import { AppConfig } from "@poppet/config";
 import { MCP } from "@poppet/mcp";
 import { LocalMemoryLive } from "@poppet/memory";
 import { Store, StoreLive } from "@poppet/store";
@@ -15,14 +14,10 @@ import { Deferred, Effect, Layer, Schema, Stream } from "effect";
 
 import { WorkerRequestsLive } from "#src/commands/worker/requests";
 
+import { testAppConfig } from "../../../../../tools/testing/app-config";
+
 const workerLayer = (directory: string, agent: Agent["Service"]) => {
-  const config = Layer.succeed(AppConfig, {
-    applicationName: "Test",
-    dataDirectory: directory,
-    provider: "test-provider",
-    providerSelected: true,
-    model: "test-model",
-  });
+  const config = testAppConfig(directory);
 
   const store = StoreLive.pipe(Layer.provideMerge(config));
 

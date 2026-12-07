@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Agent, ChatSettings, defaultPolicy, SkillsLive } from "@poppet/agent";
-import { AppConfig, ConfigIdentity } from "@poppet/config";
+import { ConfigIdentity } from "@poppet/config";
 import { gatewaySchema } from "@poppet/gateway";
 import { LogfmtLoggerLive } from "@poppet/io";
 import { StoreLive, migrate } from "@poppet/store";
@@ -16,6 +16,8 @@ import { SqlClient } from "effect/sql";
 import { MessagingWorker } from "#src/commands/gateway/gateways";
 import { runWorker } from "#src/commands/worker/host";
 import { workerLaunch } from "#src/commands/worker/service";
+
+import { testAppConfig } from "../../../../../tools/testing/app-config";
 
 describe("workerLaunch", () => {
   test("when installing a worker, includes the data directory without shell secrets or setting overrides", () => {
@@ -58,13 +60,7 @@ describe("runWorker", () => {
       conversationId: "thread",
     };
 
-    const config = Layer.succeed(AppConfig, {
-      applicationName: "Test",
-      dataDirectory: directory,
-      provider: "test-provider",
-      providerSelected: true,
-      model: "test-model",
-    });
+    const config = testAppConfig(directory);
 
     const store = StoreLive.pipe(Layer.provideMerge(config));
 
