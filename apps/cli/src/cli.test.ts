@@ -1630,4 +1630,21 @@ describe.concurrent("makeCLI", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  test("when requesting --version or update help, succeeds without configuration", async () => {
+    const version = await invoke(["--version"]);
+    expect(version.exitCode).toBe(0);
+    expect(version.stdout).toContain("poppet v");
+
+    const updateHelp = await invoke(["update", "--help"]);
+    expect(updateHelp.exitCode).toBe(0);
+    expect(updateHelp.stdout).toContain("rollback");
+    expect(updateHelp.stdout).toContain("--pre");
+    expect(updateHelp.stdout).toContain("--check");
+    expect(updateHelp.stdout).toContain("--no-restart");
+
+    const rollbackHelp = await invoke(["update", "rollback", "--help"]);
+    expect(rollbackHelp.exitCode).toBe(0);
+    expect(rollbackHelp.stdout).toContain("--restore-store");
+  });
 });

@@ -142,6 +142,9 @@ are in seconds, and `Bytes` fields count bytes.
 | `timeouts.gatewayRetrySeconds`       | 30      | 1 to 3600   | Wait before a messaging adapter reconnects after a failure                             |
 | `timeouts.gatewayRestartMaxSeconds`  | 300     | 1 to 3600   | Longest wait between messaging adapter restarts                                        |
 | `timeouts.telegramPollSeconds`       | 30      | 1 to 50     | Telegram long-poll duration                                                            |
+| `timeouts.updateRequestSeconds`      | 30      | 5 to 300    | GitHub release metadata lookup during `poppet update`                                  |
+| `timeouts.updateDownloadSeconds`     | 180     | 10 to 1800  | Release archive download during `poppet update`                                        |
+| `timeouts.updateVerifySeconds`       | 10      | 2 to 120    | Smoke-test execution of a downloaded binary before swapping                            |
 
 | Field                            | Default | Range             | Purpose                                                          |
 | -------------------------------- | ------- | ----------------- | ---------------------------------------------------------------- |

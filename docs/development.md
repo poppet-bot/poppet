@@ -66,11 +66,13 @@ then publish the draft from GitHub. Later tags publish automatically after the
 checks pass. A rerun can replace the assets on an existing draft. Published
 release assets stay as uploaded.
 
-The installer hosted on `poppet.bot` depends on the release asset layout:
-`vX.Y.Z` (or `vX.Y.Z-*`) tags, `poppet-<tag>-<target>.tar.gz` archives (`darwin-arm64`,
-`linux-x64-glibc`, `linux-arm64-glibc`, `linux-arm64-musl`) containing `poppet`
-at the archive root, and `SHA256SUMS` with matching archive filenames. Update
-the website installer alongside any change to these names.
+The installer hosted on `poppet.bot` and `poppet update` depend on the release
+asset layout: `vX.Y.Z` (or `vX.Y.Z-*`) tags, `poppet-<tag>-<target>.tar.gz`
+archives (`darwin-arm64`, `linux-x64-glibc`, `linux-arm64-glibc`,
+`linux-arm64-musl`) containing `poppet` at the archive root, and `SHA256SUMS`
+with matching archive filenames. `POPPET_VERSION` is injected at build time so
+`poppet --version` and `poppet update` report the tagged version. Update the
+website installer alongside any change to these names.
 
 ## Commit hook and agent guard
 

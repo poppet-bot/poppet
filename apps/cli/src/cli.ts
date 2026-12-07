@@ -26,9 +26,11 @@ import { setupCommand } from "#src/commands/setup/command";
 import { skillsCommand } from "#src/commands/skills";
 import { storeCommand } from "#src/commands/store";
 import { tasksCommand } from "#src/commands/tasks/command";
+import { updateCommand } from "#src/commands/update/command";
 import { workerCommand } from "#src/commands/worker/command";
 import { manageWorker } from "#src/commands/worker/service";
 import { providers } from "#src/providers";
+import { poppetVersion } from "#src/version";
 
 export const makeCLI = (
   registered: ReadonlyArray<ProviderRegistration>,
@@ -64,11 +66,12 @@ export const makeCLI = (
       skillsCommand(context),
       storeCommand(context),
       tasksCommand(context),
+      updateCommand(context),
       workerCommand(context),
     ]),
   );
 
-  const execute = Command.runWith(app, { version: "0.0.0", renderErrors: false });
+  const execute = Command.runWith(app, { version: poppetVersion, renderErrors: false });
 
   return (args: ReadonlyArray<string>) =>
     execute(commandArgs(args, registeredGateways)).pipe(
@@ -79,7 +82,7 @@ export const makeCLI = (
       ),
       Effect.provideService(
         CliConfig.CliConfig,
-        CliConfig.make({ builtIns: [GlobalFlag.Help, GlobalFlag.Completions] }),
+        CliConfig.make({ builtIns: [GlobalFlag.Help, GlobalFlag.Version, GlobalFlag.Completions] }),
       ),
       Effect.provide([BunServices.layer, LogfmtLoggerLive]),
     );
