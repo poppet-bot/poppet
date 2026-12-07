@@ -1,3 +1,5 @@
+import { typecheckConfigs } from "./typecheck-coverage.ts";
+
 interface Task {
   readonly name: string;
   readonly command: ReadonlyArray<string>;
@@ -81,12 +83,13 @@ const lintTasks: ReadonlyArray<Task> = [
   { name: "oxlint", command: ["oxlint", "--deny-warnings", "."] },
   { name: "doc-paths", command: [process.execPath, "tools/checks/doc-paths.ts"] },
   { name: "package-exports", command: [process.execPath, "tools/checks/package-exports.ts"] },
+  { name: "typecheck-coverage", command: [process.execPath, "tools/checks/typecheck-coverage.ts"] },
 ];
 
-const typecheckTasks: ReadonlyArray<Task> = [
-  { name: "typecheck:workspace", command: ["effect-tsgo", "tsc", "-p", "tsconfig.typecheck.json"] },
-  { name: "typecheck:web", command: ["effect-tsgo", "tsc", "-p", "apps/web/tsconfig.json"] },
-];
+const typecheckTasks: ReadonlyArray<Task> = typecheckConfigs.map(({ name, config }) => ({
+  name,
+  command: ["effect-tsgo", "tsc", "-p", config],
+}));
 
 const mode = Bun.argv[2];
 

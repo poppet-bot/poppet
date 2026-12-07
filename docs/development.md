@@ -168,7 +168,7 @@ migrations run.
 The Oxfmt config is based on
 [Memoir's configuration](https://github.com/tombell/memoir-app). Oxlint extends
 [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config), which
-turns off category defaults and enables rules one by one as errors. The lint command checks source paths and relative links in the documentation. Oxlint runs
+turns off category defaults and enables rules one by one as errors. The lint command checks source paths and relative links in the documentation, and verifies that every tracked TypeScript file outside `tools/oxlint/anti-slop/` is covered by a typecheck config. Oxlint runs
 type-aware rules through `oxlint-tsgolint` with each workspace's `tsconfig.json`.
 Type checking also covers the configuration files.
 
