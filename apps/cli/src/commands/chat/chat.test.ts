@@ -29,6 +29,7 @@ import { TestClock } from "effect/testing";
 import { makeCLI } from "#src/cli";
 import { readChatLine } from "#src/commands/chat/prompt";
 import { openWorkerLog } from "#src/commands/worker/log";
+import { testWorker } from "#src/test/worker";
 
 import { permitWaiters } from "../../../../../tools/testing/permit-waiters";
 
@@ -286,11 +287,7 @@ const fixture = async (registeredChannels?: ReadonlyArray<GatewayRegistration>) 
     makeCLI(
       [unused, registration],
       write,
-      (action) => {
-        expect(action).toBe("status");
-
-        return Effect.succeed(null);
-      },
+      testWorker({ status: () => Effect.succeed(null) }),
       registeredChannels,
       read,
       (text) =>

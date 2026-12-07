@@ -7,6 +7,7 @@ import { ConfigProvider, Console, Deferred, Effect, Fiber } from "effect";
 
 import { run } from "#src/cli";
 import { loadRegisteredGateways } from "#src/commands/gateway/registry";
+import { testWorker } from "#src/test/worker";
 
 const install = async (directory: string, name: string, registration: string) => {
   const target = join(directory, "gateways", "node_modules", name);
@@ -72,7 +73,7 @@ describe("external gateway registrations", () => {
           };
 
           const invoke = (args: ReadonlyArray<string>) =>
-            run(args, () => Effect.succeed(null)).pipe(
+            run(args, testWorker({ status: () => Effect.succeed(null) })).pipe(
               Effect.provideService(Console.Console, output),
             );
 

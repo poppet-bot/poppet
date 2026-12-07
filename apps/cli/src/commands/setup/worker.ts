@@ -1,10 +1,9 @@
 import { remoteTaskCommand } from "@poppet/tasks";
 import { workerSocketPath } from "@poppet/worker";
-import { Console, Effect, Schema } from "effect";
+import { Console, Effect } from "effect";
 import { Prompt } from "effect/cli";
 
 import type { CLIContext } from "#src/commands/context";
-import { UsageError } from "#src/commands/errors";
 
 export type WorkerState = "unmanaged" | "foreground" | "active" | "installed" | "absent";
 
@@ -17,17 +16,11 @@ export const workerState = (context: CLIContext, directory: string) =>
       return running === null ? ("unmanaged" as const) : ("foreground" as const);
     }
 
-    const status = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({ installed: Schema.Boolean, active: Schema.Boolean }),
-    )(managed).pipe(
-      Effect.mapError(() => new UsageError({ message: "Unexpected worker status." })),
-    );
-
-    return running !== null && !status.active
+    return running !== null && !managed.active
       ? ("foreground" as const)
-      : status.active
+      : managed.active
         ? ("active" as const)
-        : status.installed
+        : managed.installed
           ? ("installed" as const)
           : ("absent" as const);
   });

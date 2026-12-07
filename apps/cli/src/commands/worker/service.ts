@@ -2,7 +2,12 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { WorkerError } from "@poppet/platform";
-import type { WorkerAction, WorkerLaunch } from "@poppet/platform";
+import type {
+  WorkerAction,
+  WorkerActionResult,
+  WorkerLaunch,
+  WorkerStatus,
+} from "@poppet/platform";
 import {
   manageWorker as manageLinuxWorker,
   userConfigHome as linuxConfigHome,
@@ -22,8 +27,15 @@ export const workerLaunch = (dataDirectory: string): WorkerLaunch => ({
   environment: new Map([["POPPET_DATA_DIR", dataDirectory]]),
 });
 
-export const manageWorker = (action: WorkerAction, dataDirectory: string) =>
-  process.platform === "darwin"
+export function manageWorker<A extends WorkerAction>(
+  action: A,
+  dataDirectory: string,
+): Effect.Effect<WorkerActionResult<A>, WorkerError>;
+export function manageWorker(
+  action: WorkerAction,
+  dataDirectory: string,
+): Effect.Effect<WorkerStatus | string | null, WorkerError> {
+  return process.platform === "darwin"
     ? manageMacOSWorker(action, workerLaunch(dataDirectory), homedir())
     : process.platform === "linux"
       ? manageLinuxWorker(
@@ -39,3 +51,4 @@ export const manageWorker = (action: WorkerAction, dataDirectory: string) =>
                 "Background worker management currently supports macOS and Linux with systemd. Use worker run and worker status on other platforms.",
             }),
           );
+}

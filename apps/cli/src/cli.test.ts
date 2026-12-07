@@ -13,6 +13,7 @@ import type { Schema } from "effect";
 import { makeCLI } from "#src/cli";
 import type { manageWorker } from "#src/commands/worker/service";
 import { providers } from "#src/providers";
+import { testWorker } from "#src/test/worker";
 
 const readWorkerLog = (stream: ReadableStream<Uint8Array>) => {
   const { promise: started, resolve } = Promise.withResolvers<void>();
@@ -53,17 +54,15 @@ const configure = async (directory: string, settings: Schema.JsonObject) => {
 const invoke = async (
   args: ReadonlyArray<string>,
   environment: Record<string, string> = {},
-  worker: typeof manageWorker = (action, dataDirectory) =>
-    Effect.sync(() => {
-      expect(action).toBe("status");
-
-      return {
+  worker: typeof manageWorker = testWorker({
+    status: (dataDirectory) =>
+      Effect.succeed({
         installed: false,
         active: false,
         file: join(dataDirectory, "home/Library/LaunchAgents/test.plist"),
         log: join(dataDirectory, "logs/worker.log"),
-      };
-    }),
+      }),
+  }),
 ) => {
   let stdout = "";
   const errors: Array<string> = [];
@@ -1179,13 +1178,15 @@ describe.concurrent("makeCLI", () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-worker-restart-"));
     const calls: Array<string> = [];
 
-    const worker: typeof manageWorker = (action, selectedDirectory) =>
-      Effect.sync(() => {
-        expect(selectedDirectory).toBe(directory);
-        calls.push(action);
+    const worker = testWorker({
+      manage: (action, selectedDirectory) =>
+        Effect.sync(() => {
+          expect(selectedDirectory).toBe(directory);
+          calls.push(action);
 
-        return "Worker restarted.";
-      });
+          return "Worker restarted.";
+        }),
+    });
 
     try {
       const environment = await configure(directory, { model: 123 });
@@ -1209,13 +1210,15 @@ describe.concurrent("makeCLI", () => {
       const directory = await mkdtemp(join(tmpdir(), "poppet-worker-recovery-"));
       const calls: Array<string> = [];
 
-      const worker: typeof manageWorker = (requested, selectedDirectory) =>
-        Effect.sync(() => {
-          expect(selectedDirectory).toBe(directory);
-          calls.push(requested);
+      const worker = testWorker({
+        manage: (requested, selectedDirectory) =>
+          Effect.sync(() => {
+            expect(selectedDirectory).toBe(directory);
+            calls.push(requested);
 
-          return `${requested} completed`;
-        });
+            return `${requested} completed`;
+          }),
+      });
 
       try {
         await writeFile(join(directory, "config.json"), '{"model":123}');

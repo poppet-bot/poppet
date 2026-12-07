@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
-import type { WorkerAction, WorkerLaunch, WorkerStatus } from "#src/contract";
+import type { WorkerAction, WorkerActionResult, WorkerLaunch, WorkerStatus } from "#src/contract";
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
 import { macOSWorkerPaths as workerPaths } from "#src/service-paths";
@@ -75,12 +75,18 @@ const runLaunchctl: Launchctl = async (args, signal) => {
   return await subprocess.exited;
 };
 
-export const manageWorker = (
+export function manageWorker<A extends WorkerAction>(
+  action: A,
+  launch: WorkerLaunch,
+  home: string,
+  launchctl?: Launchctl,
+): Effect.Effect<WorkerActionResult<A>, WorkerError>;
+export function manageWorker(
   action: WorkerAction,
   launch: WorkerLaunch,
   home: string,
   launchctl: Launchctl = runLaunchctl,
-) => {
+): Effect.Effect<WorkerStatus | string | null, WorkerError> {
   const operation = Effect.tryPromise({
     try: async (signal) => {
       const paths = workerPaths(launch, home);
@@ -202,4 +208,4 @@ export const manageWorker = (
   return action === "status" || action === "logs"
     ? operation
     : operation.pipe(Effect.uninterruptible);
-};
+}

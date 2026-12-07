@@ -18,7 +18,7 @@ import { finding } from "#src/commands/doctor/report";
 import { gateways } from "#src/commands/gateway/registry";
 import { runSetup } from "#src/commands/setup/command";
 import type { SetupSection } from "#src/commands/setup/command";
-import type { manageWorker } from "#src/commands/worker/service";
+import { testWorker } from "#src/test/worker";
 
 const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => ({
   key: { name, ctrl, meta: false, shift: false },
@@ -200,22 +200,27 @@ const fixture = async (gatewayIds: ReadonlyArray<string> = ["discord"]) => {
     ),
   });
 
-  const worker: typeof manageWorker = (action) => {
-    actions.push(action);
+  const worker = testWorker({
+    status: () => {
+      actions.push("status");
 
-    return action === "status" && !state.managed
-      ? Effect.succeed(null)
-      : Effect.succeed(
-          action === "status"
-            ? {
-                installed: state.installed,
-                active: state.active,
-                file: "test.plist",
-                log: "test.log",
-              }
-            : "Worker started.",
-        );
-  };
+      return Effect.succeed(
+        state.managed
+          ? {
+              installed: state.installed,
+              active: state.active,
+              file: "test.plist",
+              log: "test.log",
+            }
+          : null,
+      );
+    },
+    manage: (action) => {
+      actions.push(action);
+
+      return Effect.succeed("Worker started.");
+    },
+  });
 
   const context = createCLIContext(
     [registration("first-provider"), registration("saved-provider")],
