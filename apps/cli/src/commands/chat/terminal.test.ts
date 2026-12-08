@@ -1136,20 +1136,64 @@ describe.concurrent("ChatTerminalApp", () => {
   );
 });
 
+const runPtyScript = async (
+  script: string,
+  onOutput: (
+    transcript: string,
+    terminal: NonNullable<Bun.Subprocess["terminal"]>,
+    child: Bun.Subprocess,
+  ) => void,
+) => {
+  let transcript = "";
+  const finished = Promise.withResolvers<void>();
+
+  const child = Bun.spawn([process.execPath, "--eval", script], {
+    cwd: import.meta.dirname,
+    env: { PATH: process.env.PATH ?? "", TERM: "xterm-256color", NO_COLOR: "1" },
+    terminal: {
+      cols: 60,
+      rows: 20,
+      data(terminal, data) {
+        transcript += new TextDecoder().decode(data);
+        onOutput(transcript, terminal, child);
+      },
+      exit: () => finished.resolve(),
+    },
+  });
+
+  try {
+    const [code] = await Effect.runPromise(
+      Effect.promise(() => Promise.all([child.exited, finished.promise])).pipe(
+        Effect.timeout("8 seconds"),
+      ),
+    );
+
+    expect(code).toBe(0);
+
+    const plainTranscript = stripVTControlCharacters(transcript);
+    const result = JSON.parse(plainTranscript.match(/RESULT (\{.*\})/)?.[1] ?? "null");
+    const scrollback = stripVTControlCharacters(transcript.split("\u001b[?1049l").at(-1) ?? "");
+
+    return { transcript, plainTranscript, result, scrollback };
+  } catch (error) {
+    process.stderr.write(`${transcript}\n`);
+    throw error;
+  } finally {
+    child.kill("SIGKILL");
+    child.terminal?.close();
+    await child.exited;
+  }
+};
+
 describe.concurrent("runChatTerminal", () => {
   test.each(["cancel", "exit", "eof", "empty"] as const)(
     "when a real terminal closes after %s, restores alternate screen and prints the resume summary",
     async (mode) => {
-      let transcript = "";
       let submitted = false;
       let cancelled = false;
-      const finished = Promise.withResolvers<void>();
 
-      const child = Bun.spawn(
-        [
-          process.execPath,
-          "--eval",
-          `
+      const { transcript, result, scrollback } = await runPtyScript(
+        `
 import { Effect } from "effect";
 import { runChatTerminal } from "./terminal.ts";
 let interrupted = false;
@@ -1173,87 +1217,40 @@ await Effect.runPromise(
 );
 console.log("RESULT " + JSON.stringify({ interrupted, raw: process.stdin.isRaw }));
 `,
-        ],
-        {
-          cwd: import.meta.dirname,
-          env: { PATH: process.env.PATH ?? "", TERM: "xterm-256color", NO_COLOR: "1" },
-          terminal: {
-            cols: 60,
-            rows: 20,
-            data(terminal, data) {
-              transcript += new TextDecoder().decode(data);
+        (output, terminal) => {
+          if (!submitted && output.includes("/attach <path>")) {
+            submitted = true;
+            terminal.write(
+              { exit: "/exit\r", eof: "\u0004", empty: "\u0004", cancel: "Hello\r" }[mode],
+            );
+          }
 
-              if (!submitted && transcript.includes("/attach <path>")) {
-                submitted = true;
-                terminal.write(
-                  {
-                    exit: "/exit\r",
-                    eof: "\u0004",
-                    empty: "\u0004",
-                    cancel: "Hello\r",
-                  }[mode],
-                );
-              }
-
-              if (!cancelled && transcript.includes("STREAMING")) {
-                cancelled = true;
-                terminal.resize(40, 12);
-                terminal.write("\u0003");
-              }
-            },
-            exit: () => finished.resolve(),
-          },
+          if (!cancelled && output.includes("STREAMING")) {
+            cancelled = true;
+            terminal.resize(40, 12);
+            terminal.write("\u0003");
+          }
         },
       );
 
-      try {
-        const [code] = await Effect.runPromise(
-          Effect.promise(() => Promise.all([child.exited, finished.promise])).pipe(
-            Effect.timeout("8 seconds"),
-          ),
-        );
+      expect(result).toEqual({ interrupted: mode === "cancel", raw: false });
+      expect(transcript).toContain("\u001b[?1049l");
 
-        expect(code).toBe(0);
-
-        const plainTranscript = stripVTControlCharacters(transcript);
-
-        expect(JSON.parse(plainTranscript.match(/RESULT (\{.*\})/)?.[1] ?? "null")).toEqual({
-          interrupted: mode === "cancel",
-          raw: false,
-        });
-        expect(transcript).toContain("\u001b[?1049l");
-
-        const parts = transcript.split("\u001b[?1049l");
-        const scrollback = stripVTControlCharacters(parts.at(-1) ?? "");
-
-        if (mode === "empty") {
-          expect(scrollback).toContain("No session was created.");
-          expect(scrollback).not.toContain("Resume this session");
-        } else {
-          expect(scrollback).toContain("poppet chat saved-session");
-        }
-      } catch (error) {
-        process.stderr.write(`${transcript}\n`);
-        throw error;
-      } finally {
-        child.kill("SIGKILL");
-        child.terminal?.close();
-        await child.exited;
+      if (mode === "empty") {
+        expect(scrollback).toContain("No session was created.");
+        expect(scrollback).not.toContain("Resume this session");
+      } else {
+        expect(scrollback).toContain("poppet chat saved-session");
       }
     },
   );
 
   test("when caller provides Console and a fatal turn error happens after a session exists, captures worker logs in the TUI and prints the resume hint before failing", async () => {
-    let transcript = "";
     let submitted = false;
     let acknowledgedLog = false;
-    const finished = Promise.withResolvers<void>();
 
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "--eval",
-        `
+    const { plainTranscript, result, scrollback } = await runPtyScript(
+      `
 import { AgentError } from "@poppet/agent";
 import { Console, Effect, Result } from "effect";
 import { runChatTerminal } from "./terminal.ts";
@@ -1298,60 +1295,26 @@ console.log(
     }),
 );
 `,
-      ],
-      {
-        cwd: import.meta.dirname,
-        env: { PATH: process.env.PATH ?? "", TERM: "xterm-256color", NO_COLOR: "1" },
-        terminal: {
-          cols: 60,
-          rows: 20,
-          data(terminal, data) {
-            transcript += new TextDecoder().decode(data);
+      (output, terminal, child) => {
+        if (!submitted && output.includes("/attach <path>")) {
+          submitted = true;
+          terminal.write("Hello\r");
+        }
 
-            if (!submitted && transcript.includes("/attach <path>")) {
-              submitted = true;
-              terminal.write("Hello\r");
-            }
-
-            if (!acknowledgedLog && transcript.includes("CAPTURED_WORKER_LOG")) {
-              acknowledgedLog = true;
-              child.kill("SIGUSR2");
-            }
-          },
-          exit: () => finished.resolve(),
-        },
+        if (!acknowledgedLog && output.includes("CAPTURED_WORKER_LOG")) {
+          acknowledgedLog = true;
+          child.kill("SIGUSR2");
+        }
       },
     );
 
-    try {
-      const [code] = await Effect.runPromise(
-        Effect.promise(() => Promise.all([child.exited, finished.promise])).pipe(
-          Effect.timeout("8 seconds"),
-        ),
-      );
-
-      expect(code).toBe(0);
-
-      const plainTranscript = stripVTControlCharacters(transcript);
-
-      expect(JSON.parse(plainTranscript.match(/RESULT (\{.*\})/)?.[1] ?? "null")).toEqual({
-        leaked: [],
-        failed: true,
-        message: "Output closed",
-        reason: "interrupted",
-      });
-      expect(plainTranscript).toContain("CAPTURED_WORKER_LOG");
-
-      const parts = transcript.split("\u001b[?1049l");
-      const scrollback = stripVTControlCharacters(parts.at(-1) ?? "");
-      expect(scrollback).toContain("poppet chat saved-session");
-    } catch (error) {
-      process.stderr.write(`${transcript}\n`);
-      throw error;
-    } finally {
-      child.kill("SIGKILL");
-      child.terminal?.close();
-      await child.exited;
-    }
+    expect(result).toEqual({
+      leaked: [],
+      failed: true,
+      message: "Output closed",
+      reason: "interrupted",
+    });
+    expect(plainTranscript).toContain("CAPTURED_WORKER_LOG");
+    expect(scrollback).toContain("poppet chat saved-session");
   });
 });
