@@ -145,6 +145,36 @@ export const hasNewerMigrations = (
   return false;
 };
 
+const vacuumDatabase = async (sourcePath: string, destinationPath: string) => {
+  const database = new Database(sourcePath, { readonly: true });
+
+  try {
+    database.query("VACUUM INTO ?").run(destinationPath);
+  } finally {
+    database.close();
+  }
+
+  await chmod(destinationPath, 0o600);
+};
+
+const replaceWithTemp = async (
+  directory: string,
+  destinationPath: string,
+  write: (tempPath: string) => Promise<void>,
+  beforeRename?: () => Promise<void>,
+) => {
+  const tempPath = join(directory, `.poppet.sqlite.${randomBytes(6).toString("hex")}.tmp`);
+
+  try {
+    await write(tempPath);
+    await beforeRename?.();
+    await rename(tempPath, destinationPath);
+  } catch (cause) {
+    await unlinkIfPresent(tempPath).catch(() => undefined);
+    throw cause;
+  }
+};
+
 export const snapshotStore = (
   dataDirectory: string,
   destinationPath: string,
@@ -167,23 +197,9 @@ export const snapshotStore = (
         const parent = dirname(destinationPath);
         await ensurePrivateDirectory(parent);
 
-        const tempPath = join(parent, `.poppet.sqlite.${randomBytes(6).toString("hex")}.tmp`);
-
-        try {
-          const database = new Database(path, { readonly: true });
-
-          try {
-            database.query("VACUUM INTO ?").run(tempPath);
-          } finally {
-            database.close();
-          }
-
-          await chmod(tempPath, 0o600);
-          await rename(tempPath, destinationPath);
-        } catch (cause) {
-          await unlinkIfPresent(tempPath).catch(() => undefined);
-          throw cause;
-        }
+        await replaceWithTemp(parent, destinationPath, (tempPath) =>
+          vacuumDatabase(path, tempPath),
+        );
 
         return { backedUp: true, schemaVersions };
       },
@@ -214,33 +230,22 @@ export const restoreStoreSnapshot = (
         if (await fileExists(path)) {
           const stamp = new Date().toISOString().replaceAll(/[:.]/gu, "-");
           previousStoreCopy = join(directory, `poppet.sqlite.before-rollback.${stamp}`);
-
-          const database = new Database(path, { readonly: true });
-
-          try {
-            database.query("VACUUM INTO ?").run(previousStoreCopy);
-          } finally {
-            database.close();
-          }
-
-          await chmod(previousStoreCopy, 0o600);
+          await vacuumDatabase(path, previousStoreCopy);
         }
 
-        const tempPath = join(directory, `.poppet.sqlite.${randomBytes(6).toString("hex")}.tmp`);
-
-        try {
-          await copyFile(snapshotPath, tempPath);
-          await chmod(tempPath, 0o600);
-
-          for (const suffix of ["-wal", "-shm", "-journal"]) {
-            await unlinkIfPresent(`${path}${suffix}`);
-          }
-
-          await rename(tempPath, path);
-        } catch (cause) {
-          await unlinkIfPresent(tempPath).catch(() => undefined);
-          throw cause;
-        }
+        await replaceWithTemp(
+          directory,
+          path,
+          async (tempPath) => {
+            await copyFile(snapshotPath, tempPath);
+            await chmod(tempPath, 0o600);
+          },
+          async () => {
+            for (const suffix of ["-wal", "-shm", "-journal"]) {
+              await unlinkIfPresent(`${path}${suffix}`);
+            }
+          },
+        );
 
         return { previousStoreCopy };
       },
