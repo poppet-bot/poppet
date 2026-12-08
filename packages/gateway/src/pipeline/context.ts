@@ -8,7 +8,7 @@ import type { GatewayAdapter, GatewayError, GatewayPolicy, IncomingMessage } fro
 import { chunks } from "#src/pipeline/replies";
 import type { GatewayRepository, Inbox } from "#src/repository";
 
-export interface GatewayWakes {
+interface GatewayWakes {
   readonly inbox: Queue.Queue<void>;
   readonly delivery: Queue.Queue<void>;
   readonly naming: Queue.Queue<void>;

@@ -22,7 +22,7 @@ export const GatewayFetch = Context.Reference<
     globalThis.fetch(url, { ...init, redirect: init.redirect === "manual" ? "manual" : "error" }),
 });
 
-export interface GatewaySetupDraft {
+interface GatewaySetupDraft {
   readonly summary: string;
   readonly save: Effect.Effect<string, GatewayError>;
 }

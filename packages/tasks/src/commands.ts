@@ -25,7 +25,7 @@ export const DeliveryState = Schema.Literals(["pending", "sending", "sent", "fai
 
 export type DeliveryState = typeof DeliveryState.Type;
 
-export interface TaskDelivery {
+interface TaskDelivery {
   readonly runId: string;
   readonly position: number;
   readonly state: DeliveryState;

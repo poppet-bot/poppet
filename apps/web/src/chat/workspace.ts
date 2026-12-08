@@ -18,7 +18,7 @@ import { ChatApi, SessionEvent, WebApiError } from "#src/services/chat-api";
 
 const RejectedStatuses = new Set([400, 403, 404, 409, 413, 415, 429]);
 
-export class LoadPending extends Command.Service<LoadPending>()("chat/LoadPending", {
+class LoadPending extends Command.Service<LoadPending>()("chat/LoadPending", {
   success: Schema.NullOr(Submission),
   error: PendingStorageError,
 }) {
@@ -31,7 +31,7 @@ export class LoadPending extends Command.Service<LoadPending>()("chat/LoadPendin
   );
 }
 
-export class SavePending extends Command.Service<SavePending>()("chat/SavePending", {
+class SavePending extends Command.Service<SavePending>()("chat/SavePending", {
   args: { submission: Submission },
 }) {
   static readonly layer = this.toLayer(
@@ -43,7 +43,7 @@ export class SavePending extends Command.Service<SavePending>()("chat/SavePendin
   );
 }
 
-export class ClearPending extends Command.Service<ClearPending>()("chat/ClearPending") {
+class ClearPending extends Command.Service<ClearPending>()("chat/ClearPending") {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const storage = yield* PendingStorage;
@@ -53,16 +53,13 @@ export class ClearPending extends Command.Service<ClearPending>()("chat/ClearPen
   );
 }
 
-export class PrepareSubmission extends Command.Service<PrepareSubmission>()(
-  "chat/PrepareSubmission",
-  {
-    args: {
-      sessionId: Schema.NullOr(Schema.String),
-      text: Schema.String,
-    },
-    success: Submission,
+class PrepareSubmission extends Command.Service<PrepareSubmission>()("chat/PrepareSubmission", {
+  args: {
+    sessionId: Schema.NullOr(Schema.String),
+    text: Schema.String,
   },
-) {
+  success: Submission,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const ids = yield* RequestIdGenerator;
@@ -79,7 +76,7 @@ export class PrepareSubmission extends Command.Service<PrepareSubmission>()(
   );
 }
 
-export class RefreshSessions extends Command.Service<RefreshSessions>()("chat/RefreshSessions", {
+class RefreshSessions extends Command.Service<RefreshSessions>()("chat/RefreshSessions", {
   args: { source: Schema.String },
   success: SessionList,
   error: WebApiError,
@@ -94,7 +91,7 @@ export class RefreshSessions extends Command.Service<RefreshSessions>()("chat/Re
   );
 }
 
-export class SignOut extends Command.Service<SignOut>()("chat/SignOut", {
+class SignOut extends Command.Service<SignOut>()("chat/SignOut", {
   success: Schema.Void,
   error: WebApiError,
   mode: "switch",
@@ -116,7 +113,7 @@ export class SignOut extends Command.Service<SignOut>()("chat/SignOut", {
   );
 }
 
-export class SubmitSubmission extends Command.Service<SubmitSubmission>()("chat/SubmitSubmission", {
+class SubmitSubmission extends Command.Service<SubmitSubmission>()("chat/SubmitSubmission", {
   args: { submission: Submission },
   success: Receipt,
   error: WebApiError,
@@ -130,7 +127,7 @@ export class SubmitSubmission extends Command.Service<SubmitSubmission>()("chat/
   );
 }
 
-export class CheckReceipt extends Command.Service<CheckReceipt>()("chat/CheckReceipt", {
+class CheckReceipt extends Command.Service<CheckReceipt>()("chat/CheckReceipt", {
   args: { submissionId: Schema.String },
   success: Receipt,
   error: WebApiError,
@@ -144,7 +141,7 @@ export class CheckReceipt extends Command.Service<CheckReceipt>()("chat/CheckRec
   );
 }
 
-export class StopReply extends Command.Service<StopReply>()("chat/StopReply", {
+class StopReply extends Command.Service<StopReply>()("chat/StopReply", {
   args: { sessionId: Schema.String },
   success: Schema.Void,
   error: WebApiError,
@@ -158,7 +155,7 @@ export class StopReply extends Command.Service<StopReply>()("chat/StopReply", {
   );
 }
 
-export class AskConfirmDelete extends Command.Service<AskConfirmDelete>()("chat/AskConfirmDelete", {
+class AskConfirmDelete extends Command.Service<AskConfirmDelete>()("chat/AskConfirmDelete", {
   args: { title: Schema.String },
   success: Schema.Boolean,
 }) {
@@ -171,7 +168,7 @@ export class AskConfirmDelete extends Command.Service<AskConfirmDelete>()("chat/
   );
 }
 
-export class RemoveSession extends Command.Service<RemoveSession>()("chat/RemoveSession", {
+class RemoveSession extends Command.Service<RemoveSession>()("chat/RemoveSession", {
   args: { sessionId: Schema.String },
   success: Schema.Void,
   error: WebApiError,
@@ -218,7 +215,7 @@ const WorkspaceModel = Schema.Struct({
   visible: Schema.Boolean,
 });
 
-export const WorkspaceMessage = UiSchema.TaggedEnum({
+const WorkspaceMessage = UiSchema.TaggedEnum({
   RestoredPending: { pending: Schema.NullOr(Submission) },
   RestorePendingFailed: { message: Schema.String },
   ChangedRoute: { route: AppRoute },
@@ -254,7 +251,7 @@ export const WorkspaceMessage = UiSchema.TaggedEnum({
   ReceivedStreamEvent: { event: SessionEvent },
 });
 
-export const WorkspaceEvents = UiSchema.TaggedEnum({
+const WorkspaceEvents = UiSchema.TaggedEnum({
   SignedOut: { error: Schema.String },
 });
 

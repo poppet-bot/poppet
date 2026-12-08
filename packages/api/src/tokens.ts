@@ -6,7 +6,7 @@ import { SqlClient } from "effect/sql";
 
 import { webSchema } from "#src/chat";
 
-export class ApiTokenError extends Data.TaggedError("ApiTokenError")<{
+class ApiTokenError extends Data.TaggedError("ApiTokenError")<{
   readonly message: string;
 }> {}
 

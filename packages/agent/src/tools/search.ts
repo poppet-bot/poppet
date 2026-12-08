@@ -24,7 +24,7 @@ const ReadArguments = Schema.Struct({
   }),
 });
 
-export const sessionReadDefinition: Tool = {
+const sessionReadDefinition: Tool = {
   name: "read_session",
   namespace: "poppet_history",
   description: [
@@ -37,9 +37,7 @@ export const sessionReadDefinition: Tool = {
   parameters: toolParameters(ReadArguments),
 };
 
-export const decodeSessionReadCall = (
-  call: ToolCall,
-): Effect.Effect<SessionReadQuery, AgentError> =>
+const decodeSessionReadCall = (call: ToolCall): Effect.Effect<SessionReadQuery, AgentError> =>
   toolArguments(
     sessionReadDefinition,
     ReadArguments,
@@ -61,7 +59,7 @@ export const decodeSessionReadCall = (
     ),
   );
 
-export const sessionSearchDefinition: Tool = {
+const sessionSearchDefinition: Tool = {
   name: "search_sessions",
   namespace: "poppet_history",
   description: [
@@ -72,7 +70,7 @@ export const sessionSearchDefinition: Tool = {
   parameters: toolParameters(SearchArguments),
 };
 
-export const decodeSessionSearchCall = (call: ToolCall): Effect.Effect<string, AgentError> =>
+const decodeSessionSearchCall = (call: ToolCall): Effect.Effect<string, AgentError> =>
   toolArguments(
     sessionSearchDefinition,
     SearchArguments,

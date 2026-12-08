@@ -55,7 +55,7 @@ const storageError = (provider: ProviderId) =>
     message: `Cannot read or write Poppet's protected ${provider} credentials.`,
   });
 
-export const environmentApiKey = (provider: ProviderId, environment: string) =>
+const environmentApiKey = (provider: ProviderId, environment: string) =>
   Config.schema(ApiKey, environment).pipe(
     Config.option,
     Effect.mapError(
@@ -114,7 +114,7 @@ export const saveApiKey = (provider: ProviderId) =>
     yield* ApiKeyStore.use((store) => store.write(provider, key));
   });
 
-export const loadOptionalApiKey = (provider: ProviderId, environment: string) =>
+const loadOptionalApiKey = (provider: ProviderId, environment: string) =>
   findApiKey(provider, environment).pipe(
     Effect.provide(ApiKeyStoreLive),
     Effect.map(({ key }) => key),
@@ -136,7 +136,7 @@ export const loadApiKey = (provider: ProviderId, environment: string) =>
     ),
   );
 
-export const makeApiKeyConnection = (provider: ProviderOperations, environment: string) =>
+const makeApiKeyConnection = (provider: ProviderOperations, environment: string) =>
   Effect.gen(function* () {
     const store = yield* ApiKeyStore;
     const id = provider.id;

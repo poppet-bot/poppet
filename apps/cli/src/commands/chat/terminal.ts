@@ -418,7 +418,7 @@ export const ChatTerminalApp = ChatTerminalAppBase.pipe(
 
 type Failure = { readonly message: string };
 
-export interface RunChatTerminalOptions<
+interface RunChatTerminalOptions<
   E extends Failure,
   R,
   EH extends Failure = E,

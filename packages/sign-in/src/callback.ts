@@ -5,11 +5,11 @@ import { Deferred, Effect } from "effect";
 import { SignInError } from "#src/errors";
 import { callbackResponse } from "#src/page";
 
-export type CallbackOutcome =
+type CallbackOutcome =
   | { readonly completed: true; readonly accepted: boolean }
   | { readonly completed: false; readonly status: 400 | 404 | 410; readonly message: string };
 
-export interface CallbackOptions<A> {
+interface CallbackOptions<A> {
   readonly port: number | null;
   readonly service: string;
   readonly received: string;

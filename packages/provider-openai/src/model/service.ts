@@ -29,7 +29,7 @@ const ModelCatalog = Schema.Struct({
   ),
 });
 
-export type AvailableModel = (typeof ModelCatalog.Type.models)[number];
+type AvailableModel = (typeof ModelCatalog.Type.models)[number];
 
 const catalogCache = createCatalogCache<AvailableModel>((model) => model.slug);
 

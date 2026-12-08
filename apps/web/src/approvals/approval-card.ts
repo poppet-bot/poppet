@@ -28,7 +28,7 @@ const ApprovalCardMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
-export const ApprovalCardEvents = UiSchema.TaggedEnum({
+const ApprovalCardEvents = UiSchema.TaggedEnum({
   Decided: {},
 });
 

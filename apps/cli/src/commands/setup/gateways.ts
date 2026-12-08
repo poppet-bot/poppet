@@ -6,7 +6,7 @@ import { Prompt } from "effect/cli";
 
 import type { CLIContext } from "#src/commands/context";
 
-export interface GatewayState {
+interface GatewayState {
   readonly id: string;
   readonly name: string;
   readonly setup: GatewayPromptSetup;

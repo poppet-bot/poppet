@@ -15,7 +15,7 @@ import {
   saveJevApiKey,
 } from "#src/credentials";
 
-export const defaultJevBaseUrl = "https://api.typesafe.ai";
+const defaultJevBaseUrl = "https://api.typesafe.ai";
 
 const maxInputBytes = 65_536;
 const maxResponseBytes = 65_536;
@@ -188,7 +188,7 @@ export const interpretJevReview = (
 
 const reviewFailure = (message: string) => new AgentError({ reason: "command-review", message });
 
-export interface JevCommandReviewerOptions {
+interface JevCommandReviewerOptions {
   readonly key: Effect.Effect<Redacted.Redacted<string>, AgentError>;
   readonly model: string;
   readonly http?: HttpFetch | undefined;
@@ -300,7 +300,7 @@ export const makeJevCommandReviewer = ({
   };
 };
 
-export const makeJevCommandReviewerLayer = (options: {
+const makeJevCommandReviewerLayer = (options: {
   readonly model: string;
   readonly http?: HttpFetch | undefined;
 }) =>

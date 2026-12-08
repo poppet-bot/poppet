@@ -7,7 +7,7 @@ import type { WorkerAction, WorkerStatus } from "#src/contract";
 import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
 import { createServiceFile } from "#src/service-file";
 
-export interface WorkerManagerDriver {
+interface WorkerManagerDriver {
   readonly file: string;
   readonly directory: string;
   readonly logs: string;

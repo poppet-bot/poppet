@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { GatewayError } from "#src/adapter";
 import type { IncomingAttachment } from "#src/adapter";
 
-export type AttachmentFetch = (input: URL, init: RequestInit) => Promise<Response>;
+type AttachmentFetch = (input: URL, init: RequestInit) => Promise<Response>;
 
 const refused = (message: string) => new GatewayError({ reason: "permission", message });
 

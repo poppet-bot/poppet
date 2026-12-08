@@ -61,7 +61,7 @@ const UpdateManifest = Schema.Struct({
 
 const UpdateManifestJson = Schema.fromJsonString(UpdateManifest);
 
-export type UpdateManifest = typeof UpdateManifest.Type;
+type UpdateManifest = typeof UpdateManifest.Type;
 
 export const UpdateCheckResult = Schema.Struct({
   currentVersion: Schema.String,
@@ -112,7 +112,7 @@ export interface UpdateEnvironment {
   readonly worker: typeof manageWorker;
 }
 
-export const defaultSmokeTest = (binaryPath: string): Effect.Effect<void, UpdateError> =>
+const defaultSmokeTest = (binaryPath: string): Effect.Effect<void, UpdateError> =>
   Effect.gen(function* () {
     const timeoutMs = (yield* timeoutSeconds("updateVerifySeconds")) * 1000;
 

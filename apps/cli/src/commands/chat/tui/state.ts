@@ -60,7 +60,7 @@ const HistoryEntrySchema = Schema.Struct({
   text: Schema.String,
 });
 
-export type HistoryEntry = typeof HistoryEntrySchema.Type;
+type HistoryEntry = typeof HistoryEntrySchema.Type;
 
 const PathEntrySchema = Schema.Struct({
   name: Schema.String,
@@ -249,7 +249,7 @@ export const insertSessionMessage = (
   };
 };
 
-export interface TurnDispatch {
+interface TurnDispatch {
   readonly model: ChatAppModel;
   readonly turn: QueuedMessage | null;
 }
@@ -278,12 +278,12 @@ export const dispatchNextTurn = (model: ChatAppModel): TurnDispatch => {
   };
 };
 
-export interface ApprovalAnswer {
+interface ApprovalAnswer {
   readonly runId: string;
   readonly decision: ApprovalDecision;
 }
 
-export interface DraftSubmissionResult {
+interface DraftSubmissionResult {
   readonly model: ChatAppModel;
   readonly turn: QueuedMessage | null;
   readonly quit: boolean;

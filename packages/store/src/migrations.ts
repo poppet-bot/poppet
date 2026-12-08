@@ -14,13 +14,13 @@ import { approvalRules } from "#src/migrations/0008_approval_rules";
 import { sessionRemoval } from "#src/migrations/0009_session_removal";
 import { decodeRow } from "#src/sql";
 
-export interface PackageSchema {
+interface PackageSchema {
   readonly table: string;
   readonly version: number;
   readonly loader: Migrator.Loader;
 }
 
-export const migrationStatements = (statements: ReadonlyArray<string>) =>
+const migrationStatements = (statements: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

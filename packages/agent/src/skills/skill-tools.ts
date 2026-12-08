@@ -11,7 +11,7 @@ import { toolArguments } from "#src/tools/tool-schema";
 
 const ViewArguments = Schema.Struct({ name: SkillName });
 
-export const skillViewDefinition: Tool = {
+const skillViewDefinition: Tool = {
   name: "view_skill",
   namespace: "poppet_skills",
   description: [
@@ -21,7 +21,7 @@ export const skillViewDefinition: Tool = {
   parameters: toolParameters(ViewArguments),
 };
 
-export const decodeSkillViewCall = (call: ToolCall): Effect.Effect<string, AgentError> =>
+const decodeSkillViewCall = (call: ToolCall): Effect.Effect<string, AgentError> =>
   toolArguments(
     skillViewDefinition,
     ViewArguments,

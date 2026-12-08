@@ -27,7 +27,7 @@ const ApprovalInboxMessage = UiSchema.TaggedEnum({
   ClickedClose: {},
 });
 
-export const ApprovalInboxEvents = UiSchema.TaggedEnum({
+const ApprovalInboxEvents = UiSchema.TaggedEnum({
   Closed: {},
 });
 

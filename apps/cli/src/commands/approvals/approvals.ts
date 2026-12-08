@@ -9,7 +9,7 @@ import { Session, Store } from "@poppet/store";
 import type { ApprovalRule } from "@poppet/store";
 import { Clock, Data, Effect, Option, Schema } from "effect";
 
-export class ApprovalCommandError extends Data.TaggedError("ApprovalCommandError")<{
+class ApprovalCommandError extends Data.TaggedError("ApprovalCommandError")<{
   readonly message: string;
 }> {}
 

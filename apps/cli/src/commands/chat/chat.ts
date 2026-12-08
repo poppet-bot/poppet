@@ -92,7 +92,7 @@ export type ChatCommand =
 
 export type ChatWriter = (text: string) => Effect.Effect<void, AgentError>;
 
-export type ChatAnnouncer = (text: string, sessionId?: string) => Effect.Effect<void, AgentError>;
+type ChatAnnouncer = (text: string, sessionId?: string) => Effect.Effect<void, AgentError>;
 
 export type ChatReasoningWriter = (
   event: Extract<ChatEvent, { type: "reasoning-delta" | "reasoning-end" }>,
@@ -156,7 +156,7 @@ const runForInspection = (run: Run) => ({
 
 // Other packages detach their references to removed sessions through triggers in
 // their own migrations, so apply those before removing anything.
-export const removeSessions = <A, E, R>(remove: Effect.Effect<A, E, R>) =>
+const removeSessions = <A, E, R>(remove: Effect.Effect<A, E, R>) =>
   Effect.forEach([taskSchema, gatewaySchema, memorySchema, webSchema], migrate, {
     discard: true,
   }).pipe(Effect.andThen(remove));

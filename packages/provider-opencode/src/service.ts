@@ -131,7 +131,7 @@ const describeModel = (provider: ProviderId, model: typeof CatalogModel.Type): M
 
 const catalogCache = createCatalogCache<typeof CatalogModel.Type>((model) => model.id);
 
-export interface OpenCodeProviderOptions {
+interface OpenCodeProviderOptions {
   readonly id?: ProviderId;
   readonly label?: string;
   readonly baseUrl?: string;

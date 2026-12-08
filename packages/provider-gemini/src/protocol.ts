@@ -162,7 +162,7 @@ const reasonFor = (
   return "invalid-request";
 };
 
-export const apiFailure = (status: number | undefined, error: typeof ApiError.Type | undefined) => {
+const apiFailure = (status: number | undefined, error: typeof ApiError.Type | undefined) => {
   const reason = reasonFor(status, error);
 
   return remoteFailure(provider, status, error?.status, undefined, () => reason);

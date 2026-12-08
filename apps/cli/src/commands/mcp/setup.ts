@@ -18,7 +18,7 @@ import type { Types } from "effect";
 import { readVisibleLine } from "#src/api-key-input";
 import { UsageError } from "#src/commands/errors";
 
-export interface AddServer {
+interface AddServer {
   readonly id: string;
   readonly url: string;
   readonly auth: "none" | "api-key" | "oauth";

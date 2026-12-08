@@ -17,7 +17,7 @@ const mib = 1024 * kib;
 
 export const doctorCheckDeadline = Duration.seconds(2);
 
-export const timeoutSettings = {
+const timeoutSettings = {
   mcpOAuthOperationSeconds: setting(15, 1, 300),
   mcpOAuthRequestSeconds: setting(5, 1, 300),
   providerOAuthSeconds: setting(20, 1, 300),
@@ -97,9 +97,9 @@ export const defaultWebLimits = {
   streams: limitSettings.webChatStreams.fallback,
 };
 
-export type TimeoutName = keyof typeof timeoutSettings;
+type TimeoutName = keyof typeof timeoutSettings;
 
-export type LimitName = keyof typeof limitSettings;
+type LimitName = keyof typeof limitSettings;
 
 const bounded = ({ minimum, maximum }: Setting) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));

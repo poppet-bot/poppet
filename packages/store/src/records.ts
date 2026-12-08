@@ -24,13 +24,13 @@ export const MessageRow = Schema.Struct({
   message: Schema.fromJsonString(Message),
 });
 
-export const encodeMessage = Schema.encodeSync(Schema.fromJsonString(Message));
+const encodeMessage = Schema.encodeSync(Schema.fromJsonString(Message));
 
 export const conflict = (message: string) => new StoreError({ reason: "conflict", message });
 
 export const notFound = (message: string) => new StoreError({ reason: "not-found", message });
 
-export const continuationMatches = (session: Session, continuation: Continuation) =>
+const continuationMatches = (session: Session, continuation: Continuation) =>
   continuation.provider === session.provider && continuation.model === session.model;
 
 export const storeRecords = (sql: SqlClient.SqlClient) => {

@@ -9,7 +9,7 @@ export type MascotExpression =
   | "focused"
   | "oops";
 
-export interface MascotSpan {
+interface MascotSpan {
   readonly text: string;
   readonly fg?: string | undefined;
   readonly bg?: string | undefined;

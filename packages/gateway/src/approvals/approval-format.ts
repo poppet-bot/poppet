@@ -50,21 +50,21 @@ export const formatApprovalStatus = (state: ApprovalState) => {
   }
 };
 
-export interface ApprovalField {
+interface ApprovalField {
   readonly label: string;
   readonly value: string;
   readonly code?: boolean;
   readonly inline?: boolean;
 }
 
-export interface ApprovalCodeBlock {
+interface ApprovalCodeBlock {
   readonly label: string;
   readonly language: string;
   readonly content: string;
   readonly truncated: boolean;
 }
 
-export interface ApprovalArgument {
+interface ApprovalArgument {
   readonly key: string;
   readonly value: string;
   readonly truncated: boolean;
@@ -114,7 +114,7 @@ const formatArgValue = (value: Schema.Json) => {
   return truncateText(escaped, MAX_ARG_VALUE_CHARS);
 };
 
-export const formatApprovalMarkdown = (prompt: Omit<ApprovalPrompt, "fallbackText">): string => {
+const formatApprovalMarkdown = (prompt: Omit<ApprovalPrompt, "fallbackText">): string => {
   const lines: Array<string> = [prompt.title, `Reason: ${prompt.summary}`];
 
   if (prompt.codeBlock) {

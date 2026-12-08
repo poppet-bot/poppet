@@ -24,7 +24,7 @@ import {
 import { downloadAttachment, incomingAttachments } from "#src/attachments";
 import type { DiscordSettings } from "#src/settings";
 
-export const discordFailure = (cause: unknown, sending = false) =>
+const discordFailure = (cause: unknown, sending = false) =>
   cause instanceof GatewayError
     ? cause
     : new GatewayError({

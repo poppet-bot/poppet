@@ -13,7 +13,7 @@ import type { TelegramSettings } from "#src/settings";
 
 const prefix = "poppet:";
 
-export const escapeTelegramHtml = (text: string) =>
+const escapeTelegramHtml = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 const safeHtml = (text: string, maxLength: number) => {
@@ -140,7 +140,7 @@ export const approvalMarkup = (
 
 export const settledMarkup: Schema.JsonObject = { inline_keyboard: [] };
 
-export type ApprovalCallback =
+type ApprovalCallback =
   | { readonly kind: "ignored" }
   | { readonly kind: "rejected"; readonly queryId: string }
   | {
