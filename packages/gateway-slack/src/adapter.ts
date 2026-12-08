@@ -159,8 +159,6 @@ export const slackFailure = (cause: unknown, sending = false) => {
   });
 };
 
-const failure = slackFailure;
-
 export const slackSocketSession = (
   socket: {
     readonly start: () => Promise<{ ok: boolean }>;
@@ -183,7 +181,7 @@ export const slackSocketSession = (
 
     const started = yield* Effect.tryPromise({
       try: () => socket.start(),
-      catch: failure,
+      catch: slackFailure,
     }).pipe(
       Effect.as(true),
       Effect.raceFirst(Deferred.await(disconnected).pipe(Effect.as(false))),
@@ -269,7 +267,10 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
 
       const connect = Effect.scoped(
         Effect.gen(function* () {
-          const auth = yield* Effect.tryPromise({ try: () => web.auth.test(), catch: failure });
+          const auth = yield* Effect.tryPromise({
+            try: () => web.auth.test(),
+            catch: slackFailure,
+          });
 
           if (auth.team_id !== settings.teamId || !auth.user_id) {
             return yield* Effect.fail(
@@ -387,7 +388,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
         const reply = (text: string) =>
           Effect.tryPromise({
             try: () => ephemeral(click.source.parentId, click.source.senderId, text, click.thread),
-            catch: failure,
+            catch: slackFailure,
           });
 
         if (
@@ -428,7 +429,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
 
             return reply.ts;
           },
-          catch: (cause) => failure(cause, true),
+          catch: (cause) => slackFailure(cause, true),
         });
 
       const sendApproval = (id: string, prompt: ApprovalPrompt) =>
@@ -458,7 +459,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
 
             return reply.ts;
           },
-          catch: (cause) => failure(cause, true),
+          catch: (cause) => slackFailure(cause, true),
         });
 
       const checkAccess = (message: IncomingMessage, id: string) =>
@@ -506,7 +507,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
               }
             }
           },
-          catch: failure,
+          catch: slackFailure,
         });
 
       return {
@@ -525,7 +526,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
         })),
         checkAccess,
         destination: (id) =>
-          Effect.try({ try: () => parseConversation(id).channel, catch: failure }),
+          Effect.try({ try: () => parseConversation(id).channel, catch: slackFailure }),
         typing: () => Effect.void,
         mark: (message, state) =>
           Effect.tryPromise({
@@ -554,7 +555,7 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
                 await web.reactions.remove({ ...args, name: "eyes" });
               }
             },
-            catch: failure,
+            catch: slackFailure,
           }),
         send: (id, text) => send(id, text),
         approvals: {
@@ -575,13 +576,13 @@ export const slackAdapterLayer = (settings: SlackSettings) =>
                     : settledFallbackBlocks(state, settlement),
                 });
               },
-              catch: (cause) => failure(cause, true),
+              catch: (cause) => slackFailure(cause, true),
             }),
         },
         download: (attachment, maxBytes) =>
           Effect.tryPromise({
             try: () => web.files.info({ file: attachment.ref }),
-            catch: failure,
+            catch: slackFailure,
           }).pipe(
             Effect.flatMap((info) =>
               boundedAttachment(fetch, new Set(["files.slack.com"]), "Slack", {
