@@ -1,11 +1,13 @@
 import { timeout } from "@poppet/io";
 import { outputText } from "@poppet/provider";
 import type { ModelOperations } from "@poppet/provider";
-import type { Run } from "@poppet/store";
-import { Effect, Option, Schema, Stream } from "effect";
+import type { ApprovalRule, ApprovalRuleMatcher, Run, StoreError } from "@poppet/store";
+import { Clock, Effect, Option, Schema, Stream } from "effect";
 
+import { ParkRequest } from "#src/approvals/action-approval";
 import { AgentError } from "#src/errors";
 import { streamReply } from "#src/reply";
+import type { FailurePolicy, ReviewableCall } from "#src/tools/agent-tool";
 import { BoundedText } from "#src/tools/tool-schema";
 
 export const BashReview = Schema.Struct({
@@ -115,4 +117,91 @@ export const reviewAction = <A>(
           }),
       ),
     );
+  });
+
+export const reviewedFailures: FailurePolicy = {
+  reported: new Set(),
+  uncertain: new Set(["agent:tool-uncertain"]),
+  otherwise: "fatal",
+  journalFatalReply: true,
+};
+
+export const authorizeReviewedAction = <
+  R extends Parameters<Parameters<ReviewableCall["authorize"]>[0]>[0] & {
+    readonly decision: "allow" | "deny" | "needs_approval";
+    readonly reason: string;
+  },
+  Exec,
+>(options: {
+  readonly review: Effect.Effect<R, AgentError>;
+  readonly record: Parameters<ReviewableCall["authorize"]>[0];
+  readonly denyReason: "command-denied" | "mcp-denied";
+  readonly denyMessage: (reason: string) => string;
+  readonly approvalReason: "command-approval-required" | "mcp-approval-required";
+  readonly approvalLabel: string;
+  readonly origin: "interactive" | "scheduled";
+  readonly hasUntrustedContent: () => boolean;
+  readonly deriveRule: () => ApprovalRuleMatcher | null;
+  readonly matchApprovalRule: (
+    matcher: ApprovalRuleMatcher,
+  ) => Effect.Effect<ApprovalRule | null, StoreError>;
+  readonly buildApproval: (review: R) => ParkRequest["approval"];
+  readonly requester: unknown;
+  readonly execute: (approvedBy: "owner" | "reviewer") => Exec;
+}) =>
+  Effect.gen(function* () {
+    const review = yield* options.review.pipe(
+      Effect.tapError((error) =>
+        options.record({ decision: "unavailable", reason: error.message }),
+      ),
+    );
+
+    yield* options.record(review);
+
+    if (review.decision === "deny") {
+      return yield* Effect.fail(
+        new AgentError({
+          reason: options.denyReason,
+          message: options.denyMessage(review.reason),
+        }),
+      );
+    }
+
+    if (review.decision === "needs_approval") {
+      if (options.origin === "interactive" && !options.hasUntrustedContent()) {
+        const matcher = options.deriveRule();
+        const rule = matcher === null ? null : yield* options.matchApprovalRule(matcher);
+
+        if (rule !== null) {
+          yield* options.record(
+            Object.assign({}, review, {
+              approval: {
+                decision: "approved",
+                adapter: rule.createdBy.adapter,
+                senderId: rule.createdBy.senderId,
+                at: yield* Clock.currentTimeMillis,
+                ruleId: rule.id,
+              },
+            }),
+          );
+
+          return { execute: options.execute("owner") };
+        }
+      }
+
+      const approval = options.buildApproval(review);
+
+      if (options.requester !== null) {
+        return yield* new ParkRequest({ approval });
+      }
+
+      return yield* Effect.fail(
+        new AgentError({
+          reason: options.approvalReason,
+          message: `${options.approvalLabel} needs approval: ${review.reason}. Nothing was executed. ${options.origin === "scheduled" ? "This occurrence has stopped." : "Retry in a messaging conversation that supports approvals."}`,
+        }),
+      );
+    }
+
+    return { execute: options.execute("reviewer") };
   });
