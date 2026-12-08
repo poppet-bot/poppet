@@ -20,6 +20,6 @@
     "@poppet/gateway": "workspace:*",
     "@poppet/io": "workspace:*",
     "discord.js": "14.28.1",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   }
 }
