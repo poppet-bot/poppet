@@ -13,7 +13,13 @@ export {
 
 export { readBounded, readBoundedText, readProcessText } from "#src/io";
 
-export { publicHttpURL, urlHostname, publicAddress, resolveAddresses } from "#src/public-url";
+export {
+  pinnedHttpRequest,
+  publicAddress,
+  publicHttpURL,
+  resolveAddresses,
+  urlHostname,
+} from "#src/public-url";
 
 export { clip, fitPrefix, fitText, longestFit, readableSize } from "#src/budget";
 

@@ -1,16 +1,12 @@
-import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
-import { checkServerIdentity } from "node:tls";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
 import {
   limit,
+  pinnedHttpRequest,
   publicHttpURL,
   readableSize,
   resolveAddresses,
-  urlHostname as pageHostname,
 } from "@poppet/io";
 import { Context, Effect, Layer } from "effect";
 
@@ -107,21 +103,11 @@ export const requestPage = (
   maxBytes: number,
 ): Promise<PageResponse> =>
   new Promise((resolve, reject) => {
-    const hostname = pageHostname(url);
-    const request = url.protocol === "https:" ? httpsRequest : httpRequest;
-
-    const pending = request({
-      protocol: url.protocol,
-      hostname: address,
-      port: url.port || undefined,
-      path: `${url.pathname}${url.search}`,
-      method: "GET",
-      agent: false,
+    const pending = pinnedHttpRequest({
+      url,
+      address,
       signal,
       maxHeaderSize: 16_384,
-      servername: isIP(hostname) ? "" : hostname,
-      rejectUnauthorized: true,
-      checkServerIdentity: (_name, certificate) => checkServerIdentity(hostname, certificate),
       headers: {
         Host: url.host,
         Accept: "text/html, text/plain",
