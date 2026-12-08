@@ -46,6 +46,13 @@ const FailureMessage = Schema.Struct({
 
 const decodeFailureBody = Schema.decodeUnknownOption(FailureMessage);
 
+const webError = (status: number | null, code: string | null, message: string) =>
+  new WebApiError({ status, code, message });
+
+const invalidRequestError = () => webError(400, "invalid_request", "Invalid request.");
+
+const connectionLostError = () => webError(null, null, ConnectionLostMessage);
+
 const readResponseFailure = (response: {
   readonly status: number;
   readonly json: Effect.Effect<unknown, HttpClientError.HttpClientError>;
@@ -53,82 +60,35 @@ const readResponseFailure = (response: {
   response.json.pipe(
     Effect.map((body) =>
       Option.match(decodeFailureBody(body), {
-        onNone: () =>
-          new WebApiError({
-            status: response.status,
-            code: null,
-            message: `Request failed (HTTP ${response.status}).`,
-          }),
+        onNone: () => webError(response.status, null, `Request failed (HTTP ${response.status}).`),
         onSome: (value) =>
-          new WebApiError({
-            status: response.status,
-            code: value.code ?? null,
-            message: value.message || `Request failed (HTTP ${response.status}).`,
-          }),
+          webError(
+            response.status,
+            value.code ?? null,
+            value.message || `Request failed (HTTP ${response.status}).`,
+          ),
       }),
     ),
     Effect.catch(() =>
-      Effect.succeed(
-        new WebApiError({
-          status: response.status,
-          code: null,
-          message: `Request failed (HTTP ${response.status}).`,
-        }),
-      ),
+      Effect.succeed(webError(response.status, null, `Request failed (HTTP ${response.status}).`)),
     ),
   );
 
 const toWebApiError = (error: RawApiError): Effect.Effect<WebApiError> => {
   if (isApiFailure(error)) {
-    return Effect.succeed(
-      new WebApiError({
-        status: failureStatusOf(error),
-        code: error.code,
-        message: error.message,
-      }),
-    );
+    return Effect.succeed(webError(failureStatusOf(error), error.code, error.message));
   }
 
   if (HttpClientError.isHttpClientError(error)) {
     return Match.value(error.reason).pipe(
       Match.tag("StatusCodeError", ({ response }) => readResponseFailure(response)),
-      Match.tag("EncodeError", () =>
-        Effect.succeed(
-          new WebApiError({
-            status: 400,
-            code: "invalid_request",
-            message: "Invalid request.",
-          }),
-        ),
-      ),
-      Match.orElse(() =>
-        Effect.succeed(
-          new WebApiError({
-            status: null,
-            code: null,
-            message: ConnectionLostMessage,
-          }),
-        ),
-      ),
-    );
-  }
-
-  if (Schema.isSchemaError(error)) {
-    return Effect.succeed(
-      new WebApiError({
-        status: 400,
-        code: "invalid_request",
-        message: "Invalid request.",
-      }),
+      Match.tag("EncodeError", () => Effect.succeed(invalidRequestError())),
+      Match.orElse(() => Effect.succeed(connectionLostError())),
     );
   }
 
   return Effect.succeed(
-    new WebApiError({
-      status: null,
-      code: null,
-      message: ConnectionLostMessage,
-    }),
+    Schema.isSchemaError(error) ? invalidRequestError() : connectionLostError(),
   );
 };
 
@@ -164,26 +124,32 @@ export class ChatApi extends Context.Service<ChatApi, ChatApiService>()("@poppet
         const client = yield* HttpApiClient.make(Api, { baseUrl });
         const eventsPrefix = baseUrl ?? "";
 
+        const reconnectEvents = (sessionId: string): Stream.Stream<SessionEvent> =>
+          Stream.concat(
+            emitEvent(SessionEvent.Disconnected()),
+            Stream.unwrap(Effect.sleep("2 seconds").pipe(Effect.as(connectEvents(sessionId)))),
+          );
+
+        const eventForError = (
+          sessionId: string,
+          apiError: WebApiError,
+        ): Stream.Stream<SessionEvent> => {
+          if (apiError.status === 401) {
+            return emitEvent(SessionEvent.Unauthorized());
+          }
+
+          if (apiError.status === 404) {
+            return emitEvent(SessionEvent.NotFound({ message: apiError.message }));
+          }
+
+          return reconnectEvents(sessionId);
+        };
+
         const recoverStream = (
           sessionId: string,
           error: RawApiError,
         ): Effect.Effect<Stream.Stream<SessionEvent>> =>
-          toWebApiError(error).pipe(
-            Effect.map((apiError): Stream.Stream<SessionEvent> => {
-              if (apiError.status === 401) {
-                return emitEvent(SessionEvent.Unauthorized());
-              }
-
-              if (apiError.status === 404) {
-                return emitEvent(SessionEvent.NotFound({ message: apiError.message }));
-              }
-
-              return Stream.concat(
-                emitEvent(SessionEvent.Disconnected()),
-                Stream.unwrap(Effect.sleep("2 seconds").pipe(Effect.as(connectEvents(sessionId)))),
-              );
-            }),
-          );
+          toWebApiError(error).pipe(Effect.map((apiError) => eventForError(sessionId, apiError)));
 
         const connectEvents = (sessionId: string): Stream.Stream<SessionEvent> =>
           Stream.unwrap(
@@ -203,39 +169,15 @@ export class ChatApi extends Context.Service<ChatApi, ChatApiService>()("@poppet
                         Stream.map((event): SessionEvent =>
                           SessionEvent.Snapshot({ snapshot: event.data }),
                         ),
-                        Stream.concat(
-                          Stream.concat(
-                            emitEvent(SessionEvent.Disconnected()),
-                            Stream.unwrap(
-                              Effect.sleep("2 seconds").pipe(Effect.as(connectEvents(sessionId))),
-                            ),
-                          ),
-                        ),
+                        Stream.concat(reconnectEvents(sessionId)),
                         Stream.catch((error) => Stream.unwrap(recoverStream(sessionId, error))),
                       ),
                     );
                   }
 
-                  return Effect.flatMap(readResponseFailure(response), (apiError) => {
-                    if (apiError.status === 401) {
-                      return Effect.succeed(emitEvent(SessionEvent.Unauthorized()));
-                    }
-
-                    if (apiError.status === 404) {
-                      return Effect.succeed(
-                        emitEvent(SessionEvent.NotFound({ message: apiError.message })),
-                      );
-                    }
-
-                    return Effect.succeed(
-                      Stream.concat(
-                        emitEvent(SessionEvent.Disconnected()),
-                        Stream.unwrap(
-                          Effect.sleep("2 seconds").pipe(Effect.as(connectEvents(sessionId))),
-                        ),
-                      ),
-                    );
-                  });
+                  return readResponseFailure(response).pipe(
+                    Effect.map((apiError) => eventForError(sessionId, apiError)),
+                  );
                 }),
                 Effect.catch((error) => recoverStream(sessionId, error)),
               ),
