@@ -94,6 +94,50 @@ const runWith = (services: Context.Context<never>): Run => {
   return run;
 };
 
+const readWithTimeout = <A>(
+  request: Request,
+  seconds: number,
+  maxBytes: number,
+  empty: A,
+  reader: (
+    stream: ReadableStream<Uint8Array>,
+    limit: number,
+    onTooLarge: () => Error,
+    signal: AbortSignal,
+  ) => Promise<A>,
+  tooLargeMessage: string,
+  timeoutMessage: string,
+) => {
+  if (request.body === null) {
+    return Promise.resolve(empty);
+  }
+
+  const deadline = AbortSignal.timeout(seconds * 1000);
+  const signal = AbortSignal.any([request.signal, deadline]);
+
+  return reader(
+    request.body,
+    maxBytes,
+    () =>
+      new ListenerError({
+        status: 413,
+        code: "request_too_large",
+        message: tooLargeMessage,
+      }),
+    signal,
+  ).catch((cause: unknown) => {
+    if (deadline.aborted) {
+      throw new ListenerError({
+        status: 408,
+        code: "request_timeout",
+        message: timeoutMessage,
+      });
+    }
+
+    throw cause;
+  });
+};
+
 // Reads a JSON body within the size and time limits, before any route decodes it.
 const readBody = async (request: Request, limits: typeof defaultWebLimits) => {
   if (request.headers.get("content-type") !== "application/json") {
@@ -104,32 +148,15 @@ const readBody = async (request: Request, limits: typeof defaultWebLimits) => {
     });
   }
 
-  const deadline = AbortSignal.timeout(limits.requestSeconds * 1000);
-  const signal = AbortSignal.any([request.signal, deadline]);
-
-  return request.body === null
-    ? ""
-    : readBoundedText(
-        request.body,
-        limits.bodyBytes,
-        () =>
-          new ListenerError({
-            status: 413,
-            code: "request_too_large",
-            message: "Request too large.",
-          }),
-        signal,
-      ).catch((cause: unknown) => {
-        if (deadline.aborted) {
-          throw new ListenerError({
-            status: 408,
-            code: "request_timeout",
-            message: "Request timed out.",
-          });
-        }
-
-        throw cause;
-      });
+  return readWithTimeout(
+    request,
+    limits.requestSeconds,
+    limits.bodyBytes,
+    "",
+    readBoundedText,
+    "Request too large.",
+    "Request timed out.",
+  );
 };
 
 const decodeBody = <A>(text: string, schema: Schema.Codec<A, string | object>) => {
@@ -303,27 +330,47 @@ const assetResponse = (asset: WebAsset, acceptEncoding: string | null) => {
 
 const connected = ": connected\n\n";
 
-// Full-snapshot mode: each change resends the whole conversation.
-const snapshotSource = async (chat: WebChat["Service"], id: string, run: Run) => {
+const markedEventSource = async (
+  chat: WebChat["Service"],
+  id: string,
+  run: Run,
+  initial: string,
+  onChange: () => Promise<string>,
+) => {
   let marker = await run(chat.marker(id));
-  let previous = JSON.stringify(await run(chat.snapshot(id)));
-  let first = true;
+  let pending: string | null = initial;
 
   return async () => {
-    if (first) {
-      first = false;
+    if (pending !== null) {
+      const frame = pending;
+      pending = null;
 
-      return `data: ${previous}\n\n`;
+      return frame;
     }
 
     const latest = await run(chat.marker(id));
-    const current = latest === marker ? previous : JSON.stringify(await run(chat.snapshot(id)));
-    const frame = current === previous ? connected : `data: ${current}\n\n`;
-    previous = current;
+
+    if (latest === marker) {
+      return connected;
+    }
+
     marker = latest;
 
-    return frame;
+    return onChange();
   };
+};
+
+// Full-snapshot mode: each change resends the whole conversation.
+const snapshotSource = async (chat: WebChat["Service"], id: string, run: Run) => {
+  let previous = JSON.stringify(await run(chat.snapshot(id)));
+
+  return markedEventSource(chat, id, run, `data: ${previous}\n\n`, async () => {
+    const current = JSON.stringify(await run(chat.snapshot(id)));
+    const frame = current === previous ? connected : `data: ${current}\n\n`;
+    previous = current;
+
+    return frame;
+  });
 };
 
 // Each batch of changes shares one event ID, sent on its last event. A client that resumes
@@ -348,31 +395,15 @@ const changesSource = async (
   lastEventId: string | null,
   run: Run,
 ) => {
-  let marker = await run(chat.marker(id));
   const opened = await run(chat.advanceStream(id, lastEventId));
   let eventId = opened.eventId;
-  let pending: string | null = changeFrames(opened);
 
-  return async () => {
-    if (pending !== null) {
-      const frame = pending;
-      pending = null;
-
-      return frame;
-    }
-
-    const latest = await run(chat.marker(id));
-
-    if (latest === marker) {
-      return connected;
-    }
-
-    marker = latest;
+  return markedEventSource(chat, id, run, changeFrames(opened), async () => {
     const next = await run(chat.advanceStream(id, eventId));
     eventId = next.eventId;
 
     return changeFrames(next);
-  };
+  });
 };
 
 const throttled = () => failure(429, "rate_limited", "Too many sign-in attempts. Wait a minute.");
@@ -556,32 +587,15 @@ export const webHandler = (
         return failure(400, "invalid_request", "Name the file with ?name=<file name>.");
       }
 
-      const deadline = AbortSignal.timeout(limits.uploadSeconds * 1000);
-
-      const body =
-        request.body === null
-          ? new Uint8Array()
-          : await readBounded(
-              request.body,
-              chat.uploadLimit,
-              () =>
-                new ListenerError({
-                  status: 413,
-                  code: "request_too_large",
-                  message: "The file is too large to attach.",
-                }),
-              AbortSignal.any([request.signal, deadline]),
-            ).catch((cause: unknown) => {
-              if (deadline.aborted) {
-                throw new ListenerError({
-                  status: 408,
-                  code: "request_timeout",
-                  message: "The upload timed out.",
-                });
-              }
-
-              throw cause;
-            });
+      const body = await readWithTimeout(
+        request,
+        limits.uploadSeconds,
+        chat.uploadLimit,
+        new Uint8Array(),
+        readBounded,
+        "The file is too large to attach.",
+        "The upload timed out.",
+      );
 
       return Response.json(await run(chat.upload(caller, name, body)), { status: 201 });
     }
