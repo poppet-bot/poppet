@@ -318,7 +318,6 @@
       },
       "devDependencies": {
         "@poppet/memory": "workspace:*",
-        "@poppet/provider-fake": "workspace:*",
       },
     },
     "packages/worker": {

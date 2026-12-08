@@ -664,49 +664,98 @@ describe.concurrent("TaskRepository", () => {
     }
   });
 
-  test("when catchUpMs is 0 and host wakes hours after a missed cron slot, skips the stale slot instead of running it", async () => {
-    const state = await fixture(0);
+  test.each([
+    {
+      name: "catchUpMs is 0 and host wakes hours after a missed cron slot",
+      catchUpMs: 0,
+      input: morning,
+      at: start + 5 * 60 * 60_000,
+      startup: false,
+      slots: [],
+      skips: [
+        { firstAt: start, lastAt: start + 5 * 60 * 60_000, reason: "worker-delayed" as const },
+      ],
+      nextAt: start + 24 * 60 * 60_000,
+    },
+    {
+      name: "catchUpMs is 0 and worker ticks on a later cron slot",
+      catchUpMs: 0,
+      input: recurring,
+      at: start + 2 * 60_000,
+      startup: false,
+      slots: [start + 2 * 60_000],
+      skips: [
+        { firstAt: start, lastAt: start + 2 * 60_000 - 1, reason: "worker-delayed" as const },
+      ],
+      nextAt: start + 3 * 60_000,
+    },
+    {
+      name: "recurring work is missed within the catch-up window",
+      catchUpMs: 60 * 60_000,
+      input: morning,
+      at: start + 5 * 60_000,
+      startup: true,
+      slots: [start],
+      skips: [],
+      nextAt: start + 24 * 60 * 60_000,
+    },
+    {
+      name: "recurring times exceed the catch-up window on startup",
+      catchUpMs: 60 * 60_000,
+      input: morning,
+      at: start + 2 * 60 * 60_000,
+      startup: true,
+      slots: [],
+      skips: [{ firstAt: start, lastAt: start + 2 * 60 * 60_000, reason: "downtime" as const }],
+      nextAt: start + 24 * 60 * 60_000,
+    },
+    {
+      name: "recurring times exceed the catch-up window after startup",
+      catchUpMs: 60 * 60_000,
+      input: morning,
+      at: start + 2 * 60 * 60_000,
+      startup: false,
+      slots: [],
+      skips: [
+        { firstAt: start, lastAt: start + 2 * 60 * 60_000, reason: "worker-delayed" as const },
+      ],
+      nextAt: start + 24 * 60 * 60_000,
+    },
+    {
+      name: "a long outage ends after multiple days",
+      catchUpMs: 60 * 60_000,
+      input: morning,
+      at: start + 2 * 24 * 60 * 60_000 + 10 * 60_000,
+      startup: true,
+      slots: [start + 2 * 24 * 60 * 60_000],
+      skips: [
+        { firstAt: start, lastAt: start + 2 * 24 * 60 * 60_000 - 1, reason: "downtime" as const },
+      ],
+      nextAt: start + 3 * 24 * 60 * 60_000,
+    },
+  ])(
+    "when $name, reconciles slots, skips, and nextAt",
+    async ({ catchUpMs, input, at, startup, slots, skips, nextAt }) => {
+      const state = await fixture(catchUpMs);
 
-    try {
-      await state.run((repo) =>
-        Effect.gen(function* () {
-          const job = yield* repo.add(morning, start - 60_000);
-          const woken = start + 5 * 60 * 60_000;
-
-          yield* repo.reconcile(woken, false);
-          expect(yield* repo.occurrences(job.id)).toEqual([]);
-          expect(yield* repo.skips(job.id)).toEqual([
-            { firstAt: start, lastAt: woken, reason: "worker-delayed" },
-          ]);
-          expect((yield* repo.task(job.id)).nextAt).toBe(start + 24 * 60 * 60_000);
-        }),
-      );
-    } finally {
-      await state.close();
-    }
-  });
-
-  test("when catchUpMs is 0 and the worker ticks on a later cron slot, runs that slot and skips the earlier ones", async () => {
-    const state = await fixture(0);
-
-    try {
-      await state.run((repo) =>
-        Effect.gen(function* () {
-          const job = yield* repo.add(recurring, start - 60_000);
-          const later = start + 2 * 60_000;
-
-          yield* repo.reconcile(later, false);
-          expect((yield* repo.claim(later))?.scheduledAt).toBe(later);
-          expect(yield* repo.skips(job.id)).toEqual([
-            { firstAt: start, lastAt: later - 1, reason: "worker-delayed" },
-          ]);
-          expect((yield* repo.task(job.id)).nextAt).toBe(later + 60_000);
-        }),
-      );
-    } finally {
-      await state.close();
-    }
-  });
+      try {
+        await state.run((repo) =>
+          Effect.gen(function* () {
+            const job = yield* repo.add(input, start - 60_000);
+            yield* repo.reconcile(at, startup);
+            yield* repo.reconcile(at, startup);
+            expect((yield* repo.occurrences(job.id)).map((item) => item.scheduledAt)).toEqual([
+              ...slots,
+            ]);
+            expect(yield* repo.skips(job.id)).toEqual(skips);
+            expect((yield* repo.task(job.id)).nextAt).toBe(nextAt);
+          }),
+        );
+      } finally {
+        await state.close();
+      }
+    },
+  );
 
   test.each(["snooze", "run-now"] as const)(
     "when a pending recurring occurrence has expired, rejects %s without reviving it",
@@ -1144,76 +1193,6 @@ describe.concurrent("TaskRepository", () => {
       }
     },
   );
-
-  test("when recurring work is missed within the catch-up window, runs the latest missed slot once", async () => {
-    const state = await fixture(60 * 60_000);
-
-    try {
-      await state.run((repo) =>
-        Effect.gen(function* () {
-          const job = yield* repo.add(morning, start - 60_000);
-
-          yield* repo.reconcile(start + 5 * 60_000, true);
-          yield* repo.reconcile(start + 5 * 60_000, true);
-          expect((yield* repo.occurrences(job.id)).map((item) => item.scheduledAt)).toEqual([
-            start,
-          ]);
-          expect(yield* repo.skips(job.id)).toEqual([]);
-          expect((yield* repo.task(job.id)).nextAt).toBe(start + 24 * 60 * 60_000);
-        }),
-      );
-    } finally {
-      await state.close();
-    }
-  });
-
-  test.each([true, false])(
-    "when recurring times exceed the catch-up window with startup=%j, skips them",
-    async (startup) => {
-      const state = await fixture(60 * 60_000);
-
-      try {
-        await state.run((repo) =>
-          Effect.gen(function* () {
-            const job = yield* repo.add(morning, start - 60_000);
-            const late = start + 2 * 60 * 60_000;
-
-            yield* repo.reconcile(late, startup);
-            expect(yield* repo.occurrences(job.id)).toEqual([]);
-            expect(yield* repo.skips(job.id)).toEqual([
-              { firstAt: start, lastAt: late, reason: startup ? "downtime" : "worker-delayed" },
-            ]);
-            expect((yield* repo.task(job.id)).nextAt).toBe(start + 24 * 60 * 60_000);
-          }),
-        );
-      } finally {
-        await state.close();
-      }
-    },
-  );
-
-  test("when a long outage ends, runs only the latest recurring slot and records the rest", async () => {
-    const state = await fixture(60 * 60_000);
-
-    try {
-      await state.run((repo) =>
-        Effect.gen(function* () {
-          const job = yield* repo.add(morning, start - 60_000);
-          const twoDaysLater = start + 2 * 24 * 60 * 60_000;
-
-          yield* repo.reconcile(twoDaysLater + 10 * 60_000, true);
-          expect((yield* repo.occurrences(job.id)).map((item) => item.scheduledAt)).toEqual([
-            twoDaysLater,
-          ]);
-          expect(yield* repo.skips(job.id)).toEqual([
-            { firstAt: start, lastAt: twoDaysLater - 1, reason: "downtime" },
-          ]);
-        }),
-      );
-    } finally {
-      await state.close();
-    }
-  });
 
   test("when work overruns or is paused, skips later occurrences and leaves active work for explicit cancellation", async () => {
     const state = await fixture();
