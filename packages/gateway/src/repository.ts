@@ -27,9 +27,9 @@ const InboxState = Schema.Literals([
   "failed",
 ]);
 
-export type InboxState = typeof InboxState.Type;
+type InboxState = typeof InboxState.Type;
 
-export interface BindingKey {
+interface BindingKey {
   readonly adapter: string;
   readonly account: string;
   readonly scope: string;
@@ -70,7 +70,7 @@ const Binding = Schema.Struct({
   creationMessageId: Schema.NullOr(Schema.String),
 });
 
-export interface OpenApproval {
+interface OpenApproval {
   readonly id: string;
   readonly adapter: string;
   readonly account: string;

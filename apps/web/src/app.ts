@@ -10,7 +10,7 @@ import { Workspace, WorkspaceCommandsLayer } from "#src/chat/workspace";
 import { AppRoute } from "#src/routes";
 import { ChatApi, WebApiError } from "#src/services/chat-api";
 
-export class CheckSession extends Command.Service<CheckSession>()("app/CheckSession", {
+class CheckSession extends Command.Service<CheckSession>()("app/CheckSession", {
   success: SessionList,
   error: WebApiError,
   mode: "switch",
@@ -44,7 +44,7 @@ const AppModel = Schema.Struct({
   phase: AppPhase,
 });
 
-export const AppMessage = UiSchema.TaggedEnum({
+const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   ChangedVisibility: { visible: Schema.Boolean },
   RequestedConnect: {},

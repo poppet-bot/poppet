@@ -33,7 +33,7 @@ export const skillDescription = (content: string, bytes: number) => {
   return truncate(description, bytes);
 };
 
-export interface SkillIndexEntry {
+interface SkillIndexEntry {
   readonly name: string;
   readonly description?: string;
 }

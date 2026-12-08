@@ -1,7 +1,7 @@
 import { invalidRequest } from "#src/index";
 import type { ModelDescription, ModelRequest } from "#src/index";
 
-export type UserPart =
+type UserPart =
   | { readonly type: "text"; readonly text: string }
   | {
       readonly type: "image";

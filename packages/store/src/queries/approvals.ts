@@ -39,7 +39,7 @@ export const callDigest = (call: Pick<ToolCall, "name" | "namespace" | "argument
     .update(JSON.stringify([call.name, call.namespace, call.arguments]))
     .digest("hex");
 
-export const ruleMatchDigest = (matcher: ApprovalRuleMatcher) =>
+const ruleMatchDigest = (matcher: ApprovalRuleMatcher) =>
   createHash("sha256")
     .update(
       matcher.kind === "bash"

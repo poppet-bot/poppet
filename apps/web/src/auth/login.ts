@@ -33,7 +33,7 @@ const LoginMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
-export const LoginEvents = UiSchema.TaggedEnum({
+const LoginEvents = UiSchema.TaggedEnum({
   SignedIn: { list: SessionList },
 });
 

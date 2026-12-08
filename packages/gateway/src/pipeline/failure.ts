@@ -5,7 +5,7 @@ import { Match } from "effect";
 
 import { GatewayError } from "#src/adapter";
 
-export interface FailureDecision {
+interface FailureDecision {
   readonly retryAfterMs: number | null;
   readonly reply: string | null;
 }

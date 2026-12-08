@@ -13,7 +13,7 @@ const terminalColumns = () => Math.max(1, process.stderr.columns ?? 80);
 
 const activityPalette = [66, 73, 80, 116, 152, 159, 195, 231];
 
-export const activityIndicator = (
+const activityIndicator = (
   activity: "Thinking" | "Responding",
   frame: number,
   glow: boolean,
@@ -79,7 +79,7 @@ export const readChatLine = Effect.suspend(() => {
   );
 });
 
-export interface InteractiveChatOptions {
+interface InteractiveChatOptions {
   readonly sessionId?: string | undefined;
   readonly skill?: string | undefined;
 }

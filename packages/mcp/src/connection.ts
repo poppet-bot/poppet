@@ -65,11 +65,11 @@ export interface Connection<ToolEntry = unknown> {
   readonly signIn: { readonly required: () => boolean; readonly message: string } | null;
 }
 
-export interface AuthorizationSlot {
+interface AuthorizationSlot {
   current: RuntimeAuthorization | null;
 }
 
-export interface ConnectionResources {
+interface ConnectionResources {
   readonly references: Record<string, string>;
   readonly authorization: AuthorizationSlot;
   readonly client: Client;
@@ -83,7 +83,7 @@ export const startupFailure = (config: MCPServer, cause: unknown) =>
     `MCP ${config.id}: ${cause instanceof MCPDiagnostic ? cause.message : isHTTPServer(config) ? "Startup or protocol failed. Check the URL, headers and server compatibility." : "Startup or protocol failed. Check the executable and server compatibility."}`,
   );
 
-export const authorizationFailure = (
+const authorizationFailure = (
   config: MCPServer,
   cause: Effect.Error<ReturnType<typeof runtimeAuthorization>>,
 ) =>
@@ -93,7 +93,7 @@ export const authorizationFailure = (
       : `MCP ${config.id}: cannot read its saved sign-in or client secret.`,
   );
 
-export const reconnectDelay = (retries: number) => Math.min(30_000 * 2 ** retries, 600_000);
+const reconnectDelay = (retries: number) => Math.min(30_000 * 2 ** retries, 600_000);
 
 export const retryAt = (state: Extract<ConnectionState, { status: "unavailable" }>) =>
   state.failedAt + reconnectDelay(state.retries);
@@ -338,7 +338,7 @@ export const hydrateConnection = (
         : [...secrets, ...resources.authorization.current.secrets()];
   });
 
-export interface DiscoveryLimits {
+interface DiscoveryLimits {
   readonly requestMs: number;
   readonly tools: number;
   readonly bytes: number;

@@ -9,7 +9,7 @@ import { Effect, Schema } from "effect";
 
 import { UpdateError } from "#src/commands/update/errors";
 
-export const migrationTables = [
+const migrationTables = [
   "effect_sql_migrations",
   "task_migrations",
   "memory_migrations",

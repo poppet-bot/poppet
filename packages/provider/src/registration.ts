@@ -25,7 +25,7 @@ export class CredentialInput extends Context.Service<
   }
 >()("poppet/CredentialInput") {}
 
-export interface LoginOptions {
+interface LoginOptions {
   readonly openBrowser: boolean;
   readonly callbackPort: number | null;
 }

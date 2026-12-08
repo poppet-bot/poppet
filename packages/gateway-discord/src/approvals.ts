@@ -48,10 +48,7 @@ const settledColor = (state: ApprovalState) => {
   }
 };
 
-export const discordSettlementText = (
-  state: ApprovalState,
-  settlement?: ApprovalSettlement,
-): string => {
+const discordSettlementText = (state: ApprovalState, settlement?: ApprovalSettlement): string => {
   if (state === "approved") {
     return settlement?.senderId
       ? `Approved by <@${settlement.senderId}>`

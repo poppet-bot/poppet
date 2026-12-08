@@ -38,7 +38,7 @@ export const compareVersions = (left: string, right: string): number | null => {
   return a === null || b === null ? null : Bun.semver.order(a, b);
 };
 
-export const detectLinuxLibc = (): "glibc" | "musl" => {
+const detectLinuxLibc = (): "glibc" | "musl" => {
   if (process.env.OPENTUI_LIBC === "musl") {
     return "musl";
   }
@@ -103,7 +103,7 @@ const GitHubRelease = Schema.Struct({
   assets: Schema.Array(GitHubAsset),
 });
 
-export type ReleaseAsset = typeof GitHubAsset.Type;
+type ReleaseAsset = typeof GitHubAsset.Type;
 
 export type ReleaseRecord = typeof GitHubRelease.Type;
 
@@ -262,7 +262,7 @@ export const selectLatestRelease = (
 export const archiveAssetName = (tag: string, target: ReleaseTarget) =>
   `poppet-${formatTag(tag)}-${target}.tar.gz`;
 
-export const findReleaseAssets = (
+const findReleaseAssets = (
   release: ReleaseRecord,
   target: ReleaseTarget,
 ): Effect.Effect<
@@ -292,7 +292,7 @@ export const findReleaseAssets = (
   return Effect.succeed({ archive, checksums });
 };
 
-export const downloadAsset = (
+const downloadAsset = (
   asset: ReleaseAsset,
   maxBytes: number,
   fetchImpl: FetchLike = fetch,

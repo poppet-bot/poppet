@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { wordmark } from "#src/auth/wordmark";
 import { AppRoute } from "#src/routes";
 
-export interface SidebarViewProps<Msg> {
+interface SidebarViewProps<Msg> {
   readonly open: boolean;
   readonly source: string;
   readonly gateways: ReadonlyArray<string>;

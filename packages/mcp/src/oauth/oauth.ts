@@ -26,7 +26,7 @@ export class MCPLoginRequired extends Data.TaggedError("MCPLoginRequired")<{
   readonly message: string;
 }> {}
 
-export class MCPSignInError extends Data.TaggedError("MCPSignInError")<{
+class MCPSignInError extends Data.TaggedError("MCPSignInError")<{
   readonly message: string;
 }> {}
 

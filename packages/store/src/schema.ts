@@ -120,7 +120,7 @@ export const SavedAttachment = Schema.Struct({
   body: Schema.Uint8Array,
 });
 
-export const RunStatus = Schema.Literals([
+const RunStatus = Schema.Literals([
   "pending",
   "running",
   "waiting",

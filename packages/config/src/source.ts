@@ -39,11 +39,11 @@ export const CommandReviewProvider = Schema.Literals(["model", "jev"]);
 
 export type CommandReviewProvider = typeof CommandReviewProvider.Type;
 
-export const JevCommandReview = Schema.Struct({
+const JevCommandReview = Schema.Struct({
   model: Schema.optionalKey(ConfigText),
 });
 
-export const CommandReviewConfiguration = Schema.Struct({
+const CommandReviewConfiguration = Schema.Struct({
   provider: Schema.optionalKey(CommandReviewProvider),
   jev: Schema.optionalKey(JevCommandReview),
 });

@@ -52,7 +52,7 @@ export const StickyScroll = Mount.makeStream(
     ),
 );
 
-export interface ChatHeaderViewProps<Msg> {
+interface ChatHeaderViewProps<Msg> {
   readonly session: ChatSession | null;
   readonly reconnecting: boolean;
   readonly deletable: boolean;
@@ -146,7 +146,7 @@ const scrollRevision = (snapshot: ChatSnapshot | null, sessionId: string | null)
   ].join(":");
 };
 
-export interface TranscriptViewProps<Msg> {
+interface TranscriptViewProps<Msg> {
   readonly snapshot: ChatSnapshot | null;
   readonly sessionId: string | null;
   readonly atBottom: boolean;

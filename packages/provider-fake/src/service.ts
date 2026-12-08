@@ -37,7 +37,7 @@ export const fakeModelDescription = (
 
 const isErrorTurn = (turn: ScriptedTurn): turn is ScriptedErrorTurn => "error" in turn;
 
-export const turnToEvents = (
+const turnToEvents = (
   turn: ScriptedResponseTurn,
   provider: ProviderId,
   model: string,
@@ -128,7 +128,7 @@ const turnToStream = (
   return Stream.fromIterable(turnToEvents(turn, provider, model));
 };
 
-export interface FakeProviderOptions {
+interface FakeProviderOptions {
   readonly id?: ProviderId;
   readonly name?: string;
   readonly models?: ReadonlyArray<string>;

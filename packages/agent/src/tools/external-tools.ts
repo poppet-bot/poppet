@@ -28,7 +28,7 @@ export interface ExternalTool {
   readonly prepare: (argumentsJSON: string) => Effect.Effect<PreparedExternalCall, AgentError>;
 }
 
-export interface PreparedExternalCall {
+interface PreparedExternalCall {
   readonly execute: Effect.Effect<string, AgentError>;
   readonly validatedArguments?: string | undefined;
 }

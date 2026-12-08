@@ -20,7 +20,7 @@ const Arguments = Schema.Struct({
   }),
 });
 
-export const memoryDefinition: Tool = {
+const memoryDefinition: Tool = {
   name: "memory",
   namespace: "poppet_memory",
   description: [
@@ -31,7 +31,7 @@ export const memoryDefinition: Tool = {
   parameters: toolParameters(Arguments),
 };
 
-export type MemoryCall =
+type MemoryCall =
   | { readonly action: "remember" | "replace"; readonly key: string; readonly value: string }
   | { readonly action: "forget"; readonly key: string };
 
@@ -56,7 +56,7 @@ export const decodeMemoryCall = (call: ToolCall): Effect.Effect<MemoryCall, Agen
     return yield* Effect.fail(invalid());
   });
 
-export const executeMemoryCall = (
+const executeMemoryCall = (
   memory: Memory["Service"],
   call: MemoryCall,
   runId: string,

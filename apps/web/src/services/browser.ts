@@ -9,7 +9,7 @@ export class PendingStorageError extends Schema.Error<PendingStorageError>("Pend
   message: Schema.String,
 }) {}
 
-export interface PendingStorageService {
+interface PendingStorageService {
   readonly load: () => Effect.Effect<Option.Option<Submission>, PendingStorageError>;
   readonly save: (submission: Submission) => Effect.Effect<void>;
   readonly clear: () => Effect.Effect<void>;
@@ -54,7 +54,7 @@ export class PendingStorage extends Context.Service<PendingStorage, PendingStora
   });
 }
 
-export interface ConfirmService {
+interface ConfirmService {
   readonly ask: (message: string) => Effect.Effect<boolean>;
 }
 
@@ -64,7 +64,7 @@ export class Confirm extends Context.Service<Confirm, ConfirmService>()("@poppet
   });
 }
 
-export interface RequestIdGeneratorService {
+interface RequestIdGeneratorService {
   readonly next: () => Effect.Effect<string>;
 }
 

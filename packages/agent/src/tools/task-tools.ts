@@ -117,7 +117,7 @@ export interface ChatTaskContext {
     | null;
 }
 
-export type PreparedTaskCall = PreparedCall;
+type PreparedTaskCall = PreparedCall;
 
 export class ChatTasks extends Context.Service<
   ChatTasks,
@@ -129,7 +129,7 @@ export class ChatTasks extends Context.Service<
   }
 >()("poppet/ChatTasks") {}
 
-export const taskDefinition: Tool = {
+const taskDefinition: Tool = {
   name: "manage_tasks",
   namespace: "poppet_tasks",
   description: [

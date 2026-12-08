@@ -15,7 +15,7 @@ export interface InferenceOptions {
   readonly headers?: (request: ModelRequest) => Record<string, string>;
 }
 
-export const safeIdentifier = (value: string | null | undefined) =>
+const safeIdentifier = (value: string | null | undefined) =>
   Schema.is(Schema.String)(value) && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : undefined;
 
 const sharedReason = (

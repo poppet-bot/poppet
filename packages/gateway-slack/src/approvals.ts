@@ -24,10 +24,7 @@ const safeSlack = (text: string, maxLength: number) => {
   return `${escapeSlackText(textPrefix(text, Math.floor((maxLength - 1) / 5)))}…`;
 };
 
-export const slackSettlementText = (
-  state: ApprovalState,
-  settlement?: ApprovalSettlement,
-): string => {
+const slackSettlementText = (state: ApprovalState, settlement?: ApprovalSettlement): string => {
   switch (state) {
     case "approved":
       return settlement?.senderId
@@ -218,7 +215,7 @@ export const ActionBody = Schema.Struct({
   actions: Schema.Array(Schema.Struct({ action_id: Schema.String })),
 });
 
-export type ApprovalClick =
+type ApprovalClick =
   | { readonly kind: "ignored" }
   | {
       readonly kind: "rejected";

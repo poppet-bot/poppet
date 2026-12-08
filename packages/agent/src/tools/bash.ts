@@ -48,7 +48,7 @@ export class Bash extends Context.Service<
   }
 >()("poppet/Bash") {}
 
-export const bashDefinition = {
+const bashDefinition = {
   name: "bash",
   namespace: "poppet_system",
   description: [
@@ -119,7 +119,7 @@ export const reviewCommand = (
     "command-review",
   );
 
-export interface CommandReviewRequest {
+interface CommandReviewRequest {
   readonly model: ModelOperations;
   readonly run: Run;
   readonly ownerRequest: string;

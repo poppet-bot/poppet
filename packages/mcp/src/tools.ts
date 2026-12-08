@@ -50,7 +50,7 @@ const compile = (input: Schema.JsonObject, tool: string, kind: "input" | "output
   }
 };
 
-export const makeTool = (
+const makeTool = (
   config: MCPServer,
   tool: ServerTool,
   connection: Connection<MCPTool>,

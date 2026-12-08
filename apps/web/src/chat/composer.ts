@@ -2,7 +2,7 @@ import { Html } from "effect/ui/html";
 
 export const ComposerRef = Html.ref("Composer", "textarea");
 
-export interface ComposerViewProps<Msg> {
+interface ComposerViewProps<Msg> {
   readonly draft: string;
   readonly waiting: boolean;
   readonly active: boolean;

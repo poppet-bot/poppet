@@ -5,7 +5,7 @@ import { Prompt } from "effect/cli";
 
 import type { CLIContext } from "#src/commands/context";
 
-export type WorkerState = "unmanaged" | "foreground" | "active" | "installed" | "absent";
+type WorkerState = "unmanaged" | "foreground" | "active" | "installed" | "absent";
 
 export const workerState = (context: CLIContext, directory: string) =>
   Effect.gen(function* () {

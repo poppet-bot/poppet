@@ -65,9 +65,9 @@ const Continuation = Schema.Struct({
   protocol: Schema.Literal("chat-completions"),
 });
 
-export type ChatChunk = typeof Chunk.Type;
+type ChatChunk = typeof Chunk.Type;
 
-export interface ChatContinuation {
+interface ChatContinuation {
   readonly restore: (
     data: Schema.JsonObject,
     message: ChatCompletionAssistantMessageParam,
