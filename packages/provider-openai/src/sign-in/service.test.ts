@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { startCallback } from "@poppet/sign-in";
 import { Console, Effect, Fiber, Queue } from "effect";
 
-import { ConnectionError } from "#src/connection";
+import { chatGPTError } from "#src/connection";
 import { makeBrowserSignIn } from "#src/sign-in/service";
 import type { SignInRequest } from "#src/sign-in/service";
 
@@ -73,8 +73,7 @@ const startPasteSignIn = async (selected: Partial<SignInRequest> = {}) => {
   };
 };
 
-const browserError = () =>
-  new ConnectionError({ reason: "callback", message: "Test browser failed." });
+const browserError = () => chatGPTError("authentication", "Test browser failed.");
 
 describe("makeBrowserSignIn", () => {
   test.each(["accepted", "declined"])(
@@ -112,7 +111,7 @@ describe("makeBrowserSignIn", () => {
       expect(body).toContain(
         declined ? "Sign-in could not be completed" : "Authorization received",
       );
-      expect(await authorization).toBe(declined ? "denied" : "authorized");
+      expect(await authorization).toBe(declined ? "permission" : "authorized");
       await expect(fetch(callback, { keepalive: false })).rejects.toThrow();
     },
   );
@@ -225,7 +224,7 @@ describe("makeBrowserSignIn", () => {
         Effect.runPromise(
           browser.authorize(selected).pipe(Effect.provideService(Console.Console, quietConsole)),
         ),
-      ).rejects.toMatchObject({ reason: "callback" });
+      ).rejects.toMatchObject({ reason: "authentication" });
     },
   );
 
@@ -246,7 +245,7 @@ describe("makeBrowserSignIn", () => {
 
     const callback = await opened.promise;
     await expect(result).rejects.toMatchObject({
-      reason: "callback",
+      reason: "authentication",
       message: "Sign-in timed out. Start a new sign-in.",
     });
     await expect(fetch(callback)).rejects.toThrow();
@@ -294,7 +293,7 @@ describe("makeBrowserSignIn", () => {
     signIn.callback.searchParams.set("error", "access_denied");
     signIn.paste(signIn.callback.toString());
 
-    expect(await signIn.result).toBe("denied");
+    expect(await signIn.result).toBe("permission");
   });
 
   test("when a callback port is fixed, completes forwarded browser sign-in without a paste", async () => {
@@ -321,7 +320,7 @@ describe("makeBrowserSignIn", () => {
             .authorize({ ...request, callbackPort: Number(taken.url.port) })
             .pipe(Effect.provideService(Console.Console, quietConsole)),
         ),
-      ).rejects.toMatchObject({ reason: "callback" });
+      ).rejects.toMatchObject({ reason: "authentication" });
     } finally {
       await taken.stop(true);
     }

@@ -1,11 +1,12 @@
 import { timeoutOrFail } from "@poppet/io";
+import { ProviderError } from "@poppet/provider";
+import type { HttpFetch } from "@poppet/provider";
 import { DateTime, Effect, Redacted, Schema } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 
-import { ConnectionError } from "#src/connection";
+import { chatGPTError } from "#src/connection";
 import type { Discovery } from "#src/oauth/discovery";
 import { networkError } from "#src/oauth/http";
-import type { HttpFetch } from "#src/oauth/http";
 
 const Claims = Schema.Struct({
   sub: Schema.NonEmptyString,
@@ -14,16 +15,15 @@ const Claims = Schema.Struct({
 });
 
 const invalidIdentity = () =>
-  new ConnectionError({
-    reason: "identity",
-    message:
-      "The ChatGPT identity token could not be verified. Existing credentials were retained.",
-  });
+  chatGPTError(
+    "authentication",
+    "The ChatGPT identity token could not be verified. Existing credentials were retained.",
+  );
 
 export const identityVerifier = (
   http: HttpFetch,
   expectedIssuer: string,
-  discovery: Effect.Effect<Discovery, ConnectionError>,
+  discovery: Effect.Effect<Discovery, ProviderError>,
 ) => {
   let cached: { uri: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
@@ -68,7 +68,7 @@ export const identityVerifier = (
             currentDate,
           }),
         catch: (cause) =>
-          cause instanceof ConnectionError
+          cause instanceof ProviderError
             ? cause
             : cause instanceof errors.JWKSTimeout
               ? networkError()

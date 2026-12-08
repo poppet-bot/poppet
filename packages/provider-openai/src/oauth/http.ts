@@ -1,16 +1,14 @@
 import { timeoutOrFail } from "@poppet/io";
-import type { HttpFetch } from "@poppet/provider";
+import type { HttpFetch, ProviderError } from "@poppet/provider";
 import { Effect, Schema } from "effect";
 
-import { ConnectionError } from "#src/connection";
-
-export type { HttpFetch } from "@poppet/provider";
+import { chatGPTError } from "#src/connection";
 
 export const networkError = () =>
-  new ConnectionError({
-    reason: "temporary",
-    message: "Could not contact OpenAI. Retry later; existing credentials were retained.",
-  });
+  chatGPTError(
+    "temporary",
+    "Could not contact OpenAI. Retry later; existing credentials were retained.",
+  );
 
 export const request = (http: HttpFetch, url: string, init?: RequestInit) =>
   Effect.gen(function* () {
@@ -33,7 +31,7 @@ export const request = (http: HttpFetch, url: string, init?: RequestInit) =>
 export const readJson = <S extends Schema.Top>(
   response: Response,
   schema: S,
-  invalid: () => ConnectionError,
+  invalid: () => ProviderError,
 ) =>
   Effect.tryPromise({
     try: () => response.json(),

@@ -1,3 +1,4 @@
+import type { ProviderError } from "@poppet/provider";
 import type { Redacted } from "effect";
 import { Context, DateTime, Effect, Layer, Result } from "effect";
 
@@ -6,16 +7,15 @@ import { loginWorkflow } from "#src/auth/login";
 import { accessTokenWorkflow } from "#src/auth/refresh";
 import { statusFor, reconnect } from "#src/auth/state";
 import type { ConnectionStatus } from "#src/auth/state";
-import type { ConnectionError } from "#src/connection";
 import { OAuthClient } from "#src/oauth/client";
 import type { SignInOptions } from "#src/sign-in/service";
 
 interface AuthOperations {
-  readonly login: (options: SignInOptions) => Effect.Effect<ConnectionStatus, ConnectionError>;
-  readonly status: Effect.Effect<ConnectionStatus, ConnectionError>;
-  readonly accessToken: Effect.Effect<Redacted.Redacted<string>, ConnectionError>;
-  readonly signOut: (forget?: boolean) => Effect.Effect<boolean, ConnectionError>;
-  readonly recordVerification: (model: string) => Effect.Effect<void, ConnectionError>;
+  readonly login: (options: SignInOptions) => Effect.Effect<ConnectionStatus, ProviderError>;
+  readonly status: Effect.Effect<ConnectionStatus, ProviderError>;
+  readonly accessToken: Effect.Effect<Redacted.Redacted<string>, ProviderError>;
+  readonly signOut: (forget?: boolean) => Effect.Effect<boolean, ProviderError>;
+  readonly recordVerification: (model: string) => Effect.Effect<void, ProviderError>;
 }
 
 export class ChatGPTAuth extends Context.Service<ChatGPTAuth, AuthOperations>()(

@@ -2,12 +2,7 @@ export { responsesModel } from "#src/protocol/responses";
 
 export { chatCompletionsModel, type ChatOptions } from "#src/protocol/chat-completions";
 
-export {
-  inferenceFailure,
-  remoteFailure,
-  safeIdentifier,
-  type RemoteReason,
-} from "#src/protocol/errors";
+export { inferenceFailure, remoteFailure, type RemoteReason } from "#src/protocol/errors";
 
 export {
   openAIClient,

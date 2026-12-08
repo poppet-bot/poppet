@@ -3,15 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ProviderEnvironment } from "@poppet/provider";
+import type { HttpFetch, ProviderError } from "@poppet/provider";
 import { Console, Effect, Layer, Schema } from "effect";
 
 import type { CredentialStore } from "#src/auth/credentials";
 import { CredentialStoreLive } from "#src/auth/credentials";
 import { ChatGPTAuth, ChatGPTAuthLive } from "#src/auth/service";
-import { Connection, ConnectionError } from "#src/connection";
+import { Connection, chatGPTError } from "#src/connection";
 import { ChatGPTModel, makeChatGPTModel } from "#src/model/service";
 import { makeOAuthClient, OAuthClient } from "#src/oauth/client";
-import type { HttpFetch } from "#src/oauth/http";
 import { BrowserSignIn, makeBrowserSignIn } from "#src/sign-in/service";
 import { createControls } from "#src/test/fixtures/controls";
 import { makeOAuthProvider } from "#src/test/fixtures/oauth";
@@ -67,7 +67,7 @@ export const createHarness = async () => {
         await controls.beforeCallback?.();
         await fetch(callback, { signal });
       },
-      catch: () => new ConnectionError({ reason: "callback", message: "Test browser failed." }),
+      catch: () => chatGPTError("authentication", "Test browser failed."),
     }),
   );
 
@@ -87,7 +87,7 @@ export const createHarness = async () => {
   const runtime = Layer.effect(ChatGPTModel, makeChatGPTModel(http)).pipe(Layer.provideMerge(auth));
 
   const run = <A>(
-    program: Effect.Effect<A, ConnectionError, ChatGPTAuth | ChatGPTModel | CredentialStore>,
+    program: Effect.Effect<A, ProviderError, ChatGPTAuth | ChatGPTModel | CredentialStore>,
     options?: Effect.RunOptions,
   ) =>
     Effect.runPromise(

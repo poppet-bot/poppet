@@ -1,9 +1,9 @@
 import { timeoutOrFail } from "@poppet/io";
+import type { HttpFetch } from "@poppet/provider";
 import { Effect, Schema } from "effect";
 
-import { ConnectionError, requestFailure } from "#src/connection";
+import { chatGPTError, requestFailure } from "#src/connection";
 import { networkError, readJson, request } from "#src/oauth/http";
-import type { HttpFetch } from "#src/oauth/http";
 
 export const Discovery = Schema.Struct({
   issuer: Schema.NonEmptyString,
@@ -23,14 +23,8 @@ export const discoverIssuer = (http: HttpFetch, expectedIssuer: string) =>
       return yield* Effect.fail(requestFailure(response.status));
     }
 
-    const metadata = yield* readJson(
-      response,
-      Discovery,
-      () =>
-        new ConnectionError({
-          reason: "identity",
-          message: "OpenAI's identity discovery document was invalid.",
-        }),
+    const metadata = yield* readJson(response, Discovery, () =>
+      chatGPTError("authentication", "OpenAI's identity discovery document was invalid."),
     );
 
     if (
@@ -43,10 +37,10 @@ export const discoverIssuer = (http: HttpFetch, expectedIssuer: string) =>
       ].some((url) => URL.parse(url)?.origin !== expectedIssuer)
     ) {
       return yield* Effect.fail(
-        new ConnectionError({
-          reason: "identity",
-          message: "OpenAI's identity endpoints did not match the expected issuer.",
-        }),
+        chatGPTError(
+          "authentication",
+          "OpenAI's identity endpoints did not match the expected issuer.",
+        ),
       );
     }
 

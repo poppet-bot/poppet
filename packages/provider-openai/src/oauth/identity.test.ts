@@ -65,7 +65,9 @@ describe("identityVerifier", () => {
     );
 
     expect(result).toMatchObject(
-      example.valid ? { success: { subject: "test-user" } } : { failure: { reason: "identity" } },
+      example.valid
+        ? { success: { subject: "test-user" } }
+        : { failure: { reason: "authentication" } },
     );
   });
 });

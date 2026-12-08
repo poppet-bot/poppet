@@ -1,26 +1,19 @@
 import { createHash } from "node:crypto";
 
 import { timeoutSeconds } from "@poppet/io";
-import { Provider, invalidRequest, measureTiming, verifyModel } from "@poppet/provider";
+import { Provider, invalidRequest, measureTiming, userAgent, verifyModel } from "@poppet/provider";
 import type {
+  HttpFetch,
   ModelDescription,
   ModelOperations as SelectedModelOperations,
   ProviderError,
   ProviderOperations,
 } from "@poppet/provider";
-import { responsesModel } from "@poppet/provider/protocol";
+import { inferenceFailure, openAIClient, responsesModel } from "@poppet/provider/protocol";
 import { Clock, Context, Effect, Layer, Redacted, Schema, Semaphore } from "effect";
 
 import { ChatGPTAuth } from "#src/auth/service";
-import { ConnectionError } from "#src/connection";
-import { clientFor, modelFailure } from "#src/model/client";
-import {
-  chatGPTReason,
-  connectionFailure,
-  inferenceFailure,
-  providerFailure,
-} from "#src/model/errors";
-import type { HttpFetch } from "#src/oauth/http";
+import { chatGPTError, chatGPTReason, resource } from "#src/connection";
 
 const ModelCatalog = Schema.Struct({
   models: Schema.Array(
@@ -47,8 +40,8 @@ interface CatalogCache {
 const catalogs = new WeakMap<HttpFetch, CatalogCache>();
 
 interface ModelOperations {
-  readonly models: Effect.Effect<ReadonlyArray<AvailableModel>, ConnectionError>;
-  readonly verify: (model: string | null) => Effect.Effect<string, ConnectionError>;
+  readonly models: Effect.Effect<ReadonlyArray<AvailableModel>, ProviderError>;
+  readonly verify: (model: string | null) => Effect.Effect<string, ProviderError>;
   readonly resolve: (model: string) => Effect.Effect<SelectedModelOperations, ProviderError>;
 }
 
@@ -67,6 +60,9 @@ export const makeChatGPTModel = (http: HttpFetch = fetch) =>
     }
 
     const catalogCache = cache;
+
+    const clientFor = (token: Redacted.Redacted<string>) =>
+      openAIClient({ key: token, baseUrl: resource, http, headers: { "User-Agent": userAgent } });
 
     const readCatalog = (requested?: string) =>
       Effect.gen(function* () {
@@ -92,20 +88,19 @@ export const makeChatGPTModel = (http: HttpFetch = fetch) =>
             return yield* measureTiming(
               "model-catalog",
               Effect.gen(function* () {
-                const client = yield* clientFor(token, http);
+                const client = yield* clientFor(token);
 
                 const body = yield* Effect.tryPromise({
                   try: (signal) => client.get("/models", { signal }),
-                  catch: modelFailure,
+                  catch: (cause) => inferenceFailure("openai-chatgpt", cause, chatGPTReason),
                 });
 
                 const catalog = yield* Schema.decodeUnknownEffect(ModelCatalog)(body).pipe(
-                  Effect.mapError(
-                    () =>
-                      new ConnectionError({
-                        reason: "unsupported",
-                        message: "OpenAI returned an unsupported model catalog.",
-                      }),
+                  Effect.mapError(() =>
+                    chatGPTError(
+                      "invalid-request",
+                      "OpenAI returned an unsupported model catalog.",
+                    ),
                   ),
                 );
 
@@ -129,17 +124,9 @@ export const makeChatGPTModel = (http: HttpFetch = fetch) =>
     const models = readCatalog();
 
     const selectedModel = (entry: AvailableModel) =>
-      responsesModel(
-        describeModel(entry),
-        auth.accessToken.pipe(
-          Effect.flatMap((token) => clientFor(token, http)),
-          Effect.mapError(providerFailure),
-        ),
-        {
-          failure: (cause) => inferenceFailure("openai-chatgpt", cause),
-          classify: chatGPTReason,
-        },
-      );
+      responsesModel(describeModel(entry), auth.accessToken.pipe(Effect.flatMap(clientFor)), {
+        classify: chatGPTReason,
+      });
 
     const verify = (requestedModel: string | null) =>
       Effect.gen(function* () {
@@ -152,14 +139,11 @@ export const makeChatGPTModel = (http: HttpFetch = fetch) =>
 
         if (!entry) {
           return yield* Effect.fail(
-            new ConnectionError({
-              reason: "unsupported",
-              message: "Choose a model from poppet provider models.",
-            }),
+            chatGPTError("invalid-request", "Choose a model from poppet provider models."),
           );
         }
 
-        yield* verifyModel(selectedModel(entry)).pipe(Effect.mapError(connectionFailure));
+        yield* verifyModel(selectedModel(entry));
         yield* auth.recordVerification(entry.slug);
 
         return entry.slug;
@@ -167,7 +151,7 @@ export const makeChatGPTModel = (http: HttpFetch = fetch) =>
 
     const resolve = (model: string) =>
       Effect.gen(function* () {
-        const catalog = yield* readCatalog(model).pipe(Effect.mapError(providerFailure));
+        const catalog = yield* readCatalog(model);
         const entry = catalog.find((candidate) => candidate.slug === model);
 
         if (!entry) {
@@ -199,10 +183,7 @@ const describeModel = (model: AvailableModel): ModelDescription => ({
 
 export const makeChatGPTProvider = (connection: ChatGPTModel["Service"]): ProviderOperations => ({
   id: "openai-chatgpt",
-  models: connection.models.pipe(
-    Effect.map((models) => models.map(describeModel)),
-    Effect.mapError(providerFailure),
-  ),
+  models: connection.models.pipe(Effect.map((models) => models.map(describeModel))),
   resolve: connection.resolve,
 });
 

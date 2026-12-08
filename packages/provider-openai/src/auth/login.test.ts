@@ -36,7 +36,7 @@ describe.concurrent("loginWorkflow", () => {
     try {
       harness.controls.scopes = "openid email profile";
       expect(await harness.run(login)).toMatchObject({ connected: true, planUsage: false });
-      await expect(harness.run(verify)).rejects.toMatchObject({ reason: "plan_disabled" });
+      await expect(harness.run(verify)).rejects.toMatchObject({ reason: "permission" });
       expect(harness.requests).toHaveLength(0);
     } finally {
       await harness.close();
@@ -65,7 +65,7 @@ describe.concurrent("loginWorkflow", () => {
       try {
         await harness.run(login);
         harness.controls.discoveryEndpoint = endpoint;
-        await expect(harness.run(login)).rejects.toMatchObject({ reason: "identity" });
+        await expect(harness.run(login)).rejects.toMatchObject({ reason: "authentication" });
         expect(harness.authorizations).toHaveLength(1);
         expect(
           Redacted.value(
@@ -84,7 +84,7 @@ describe.concurrent("loginWorkflow", () => {
 
       try {
         harness.controls.identityFailure = failure;
-        await expect(harness.run(login)).rejects.toMatchObject({ reason: "identity" });
+        await expect(harness.run(login)).rejects.toMatchObject({ reason: "authentication" });
         expect((await harness.saved()).credentials).toBeNull();
       } finally {
         await harness.close();
@@ -109,7 +109,7 @@ describe.concurrent("loginWorkflow", () => {
       ).toBe("waiting");
       harness.controls.wrongState = false;
       harness.controls.denied = true;
-      await expect(harness.run(login)).rejects.toMatchObject({ reason: "denied" });
+      await expect(harness.run(login)).rejects.toMatchObject({ reason: "permission" });
       expect(harness.grants).toHaveLength(0);
     } finally {
       await harness.close();
@@ -120,7 +120,7 @@ describe.concurrent("loginWorkflow", () => {
 
     try {
       harness.controls.tokenError = "invalid_grant";
-      await expect(harness.run(login)).rejects.toMatchObject({ reason: "reconnect" });
+      await expect(harness.run(login)).rejects.toMatchObject({ reason: "authentication" });
       expect((await harness.saved()).clientId).toBe("oaiapp_test");
       harness.controls.tokenError = null;
       await harness.run(login);
@@ -135,7 +135,7 @@ describe.concurrent("loginWorkflow", () => {
     try {
       await harness.run(login);
       harness.controls.subject = "another-account";
-      await expect(harness.run(login)).rejects.toMatchObject({ reason: "identity" });
+      await expect(harness.run(login)).rejects.toMatchObject({ reason: "authentication" });
       expect(
         Redacted.value(
           (await harness.saved()).credentials?.accessToken ?? Redacted.make("missing"),

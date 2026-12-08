@@ -3,7 +3,7 @@ import { DateTime, Effect, Redacted } from "effect";
 
 import { CredentialStore } from "#src/auth/credentials";
 import { credentialsFor, statusFor } from "#src/auth/state";
-import { ConnectionError, planScope, resource } from "#src/connection";
+import { chatGPTError, planScope, resource } from "#src/connection";
 import { OAuthClient } from "#src/oauth/client";
 import { BrowserSignIn } from "#src/sign-in/service";
 import type { SignInOptions } from "#src/sign-in/service";
@@ -42,10 +42,7 @@ export const loginWorkflow = Effect.gen(function* () {
 
           if (current.clientId !== null && current.clientId !== authorization.clientId) {
             return yield* Effect.fail(
-              new ConnectionError({
-                reason: "identity",
-                message: "The callback did not match the saved registration.",
-              }),
+              chatGPTError("authentication", "The callback did not match the saved registration."),
             );
           }
 
@@ -65,10 +62,7 @@ export const loginWorkflow = Effect.gen(function* () {
 
           if (!tokens.id_token) {
             return yield* Effect.fail(
-              new ConnectionError({
-                reason: "identity",
-                message: "OpenAI did not return an identity token.",
-              }),
+              chatGPTError("authentication", "OpenAI did not return an identity token."),
             );
           }
 
@@ -80,11 +74,10 @@ export const loginWorkflow = Effect.gen(function* () {
 
           if (current.identity !== null && current.identity.subject !== identity.subject) {
             return yield* Effect.fail(
-              new ConnectionError({
-                reason: "identity",
-                message:
-                  "The signed-in account did not match the saved registration. Existing credentials were retained.",
-              }),
+              chatGPTError(
+                "authentication",
+                "The signed-in account did not match the saved registration. Existing credentials were retained.",
+              ),
             );
           }
 
@@ -95,10 +88,10 @@ export const loginWorkflow = Effect.gen(function* () {
             (!credentials.accessToken || !credentials.expiresAt || tokens.token_type !== "Bearer")
           ) {
             return yield* Effect.fail(
-              new ConnectionError({
-                reason: "identity",
-                message: "OpenAI granted plan usage without complete bearer credentials.",
-              }),
+              chatGPTError(
+                "authentication",
+                "OpenAI granted plan usage without complete bearer credentials.",
+              ),
             );
           }
 

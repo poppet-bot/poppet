@@ -38,14 +38,17 @@ describe("CredentialStore", () => {
       await harness.run(status);
       const path = join(harness.directory, "auth/connection.json");
       await writeFile(path, "invalid-json");
-      await expect(harness.run(status)).rejects.toMatchObject({ reason: "storage" });
+      await expect(harness.run(status)).rejects.toMatchObject({ reason: "authentication" });
       expect(await readFile(path, "utf8")).toBe("invalid-json");
       await Effect.runPromise(
         Effect.scoped(
           acquireOwnerLock(join(harness.directory, "auth/owner.lock")).pipe(
             Effect.andThen(
               Effect.promise(async () => {
-                await expect(harness.run(status)).rejects.toMatchObject({ reason: "busy" });
+                await expect(harness.run(status)).rejects.toMatchObject({
+                  reason: "authentication",
+                  code: "credential_store_busy",
+                });
               }),
             ),
           ),
@@ -75,13 +78,13 @@ describe("CredentialStore", () => {
           makeFIFO(path);
         }
 
-        await expect(harness.run(status)).rejects.toMatchObject({ reason: "storage" });
+        await expect(harness.run(status)).rejects.toMatchObject({ reason: "authentication" });
         expect(await readFile(target, "utf8")).toBe("keep this file");
         expect((await stat(target)).mode & 0o777).toBe(0o644);
 
         if (kind === "symlink") {
           await unlink(target);
-          await expect(harness.run(status)).rejects.toMatchObject({ reason: "storage" });
+          await expect(harness.run(status)).rejects.toMatchObject({ reason: "authentication" });
         }
       } finally {
         await harness.close();

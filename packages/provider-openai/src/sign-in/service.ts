@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 
+import type { ProviderError } from "@poppet/provider";
 import { authorizeInBrowser, openBrowser, remoteSession, startCallback } from "@poppet/sign-in";
 import { Context, Effect, Layer, Redacted } from "effect";
 
-import { ConnectionError, requestedScopes, resource } from "#src/connection";
+import { chatGPTError, requestedScopes, resource } from "#src/connection";
 
 export interface Authorization {
   readonly code: Redacted.Redacted<string>;
@@ -21,7 +22,7 @@ export interface SignInRequest {
   readonly consent: boolean;
   readonly noBrowser: boolean;
   readonly callbackPort: number | null;
-  readonly paste: Effect.Effect<string, ConnectionError>;
+  readonly paste: Effect.Effect<string, ProviderError>;
 }
 
 export type SignInOptions = Pick<SignInRequest, "noBrowser" | "callbackPort" | "paste">;
@@ -29,7 +30,7 @@ export type SignInOptions = Pick<SignInRequest, "noBrowser" | "callbackPort" | "
 export class BrowserSignIn extends Context.Service<
   BrowserSignIn,
   {
-    readonly authorize: (request: SignInRequest) => Effect.Effect<Authorization, ConnectionError>;
+    readonly authorize: (request: SignInRequest) => Effect.Effect<Authorization, ProviderError>;
   }
 >()("poppet/BrowserSignIn") {}
 
@@ -105,7 +106,9 @@ export const makeBrowserSignIn = (
       }),
     ).pipe(
       Effect.catchTag("SignInError", (error) =>
-        Effect.fail(new ConnectionError({ reason: error.reason, message: error.message })),
+        Effect.fail(
+          chatGPTError(error.reason === "denied" ? "permission" : "authentication", error.message),
+        ),
       ),
     ),
 });
