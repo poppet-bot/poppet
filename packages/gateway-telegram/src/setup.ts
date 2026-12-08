@@ -1,6 +1,11 @@
-import { GatewayEnvironment, pickSetupId, recoverSetupCheck } from "@poppet/gateway";
-import type { GatewayError, GatewayPromptSetup } from "@poppet/gateway";
-import type { Redacted } from "effect";
+import {
+  GatewayEnvironment,
+  loadSavedForSetup,
+  makePromptSetup,
+  pickSetupId,
+  promptCheckedSecret,
+  promptValidatedId,
+} from "@poppet/gateway";
 import { Console, Effect, Result, Schema } from "effect";
 import { Prompt } from "effect/cli";
 
@@ -8,17 +13,7 @@ import type { Found } from "#src/probe";
 import { telegramProbe } from "#src/probe";
 import { ChatId, ConversationId, Token, UserId, sameChat, telegramSettings } from "#src/settings";
 
-const id = (
-  message: string,
-  value: string | undefined,
-  valid: (input: string) => boolean,
-  hint: string,
-) =>
-  Prompt.String({
-    message,
-    default: value ?? "",
-    validate: (input) => (valid(input) ? Effect.succeed(input) : Effect.fail(hint)),
-  });
+const id = promptValidatedId;
 
 const isToken = Schema.is(Schema.toEncoded(Token));
 
@@ -35,16 +30,7 @@ const noneFound = {
 
 const prompt = Effect.gen(function* () {
   const { dataDirectory } = yield* GatewayEnvironment;
-
-  const saved = yield* telegramSettings
-    .load(dataDirectory)
-    .pipe(
-      Effect.catch(() =>
-        Console.log("Setup cannot read the saved Telegram settings and will replace them.").pipe(
-          Effect.as(null),
-        ),
-      ),
-    );
+  const saved = yield* loadSavedForSetup("Telegram", telegramSettings.load(dataDirectory));
 
   yield* Console.log(
     [
@@ -54,39 +40,21 @@ const prompt = Effect.gen(function* () {
     ].join("\n"),
   );
 
-  let replaceToken =
-    saved === null ||
-    (yield* Prompt.Confirm({ message: "Replace the saved bot token?", initial: false }));
+  const credential = yield* promptCheckedSecret({
+    label: "Telegram",
+    saved: saved?.token ?? null,
+    replaceMessage: "Replace the saved bot token?",
+    uncheckedMessage:
+      "Setup will save the token unchecked; run poppet doctor once the worker is running.",
+    promptSecret: promptToken,
+    check: (candidate) => telegramProbe(candidate).bot,
+  });
 
-  let token: Redacted.Redacted<string> =
-    replaceToken || saved === null ? yield* promptToken : saved.token;
-
-  let bot: Result.Result<{ readonly id: number; readonly username: string }, GatewayError> =
-    yield* telegramProbe(token).bot.pipe(Effect.result);
-
-  while (Result.isFailure(bot)) {
-    yield* Console.log(bot.failure.message);
-
-    const next = yield* recoverSetupCheck("Telegram");
-
-    if (next === "skip") {
-      return null;
-    }
-
-    if (next === "continue") {
-      yield* Console.log(
-        "Setup will save the token unchecked; run poppet doctor once the worker is running.",
-      );
-
-      break;
-    }
-
-    replaceToken = true;
-    token = yield* promptToken;
-    bot = yield* telegramProbe(token).bot.pipe(Effect.result);
+  if (credential === null) {
+    return null;
   }
 
-  const account = Result.isSuccess(bot) ? bot.success : null;
+  const { secret: token, replaced: replaceToken, checked: account } = credential;
   let found = noneFound;
 
   if (account !== null) {
@@ -180,19 +148,10 @@ const prompt = Effect.gen(function* () {
   };
 });
 
-export const promptTelegramSetup = {
-  configured: GatewayEnvironment.use(({ dataDirectory }) =>
-    telegramSettings.load(dataDirectory).pipe(Effect.map((saved) => saved !== null)),
-  ),
+export const promptTelegramSetup = makePromptSetup({
+  load: telegramSettings.load,
+  remove: telegramSettings.remove,
   prompt,
-  remove: GatewayEnvironment.use(({ dataDirectory }) =>
-    telegramSettings
-      .remove(dataDirectory)
-      .pipe(
-        Effect.as(
-          "Removed Telegram settings and token. Restart the worker to disconnect Telegram.",
-        ),
-      ),
-  ),
+  removedMessage: "Removed Telegram settings and token. Restart the worker to disconnect Telegram.",
   firstMessage: "Message the bot, or mention it in the group",
-} satisfies GatewayPromptSetup;
+});

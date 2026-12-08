@@ -257,11 +257,12 @@ const repository = Effect.gen(function* () {
         AND json_extract(payload, '$.scopeId') = ${scope} AND conversation_id = ${conversation}
         AND session_id IS NOT NULL ORDER BY id LIMIT 1`.pipe(decodeRow(Inbox)),
     ),
-    nameAttempted: operation(
-      ({ adapter, account, scope, conversation, session }: BindingKey, title: string | null) =>
-        sql`UPDATE gateway_bindings SET synced_title = ${title} WHERE adapter = ${adapter}
-        AND account = ${account} AND scope_id = ${scope} AND conversation_id = ${conversation}
-        AND session_id = ${session}`.pipe(Effect.asVoid),
+    nameAttempted: operation((key: BindingKey, title: string | null) =>
+      sql`UPDATE gateway_bindings SET synced_title = ${title}
+        WHERE adapter = ${key.adapter} AND account = ${key.account} AND scope_id = ${key.scope}
+          AND conversation_id = ${key.conversation} AND session_id = ${key.session}`.pipe(
+        Effect.asVoid,
+      ),
     ),
     namePending: operation(
       ({ adapter, account, scope, conversation, session }: BindingKey, name: string) =>

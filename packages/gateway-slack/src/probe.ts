@@ -1,5 +1,5 @@
-import { GatewayError, GatewayFetch } from "@poppet/gateway";
-import { timeoutSeconds, limit } from "@poppet/io";
+import { GatewayError, probeJson } from "@poppet/gateway";
+import { limit } from "@poppet/io";
 import { Effect, Redacted, Schema } from "effect";
 
 const Reply = Schema.Struct({ ok: Schema.Boolean, error: Schema.optional(Schema.String) });
@@ -20,25 +20,17 @@ const call = <S extends Schema.Top>(
   init: { readonly method: "GET" | "POST"; readonly query?: Record<string, string> },
 ) =>
   Effect.gen(function* () {
-    const fetch = yield* GatewayFetch;
-    const requestSeconds = yield* timeoutSeconds("gatewayRequestSeconds");
     const query = new URLSearchParams(init.query).toString();
 
-    const response = yield* Effect.tryPromise({
-      try: (signal) =>
-        fetch(`https://slack.com/api/${method}${query === "" ? "" : `?${query}`}`, {
-          method: init.method,
-          redirect: "error",
-          headers: { Authorization: `Bearer ${Redacted.value(token)}` },
-          signal: AbortSignal.any([signal, AbortSignal.timeout(requestSeconds * 1000)]),
-        }),
-      catch: () => failure(method, null),
+    const response = yield* probeJson({
+      url: `https://slack.com/api/${method}${query === "" ? "" : `?${query}`}`,
+      method: init.method,
+      headers: { Authorization: `Bearer ${Redacted.value(token)}` },
+      onNetworkError: () => failure(method, null),
+      onBadJson: (status) => failure(method, `HTTP ${status}`),
     });
 
-    const body = yield* Effect.tryPromise({
-      try: () => response.json(),
-      catch: () => failure(method, `HTTP ${response.status}`),
-    });
+    const body = yield* response.json;
 
     const reply = yield* Schema.decodeUnknownEffect(Reply)(body).pipe(
       Effect.mapError(() => failure(method, `HTTP ${response.status}`)),

@@ -1,5 +1,4 @@
-import { GatewayError, GatewayFetch } from "@poppet/gateway";
-import { timeoutSeconds } from "@poppet/io";
+import { GatewayError, probeJson } from "@poppet/gateway";
 import { Effect, Redacted, Schema } from "effect";
 
 const api = "https://discord.com/api/v10";
@@ -24,27 +23,18 @@ const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
 export const discordProbe = (token: Redacted.Redacted<string>) => {
   const get = <S extends Schema.Top>(path: string, schema: S) =>
     Effect.gen(function* () {
-      const fetch = yield* GatewayFetch;
-      const requestSeconds = yield* timeoutSeconds("gatewayRequestSeconds");
-
-      const response = yield* Effect.tryPromise({
-        try: (signal) =>
-          fetch(`${api}${path}`, {
-            redirect: "error",
-            headers: { Authorization: `Bot ${Redacted.value(token)}` },
-            signal: AbortSignal.any([signal, AbortSignal.timeout(requestSeconds * 1000)]),
-          }),
-        catch: () => failure(null),
+      const response = yield* probeJson({
+        url: `${api}${path}`,
+        headers: { Authorization: `Bot ${Redacted.value(token)}` },
+        onNetworkError: () => failure(null),
+        onBadJson: failure,
       });
 
       if (!response.ok) {
         return yield* Effect.fail(failure(response.status));
       }
 
-      const body = yield* Effect.tryPromise({
-        try: () => response.json(),
-        catch: () => failure(response.status),
-      });
+      const body = yield* response.json;
 
       return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
         Effect.mapError(() => failure(response.status)),

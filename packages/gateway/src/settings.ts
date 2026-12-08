@@ -46,6 +46,37 @@ export const saveGatewaySettings = (
     }),
   ).pipe(Effect.uninterruptible);
 
+const makeLoader =
+  <A, R>(
+    label: string,
+    load: (dataDirectory: string) => Effect.Effect<A | null, GatewayError, R>,
+  ) =>
+  (
+    createLayer: (
+      settings: A,
+      dataDirectory: string,
+    ) => Promise<Layer.Layer<GatewayAdapter, GatewayError>>,
+  ) =>
+    Effect.gen(function* () {
+      const { dataDirectory } = yield* GatewayEnvironment;
+      const settings = yield* load(dataDirectory);
+
+      if (settings === null) {
+        return null;
+      }
+
+      return Layer.unwrap(
+        Effect.tryPromise({
+          try: () => createLayer(settings, dataDirectory),
+          catch: () =>
+            new GatewayError({
+              reason: "configuration",
+              message: `Cannot load ${label} gateway adapter.`,
+            }),
+        }),
+      );
+    });
+
 export const gatewaySettings = <S extends Schema.Top>(
   adapter: string,
   label: string,
@@ -74,31 +105,7 @@ export const gatewaySettings = <S extends Schema.Top>(
 
   return {
     load,
-    loader: (
-      createLayer: (
-        settings: S["Type"],
-        dataDirectory: string,
-      ) => Promise<Layer.Layer<GatewayAdapter, GatewayError>>,
-    ) =>
-      Effect.gen(function* () {
-        const { dataDirectory } = yield* GatewayEnvironment;
-        const settings = yield* load(dataDirectory);
-
-        if (settings === null) {
-          return null;
-        }
-
-        return Layer.unwrap(
-          Effect.tryPromise({
-            try: () => createLayer(settings, dataDirectory),
-            catch: () =>
-              new GatewayError({
-                reason: "configuration",
-                message: `Cannot load ${label} gateway adapter.`,
-              }),
-          }),
-        );
-      }),
+    loader: makeLoader(label, load),
     save: (dataDirectory: string, settings: S["Type"]) =>
       Schema.encodeEffect(SavedSettings)(settings).pipe(
         Effect.flatMap((contents) => saveGatewaySettings(dataDirectory, adapter, contents)),
@@ -127,6 +134,25 @@ export const configuredGatewaySettings = <
       message: `Cannot load ${label} configuration or credentials. Check config.json and run gateway ${adapter} setup again.`,
     });
 
+  const load = (directory: string) =>
+    Effect.gen(function* () {
+      const saved = yield* credentials.load(directory);
+
+      if (saved === null) {
+        return null;
+      }
+
+      const { file } = yield* readConfigFile(directory);
+
+      if (file[adapter] === undefined) {
+        return null;
+      }
+
+      const policy = yield* Schema.decodeUnknownEffect(policySchema)(file[adapter]);
+
+      return { ...policy, ...saved };
+    }).pipe(Effect.mapError(failure));
+
   return {
     save: (directory: string, settings: P["Type"] & C["Type"]) =>
       Effect.scoped(
@@ -150,23 +176,7 @@ export const configuredGatewaySettings = <
           yield* credentials.remove(directory);
         }),
       ).pipe(Effect.mapError(failure), Effect.uninterruptible),
-    load: (directory: string) =>
-      Effect.gen(function* () {
-        const saved = yield* credentials.load(directory);
-
-        if (saved === null) {
-          return null;
-        }
-
-        const { file } = yield* readConfigFile(directory);
-
-        if (file[adapter] === undefined) {
-          return null;
-        }
-
-        const policy = yield* Schema.decodeUnknownEffect(policySchema)(file[adapter]);
-
-        return { ...policy, ...saved };
-      }).pipe(Effect.mapError(failure)),
+    load,
+    loader: makeLoader(label, load),
   };
 };
