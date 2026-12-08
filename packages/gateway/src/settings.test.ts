@@ -3,11 +3,19 @@ import { chmod, link, mkdtemp, readFile, rm, stat, symlink, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 
-import { loadGatewaySettings, saveGatewaySettings } from "#src/settings";
+import { configuredGatewaySettings, loadGatewaySettings, saveGatewaySettings } from "#src/settings";
+import { parseSetupFlags } from "#src/setup";
 
 import { makeFIFO } from "../../../tools/testing/fifo";
+
+const parseTestFlags = (args: ReadonlyArray<string>) =>
+  Effect.runPromise(
+    parseSetupFlags(args, "test", "setup --a <id> --b <id>", ["a", "b"], ["opt"]).pipe(
+      Effect.result,
+    ),
+  );
 
 describe.concurrent("settings.ts", () => {
   test("when gateway settings are saved or read, protects files and rejects overly permissive modes", async () => {
@@ -70,4 +78,71 @@ describe.concurrent("settings.ts", () => {
       }
     },
   );
+
+  test("when setup flags are parsed, accepts equals syntax and any order and rejects malformed invocations", async () => {
+    expect(await parseTestFlags(["setup", "--opt=3", "--b=2", "--a=1"])).toEqual(
+      expect.objectContaining({ success: { a: "1", b: "2", opt: "3" } }),
+    );
+
+    for (const bad of [
+      ["other", "--a", "1", "--b", "2"],
+      ["setup", "--a", "1"],
+      ["setup", "--a", "1", "--b"],
+      ["setup", "--a", "1", "--b", "2", "--a", "3"],
+      ["setup", "--a", "1", "--b", "2", "--opt", "3", "--opt", "4"],
+      ["setup", "--a", "1", "--b", "2", "--unknown", "secret"],
+      ["setup", "--a", "1", "--b", "2", "positional-secret"],
+    ]) {
+      const result = await parseTestFlags(bad);
+      expect(result).toHaveProperty("failure.reason", "configuration");
+      expect(JSON.stringify(result)).not.toContain("secret");
+    }
+  });
+
+  test("when configuredGatewaySettings saves and loads, separates policy from credentials and preserves other config", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-gateway-configured-"));
+
+    const store = configuredGatewaySettings(
+      "discord",
+      "Discord",
+      Schema.Struct({
+        ownerId: Schema.String.check(Schema.isMinLength(1)),
+        guildId: Schema.String.check(Schema.isMinLength(1)),
+        homeChannelId: Schema.String.check(Schema.isMinLength(1)),
+      }),
+      Schema.Struct({ token: Schema.RedactedFromValue(Schema.String) }),
+    );
+
+    const saved = {
+      ownerId: "200",
+      guildId: "300",
+      homeChannelId: "400",
+      token: Redacted.make("gateway-secret"),
+    };
+
+    try {
+      await writeFile(join(directory, "config.json"), JSON.stringify({ model: "saved-model" }));
+      await Effect.runPromise(store.save(directory, saved));
+      const config = await readFile(join(directory, "config.json"), "utf8");
+      const credentials = await readFile(join(directory, "channels/discord.json"), "utf8");
+      expect(JSON.parse(config)).toEqual({
+        model: "saved-model",
+        discord: { ownerId: "200", guildId: "300", homeChannelId: "400" },
+      });
+      expect(config).not.toContain("gateway-secret");
+      expect(JSON.parse(credentials)).toEqual({ token: "gateway-secret" });
+      expect(await Effect.runPromise(store.load(directory))).toEqual(saved);
+
+      await writeFile(join(directory, "config.json"), '{"unknown":true}');
+      await expect(
+        Effect.runPromise(store.save(directory, { ...saved, token: Redacted.make("next-secret") })),
+      ).rejects.toHaveProperty("reason", "configuration");
+      expect(await readFile(join(directory, "channels/discord.json"), "utf8")).toBe(credentials);
+
+      await writeFile(join(directory, "config.json"), JSON.stringify({ model: "saved-model" }));
+      expect(await Effect.runPromise(store.load(directory))).toBeNull();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

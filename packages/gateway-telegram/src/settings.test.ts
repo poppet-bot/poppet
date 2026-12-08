@@ -55,68 +55,10 @@ describe.concurrent("settings", () => {
   });
 
   test.each([
-    ["legacy positional arguments", ["setup", "200", "-100500", "--key-stdin"]],
     [
       "an invalid token",
       ["setup", "--owner-id", "200", "--chat-id=-100500", "--bot-token", "invalid"],
     ],
-    ["a missing owner", ["setup", "--chat-id=-100500", "--bot-token", token]],
-    ["a missing chat", ["setup", "--owner-id", "200", "--bot-token", token]],
-    ["a missing value", ["setup", "--owner-id", "200", "--chat-id=-100500", "--bot-token"]],
-    ...(
-      [
-        ["a duplicate required flag", ["--owner-id", "300"]],
-        [
-          "a duplicate optional flag",
-          ["--home-conversation-id=-100500", "--home-conversation-id=-100500:7"],
-        ],
-        ["an unknown flag", ["--unknown=" + token]],
-        ["an extra positional", [token]],
-        ["the old stdin flag", ["--key-stdin"]],
-      ] as const
-    ).map(
-      ([name, extra]) =>
-        [
-          name,
-          ["setup", "--owner-id", "200", "--chat-id=-100500", "--bot-token", token, ...extra],
-        ] as const,
-    ),
-  ])(
-    "when setup receives %s, rejects it without replacing settings or exposing the token",
-    async (_, args) => {
-      const directory = await mkdtemp(join(tmpdir(), "poppet-telegram-flags-"));
-
-      try {
-        await setup(directory, [
-          "setup",
-          "--owner-id",
-          "200",
-          "--chat-id=-100500",
-          "--bot-token",
-          token,
-        ]);
-        const path = join(directory, "channels/telegram.json");
-        const before = await readFile(path, "utf8");
-
-        const result = await Effect.runPromise(
-          telegram
-            .setup(args)
-            .pipe(
-              Effect.provideService(GatewayEnvironment, { dataDirectory: directory }),
-              Effect.result,
-            ),
-        );
-
-        expect(result).toHaveProperty("failure.reason", "configuration");
-        expect(JSON.stringify(result)).not.toContain(token);
-        expect(await readFile(path, "utf8")).toBe(before);
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    },
-  );
-
-  test.each([
     [
       "a private chat that is not the owner's",
       ["setup", "--owner-id", "200", "--chat-id", "300", "--bot-token", token],

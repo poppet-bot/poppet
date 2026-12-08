@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -75,192 +75,40 @@ describe.concurrent("settings.ts", () => {
     }
   });
 
-  test("when setup flags use equals syntax or a different order, accepts them", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "poppet-discord-flags-"));
+  test.each([
+    ["", "empty token"],
+    ["token with spaces", "whitespace token"],
+    ["x".repeat(8193), "oversized token"],
+  ])("when the Discord token is %s (%s), rejects setup before writing settings", async (token) => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-discord-input-"));
 
     try {
-      await Effect.runPromise(
+      const result = await Effect.runPromise(
         discord
           .setup([
             "setup",
-            "--bot-token=discord-secret",
-            "--home-channel-id=400",
-            "--owner-id=200",
-            "--guild-id=300",
+            "--owner-id",
+            "200",
+            "--guild-id",
+            "300",
+            "--home-channel-id",
+            "400",
+            "--bot-token",
+            token,
           ])
           .pipe(
             Effect.provideService(GatewayEnvironment, { dataDirectory: directory }),
             Effect.provideService(GatewayInput, noSecretInput),
+            Effect.result,
           ),
       );
-      expect(await Effect.runPromise(loadDiscordSettings(directory))).toEqual(settings);
+
+      expect(result).toHaveProperty("failure.reason", "configuration");
+      expect(await readdir(directory)).toEqual([]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });
-
-  test.each([
-    {
-      name: "missing flag",
-      args: [
-        "setup",
-        "--owner-id",
-        "200",
-        "--guild-id",
-        "300",
-        "--bot-token",
-        "replacement-secret",
-      ],
-    },
-    {
-      name: "missing value",
-      args: [
-        "setup",
-        "--owner-id",
-        "200",
-        "--guild-id",
-        "300",
-        "--home-channel-id",
-        "400",
-        "--bot-token",
-      ],
-    },
-    { name: "duplicate flag", extra: ["--owner-id", "500"] },
-    { name: "unknown flag", extra: ["--replacement-secret"] },
-    { name: "extra positional", extra: ["replacement-secret"] },
-    {
-      name: "invalid ID",
-      args: [
-        "setup",
-        "--owner-id",
-        "invalid",
-        "--guild-id",
-        "300",
-        "--home-channel-id",
-        "400",
-        "--bot-token",
-        "replacement-secret",
-      ],
-    },
-  ])(
-    "when setup receives $name, rejects it without changing saved settings or exposing values",
-    async ({ args, extra }) => {
-      const directory = await mkdtemp(join(tmpdir(), "poppet-discord-arguments-"));
-
-      try {
-        await Effect.runPromise(saveDiscordSettings(directory, settings));
-        const paths = [join(directory, "config.json"), join(directory, "channels/discord.json")];
-        const before = await Promise.all(paths.map((path) => readFile(path, "utf8")));
-
-        const result = await Effect.runPromise(
-          discord
-            .setup(
-              args ?? [
-                "setup",
-                "--owner-id",
-                "200",
-                "--guild-id",
-                "300",
-                "--home-channel-id",
-                "400",
-                "--bot-token",
-                "replacement-secret",
-                ...extra,
-              ],
-            )
-            .pipe(
-              Effect.provideService(GatewayEnvironment, { dataDirectory: directory }),
-              Effect.provideService(GatewayInput, noSecretInput),
-              Effect.result,
-            ),
-        );
-
-        expect(result).toHaveProperty("failure.reason", "configuration");
-        expect(JSON.stringify(result)).not.toContain("replacement-secret");
-        expect(await Promise.all(paths.map((path) => readFile(path, "utf8")))).toEqual(before);
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    },
-  );
-
-  test("when a gateway policy is saved and loaded, preserves other settings and uses only that policy", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "poppet-discord-policy-"));
-    const { token: _token, ...policy } = settings;
-
-    try {
-      await writeFile(join(directory, "config.json"), JSON.stringify({ model: "saved-model" }));
-      await Effect.runPromise(saveDiscordSettings(directory, settings));
-      const config = await readFile(join(directory, "config.json"), "utf8");
-      const credentials = await readFile(join(directory, "channels/discord.json"), "utf8");
-      expect(JSON.parse(config)).toEqual({ model: "saved-model", discord: policy });
-      expect(config).not.toContain("discord-secret");
-      expect(JSON.parse(credentials)).toEqual({ token: "discord-secret" });
-      expect(await Effect.runPromise(loadDiscordSettings(directory))).toEqual(settings);
-      expect(await readFile(join(directory, "config.json"), "utf8")).toBe(config);
-      expect(await readFile(join(directory, "channels/discord.json"), "utf8")).toBe(credentials);
-      await writeFile(join(directory, "config.json"), JSON.stringify({ model: "saved-model" }));
-      expect(await Effect.runPromise(loadDiscordSettings(directory))).toBeNull();
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
-  test("when configuration is invalid, preserves saved credentials", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "poppet-discord-save-failure-"));
-
-    try {
-      await Effect.runPromise(saveDiscordSettings(directory, settings));
-      const path = join(directory, "channels/discord.json");
-      const credentials = await readFile(path, "utf8");
-      await writeFile(join(directory, "config.json"), '{"unknown":true}');
-      await expect(
-        Effect.runPromise(
-          saveDiscordSettings(directory, {
-            ...settings,
-            token: Redacted.make("replacement-secret"),
-          }),
-        ),
-      ).rejects.toHaveProperty("reason", "configuration");
-      expect(await readFile(path, "utf8")).toBe(credentials);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
-  test.each(["", "token with spaces", "x".repeat(8193)])(
-    "when the Discord token is invalid in case %#, rejects setup before writing settings",
-    async (token) => {
-      const directory = await mkdtemp(join(tmpdir(), "poppet-discord-input-"));
-
-      try {
-        const result = await Effect.runPromise(
-          discord
-            .setup([
-              "setup",
-              "--owner-id",
-              "200",
-              "--guild-id",
-              "300",
-              "--home-channel-id",
-              "400",
-              "--bot-token",
-              token,
-            ])
-            .pipe(
-              Effect.provideService(GatewayEnvironment, { dataDirectory: directory }),
-              Effect.provideService(GatewayInput, noSecretInput),
-              Effect.result,
-            ),
-        );
-
-        expect(result).toHaveProperty("failure.reason", "configuration");
-        expect(await readdir(directory)).toEqual([]);
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    },
-  );
 
   test.each([
     { name: "malformed JSON", file: "channels/discord.json", contents: "discord-secret" },

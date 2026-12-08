@@ -7,6 +7,7 @@ import { Effect, Layer, Option, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { discordAdapterLayer } from "#src/adapter";
+import { incomingAttachments } from "#src/attachments";
 
 const user = { id: "100", username: "Poppet", discriminator: "0", avatar: null, bot: true };
 
@@ -602,5 +603,13 @@ describe("discordAdapterLayer", () => {
       ready.mockRestore();
       destroy.mockRestore();
     }
+  });
+
+  test("when a Discord message has files, keeps each file's ID, name, size, and CDN URL", () => {
+    const url = "https://cdn.discordapp.com/attachments/1/2/screen.png?ex=1";
+
+    expect(incomingAttachments([{ id: "800", name: "screen.png", size: 4, url }])).toEqual([
+      { id: "800", name: "screen.png", size: 4, ref: url },
+    ]);
   });
 });
