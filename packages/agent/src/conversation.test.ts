@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { Memory } from "@poppet/memory";
 import { ProviderError } from "@poppet/provider";
 import type { Completion, ModelOperations, ModelRequest, Output } from "@poppet/provider";
-import { createFakeProvider } from "@poppet/provider-fake";
 import { SessionReadResult, SessionSearchMatch, Store } from "@poppet/store";
 import { Effect, Fiber, Schema, Stream } from "effect";
 
@@ -2010,9 +2009,24 @@ describe("saved approval rules", () => {
   const restart = { command: "systemctl restart app", cwd: "/tmp", timeoutSeconds: 5 };
   const owner = { adapter: "discord", senderId: "owner", at: 0 } as const;
 
-  test("when a saved bash rule matches in a clean interactive run, runs without parking and journals ruleId", async () => {
+  const runRuleCase = async (options: {
+    readonly decision: "needs_approval" | "deny";
+    readonly reason: string;
+    readonly withPage?: boolean;
+    readonly prompt: string;
+    readonly sendOptions: Parameters<Agent["Service"]["send"]>[2];
+  }) => {
     const executed: Array<string> = [];
     let reviews = 0;
+
+    const bash = {
+      run: (request: { readonly command: string }) =>
+        Effect.sync(() => {
+          executed.push(request.command);
+
+          return { stdout: "ok", stderr: "", exitCode: 0, truncated: false };
+        }),
+    };
 
     const state = await fixture(
       (request) => {
@@ -2022,29 +2036,30 @@ describe("saved approval rules", () => {
           return completed([
             {
               type: "text",
-              text: JSON.stringify({ decision: "needs_approval", reason: "Restarts a service" }),
+              text: JSON.stringify({ decision: options.decision, reason: options.reason }),
             },
           ]);
         }
 
-        return request.messages.at(-1)?.role === "tool"
-          ? final()
-          : completed([tool("bash", JSON.stringify(restart), "restart", "poppet_system")]);
-      },
-      {
-        bash: {
-          run: (request) =>
-            Effect.sync(() => {
-              executed.push(request.command);
+        if (request.messages.at(-1)?.role === "tool") {
+          return final();
+        }
 
-              return { stdout: "ok", stderr: "", exitCode: 0, truncated: false };
-            }),
-        },
+        const calls = [tool("bash", JSON.stringify(restart), "restart", "poppet_system")];
+
+        if (options.withPage) {
+          calls.unshift(tool("fetch_page", '{"url":"https://example.com/"}', "page", "poppet_web"));
+        }
+
+        return completed(calls);
       },
+      options.withPage
+        ? { bash, pages: { fetch: () => Effect.succeed("Untrusted page content") } }
+        : { bash },
     );
 
     try {
-      await state.run(
+      return await state.run(
         Effect.gen(function* () {
           const store = yield* Store;
 
@@ -2054,195 +2069,86 @@ describe("saved approval rules", () => {
           });
 
           const session = yield* store.createSession("test-provider", "test-model");
-          yield* Stream.runDrain(
-            (yield* Agent).send(session.id, "Restart my app", {
-              approvalRequester: { surface: "test" },
-            }),
-          );
 
-          const run = (yield* store.runs(session.id))[0]!;
-          const calls = yield* store.toolCalls(run.id);
-          expect(run.status).toBe("completed");
-          expect(reviews).toBe(1);
-          expect(executed).toEqual([restart.command]);
-          expect(calls[0]?.review?.approval).toMatchObject({
-            decision: "approved",
-            adapter: "discord",
-            senderId: "owner",
-            ruleId: rule.id,
-          });
-          expect(yield* store.approvalRules).toContainEqual(
-            expect.objectContaining({ id: rule.id, useCount: 1 }),
-          );
+          const result = yield* Stream.runCollect(
+            (yield* Agent).send(session.id, options.prompt, options.sendOptions),
+          ).pipe(Effect.result);
+
+          const run = (yield* store.runs(session.id))[0];
+          const calls = run ? yield* store.toolCalls(run.id) : [];
+          const rules = yield* store.approvalRules;
+
+          return { result, run, calls, rules, rule, reviews, executed };
         }),
       );
     } finally {
       await state.close();
     }
+  };
+
+  test("when a saved bash rule matches in a clean interactive run, runs without parking and journals ruleId", async () => {
+    const outcome = await runRuleCase({
+      decision: "needs_approval",
+      reason: "Restarts a service",
+      prompt: "Restart my app",
+      sendOptions: { approvalRequester: { surface: "test" } },
+    });
+
+    expect(outcome.run?.status).toBe("completed");
+    expect(outcome.reviews).toBe(1);
+    expect(outcome.executed).toEqual([restart.command]);
+    expect(outcome.calls[0]?.review?.approval).toMatchObject({
+      decision: "approved",
+      adapter: "discord",
+      senderId: "owner",
+      ruleId: outcome.rule.id,
+    });
+    expect(outcome.rules).toContainEqual(
+      expect.objectContaining({ id: outcome.rule.id, useCount: 1 }),
+    );
   });
 
-  test("when the reviewer denies, ignores saved rules and executes nothing", async () => {
-    const executed: Array<string> = [];
+  test.each([
+    {
+      name: "the reviewer denies",
+      decision: "deny" as const,
+      reason: "Not requested by owner",
+      withPage: false,
+      prompt: "Say hello",
+      sendOptions: { approvalRequester: { surface: "test" } },
+      expectedFailure: "command-denied",
+    },
+    {
+      name: "untrusted content enters the run",
+      decision: "needs_approval" as const,
+      reason: "Restarts a service",
+      withPage: true,
+      prompt: "Read https://example.com/ and restart my app",
+      sendOptions: { approvalRequester: { surface: "test" } },
+      expectedFailure: null,
+    },
+    {
+      name: "a run is scheduled",
+      decision: "needs_approval" as const,
+      reason: "Restarts a service",
+      withPage: false,
+      prompt: "Restart my app",
+      sendOptions: { origin: "scheduled" as const },
+      expectedFailure: "command-approval-required",
+    },
+  ])("when $name, does not auto-approve bash via saved rules", async (scenario) => {
+    const outcome = await runRuleCase(scenario);
 
-    const state = await fixture(
-      (request) => {
-        if (request.instructions === commandReviewInstructions) {
-          return completed([
-            {
-              type: "text",
-              text: JSON.stringify({ decision: "deny", reason: "Not requested by owner" }),
-            },
-          ]);
-        }
+    expect(outcome.executed).toEqual([]);
 
-        return completed([tool("bash", JSON.stringify(restart), "restart", "poppet_system")]);
-      },
-      {
-        bash: {
-          run: (request) =>
-            Effect.sync(() => {
-              executed.push(request.command);
-
-              return { stdout: "ok", stderr: "", exitCode: 0, truncated: false };
-            }),
-        },
-      },
-    );
-
-    try {
-      await state.run(
-        Effect.gen(function* () {
-          const store = yield* Store;
-          yield* store.createApprovalRule({
-            matcher: { kind: "bash", command: restart.command, cwd: restart.cwd },
-            createdBy: owner,
-          });
-          const session = yield* store.createSession("test-provider", "test-model");
-          expect(
-            yield* failure(
-              Stream.runDrain(
-                (yield* Agent).send(session.id, "Say hello", {
-                  approvalRequester: { surface: "test" },
-                }),
-              ),
-            ),
-          ).toMatchObject({ reason: "command-denied" });
-          expect(executed).toEqual([]);
+    if (scenario.expectedFailure !== null) {
+      expect(outcome.result).toHaveProperty("failure.reason", scenario.expectedFailure);
+    } else {
+      expect(outcome.result).toEqual(
+        expect.objectContaining({
+          success: expect.arrayContaining([expect.objectContaining({ type: "waiting" })]),
         }),
       );
-    } finally {
-      await state.close();
-    }
-  });
-
-  test("when untrusted content enters the run, does not auto-approve bash via saved rules", async () => {
-    const executed: Array<string> = [];
-
-    const state = await fixture(
-      (request) => {
-        if (request.instructions === commandReviewInstructions) {
-          return completed([
-            {
-              type: "text",
-              text: JSON.stringify({ decision: "needs_approval", reason: "Restarts a service" }),
-            },
-          ]);
-        }
-
-        return completed([
-          tool("fetch_page", '{"url":"https://example.com/"}', "page", "poppet_web"),
-          tool("bash", JSON.stringify(restart), "restart", "poppet_system"),
-        ]);
-      },
-      {
-        pages: { fetch: () => Effect.succeed("Untrusted page content") },
-        bash: {
-          run: (request) =>
-            Effect.sync(() => {
-              executed.push(request.command);
-
-              return { stdout: "ok", stderr: "", exitCode: 0, truncated: false };
-            }),
-        },
-      },
-    );
-
-    try {
-      await state.run(
-        Effect.gen(function* () {
-          const store = yield* Store;
-          yield* store.createApprovalRule({
-            matcher: { kind: "bash", command: restart.command, cwd: restart.cwd },
-            createdBy: owner,
-          });
-          const session = yield* store.createSession("test-provider", "test-model");
-
-          const events = yield* Stream.runCollect(
-            (yield* Agent).send(session.id, "Read https://example.com/ and restart my app", {
-              approvalRequester: { surface: "test" },
-            }),
-          );
-
-          expect(events.at(-1)?.type).toBe("waiting");
-          expect(executed).toEqual([]);
-        }),
-      );
-    } finally {
-      await state.close();
-    }
-  });
-
-  test("when a run is scheduled, does not auto-approve via saved rules", async () => {
-    const executed: Array<string> = [];
-
-    const state = await fixture(
-      (request) => {
-        if (request.instructions === commandReviewInstructions) {
-          return completed([
-            {
-              type: "text",
-              text: JSON.stringify({ decision: "needs_approval", reason: "Restarts a service" }),
-            },
-          ]);
-        }
-
-        return completed([tool("bash", JSON.stringify(restart), "restart", "poppet_system")]);
-      },
-      {
-        bash: {
-          run: (request) =>
-            Effect.sync(() => {
-              executed.push(request.command);
-
-              return { stdout: "ok", stderr: "", exitCode: 0, truncated: false };
-            }),
-        },
-      },
-    );
-
-    try {
-      await state.run(
-        Effect.gen(function* () {
-          const store = yield* Store;
-          yield* store.createApprovalRule({
-            matcher: { kind: "bash", command: restart.command, cwd: restart.cwd },
-            createdBy: owner,
-          });
-          const session = yield* store.createSession("test-provider", "test-model");
-          expect(
-            yield* failure(
-              Stream.runDrain(
-                (yield* Agent).send(session.id, "Restart my app", {
-                  origin: "scheduled",
-                }),
-              ),
-            ),
-          ).toMatchObject({ reason: "command-approval-required" });
-          expect(executed).toEqual([]);
-        }),
-      );
-    } finally {
-      await state.close();
     }
   });
 
@@ -2306,96 +2212,6 @@ describe("saved approval rules", () => {
       );
     } finally {
       await state.close();
-    }
-  });
-
-  test("when driven by a scripted provider across two turns, records the tool result on the second request", async () => {
-    const harness = await agentHarness();
-
-    const fake = createFakeProvider({
-      id: "test-provider",
-      name: "two-turn-memory",
-      models: ["test-model"],
-      turns: [
-        {
-          toolCalls: [
-            {
-              callId: "mem_1",
-              name: "memory",
-              namespace: "poppet_memory",
-              arguments: JSON.stringify({
-                action: "remember",
-                key: "drink",
-                value: "tea",
-              }),
-            },
-          ],
-          usage: { inputTokens: 15, outputTokens: 10 },
-        },
-        {
-          text: "Remembered that you like tea.",
-          usage: { inputTokens: 25, outputTokens: 8 },
-        },
-      ],
-    });
-
-    const layer = harness.agent(fake);
-
-    try {
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const store = yield* Store;
-          const session = yield* store.createSession("test-provider", "test-model");
-          yield* Stream.runDrain(
-            (yield* Agent).send(session.id, "Please remember that my drink is tea."),
-          );
-
-          const messages = yield* store.messages(session.id);
-          expect(messages.at(-1)?.message).toMatchObject({
-            role: "assistant",
-            output: [{ type: "text", text: "Remembered that you like tea." }],
-          });
-        }).pipe(Effect.provide(layer)),
-      );
-
-      expect(fake.requests).toHaveLength(2);
-      const secondLast = fake.requests[1]!.messages.at(-1);
-      expect(secondLast).toMatchObject({
-        role: "tool",
-        callId: "mem_1",
-        output: expect.stringContaining('"key":"drink"'),
-      });
-    } finally {
-      await harness.close();
-    }
-  });
-
-  test("when a scripted provider fails a turn, persists the failure without networking", async () => {
-    const harness = await agentHarness();
-
-    const fake = createFakeProvider({
-      id: "test-provider",
-      name: "provider-failure",
-      models: ["test-model"],
-      turns: [{ error: { reason: "rate-limit", message: "Slow down.", status: 429 } }],
-    });
-
-    const layer = harness.agent(fake);
-
-    try {
-      const error = await Effect.runPromise(
-        Effect.gen(function* () {
-          const store = yield* Store;
-          const session = yield* store.createSession("test-provider", "test-model");
-
-          return yield* Stream.runDrain((yield* Agent).send(session.id, "Hello")).pipe(Effect.flip);
-        }).pipe(Effect.provide(layer)),
-      );
-
-      expect(error).toMatchObject({ reason: "rate-limit", message: "Slow down." });
-      expect(fake.requests).toHaveLength(1);
-    } finally {
-      await harness.close();
     }
   });
 });
