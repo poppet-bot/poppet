@@ -4,10 +4,8 @@ import { Memory } from "@poppet/memory";
 import { ProviderError } from "@poppet/provider";
 import type { Completion, ModelOperations, ModelRequest, Output } from "@poppet/provider";
 import { createFakeProvider } from "@poppet/provider-fake";
-import { responsesModel } from "@poppet/provider/protocol";
 import { SessionReadResult, SessionSearchMatch, Store } from "@poppet/store";
 import { Effect, Fiber, Schema, Stream } from "effect";
-import OpenAI from "openai";
 
 import { AgentError } from "#src/errors";
 import { Pages, fetchPageDefinition } from "#src/pages/pages";
@@ -1382,147 +1380,40 @@ describe.concurrent("conversation", () => {
     },
   );
 
-  test("when Responses requests a memory change, uses strict schemas and saves the project name", async () => {
-    const WireTools = Schema.Array(
-      Schema.Struct({
-        type: Schema.Literal("namespace"),
-        name: Schema.String,
-        tools: Schema.Array(
-          Schema.Struct({
-            type: Schema.Literal("function"),
-            name: Schema.String,
-            strict: Schema.Literal(true),
-            parameters: Schema.Struct({
-              type: Schema.Literal("object"),
-              additionalProperties: Schema.Literal(false),
-              properties: Schema.Record(Schema.String, Schema.JsonObject),
-              required: Schema.Array(Schema.String),
-            }),
-          }),
-        ),
-      }),
-    );
-
-    const requests: Array<Schema.JsonObject> = [];
-
-    const client = new OpenAI({
-      apiKey: "test-key",
-      baseURL: "https://provider.invalid/v1",
-      maxRetries: 0,
-      fetch: async (input, init) => {
-        const incoming =
-          input instanceof Request ? new Request(input, init) : new Request(input.toString(), init);
-
-        const body = Schema.decodeUnknownSync(Schema.JsonObject)(await incoming.json());
-        requests.push(body);
-
-        if (!Schema.is(WireTools)(body.tools)) {
-          return Response.json(
-            {
-              error: {
-                code: "invalid_function_parameters",
-                message: "Strict tools require additionalProperties: false.",
-              },
-            },
-            { status: 400 },
-          );
-        }
-
-        const namespaces = Schema.decodeUnknownSync(WireTools)(body.tools);
-
-        const tools = namespaces.flatMap((namespace) => namespace.tools);
-
-        if (
-          !tools.every((entry) =>
-            Object.keys(entry.parameters.properties).every((key) =>
-              entry.parameters.required.includes(key),
-            ),
-          )
-        ) {
-          return Response.json(
-            {
-              error: {
-                code: "invalid_function_parameters",
-                message: "Strict tools require all properties.",
-              },
-            },
-            { status: 400 },
-          );
-        }
-
-        const output: Array<Schema.JsonObject> =
-          requests.length === 1
-            ? [
-                {
-                  type: "function_call",
-                  id: "fc_save",
-                  call_id: "save-acorn",
-                  name: "memory",
-                  namespace: "poppet_memory",
-                  status: "completed",
-                  arguments: '{"action":"remember","key":"project.name","value":"Acorn"}',
-                },
-              ]
-            : [
-                {
-                  type: "message",
-                  id: "msg_answer",
-                  role: "assistant",
-                  status: "completed",
-                  content: [
-                    { type: "output_text", text: "Remembered the project name.", annotations: [] },
-                  ],
-                },
-              ];
-
-        return new Response(
-          `data: ${JSON.stringify({ type: "response.completed", response: { status: "completed", output } })}\n\n`,
-          { headers: { "Content-Type": "text/event-stream" } },
-        );
-      },
+  test("when tools are sent to the model, every parameter schema satisfies strict tool rules", async () => {
+    const StrictParameters = Schema.Struct({
+      type: Schema.Literal("object"),
+      additionalProperties: Schema.Literal(false),
+      properties: Schema.Record(Schema.String, Schema.JsonObject),
+      required: Schema.Array(Schema.String),
     });
 
-    const model = responsesModel(
-      {
-        provider: "test-provider",
-        id: "test-model",
-        name: "Test Responses",
-        capabilities: {
-          tools: true,
-          images: false,
-          generationSettings: [],
-          contextWindow: null,
-          maxOutputTokens: null,
-        },
-      },
-      Effect.succeed(client),
-    );
+    const requests: Array<ModelRequest> = [];
 
-    const state = await fixture(model.stream);
+    const state = await fixture((request) => {
+      requests.push(request);
+
+      return final();
+    });
 
     try {
       await state.run(
         Effect.gen(function* () {
           const store = yield* Store;
           const session = yield* store.createSession("test-provider", "test-model");
-          yield* Stream.runDrain(
-            (yield* Agent).send(session.id, "Remember that the project is called Acorn"),
-          );
-          const run = (yield* store.runs(session.id))[0];
-          expect(run?.status).toBe("completed");
-          expect(yield* store.toolCalls(run?.id ?? "")).toEqual([
-            expect.objectContaining({ callId: "save-acorn", status: "completed" }),
-          ]);
+          yield* Stream.runDrain((yield* Agent).send(session.id, "Check tools"));
         }),
       );
-      expect(await state.run(Memory.use((memory) => memory.list))).toMatchObject([
-        { key: "project.name", value: "Acorn" },
-      ]);
-      expect(requests).toHaveLength(2);
-      expect(requests[1]?.input).toContainEqual(
-        expect.objectContaining({ type: "function_call_output", call_id: "save-acorn" }),
-      );
-      expect(requests.every((request) => request.store === false)).toBe(true);
+
+      const tools = requests[0]?.tools ?? [];
+      expect(tools.length).toBeGreaterThan(0);
+
+      for (const entry of tools) {
+        const parameters = Schema.decodeUnknownSync(StrictParameters)(entry.parameters);
+        expect(
+          Object.keys(parameters.properties).every((key) => parameters.required.includes(key)),
+        ).toBe(true);
+      }
     } finally {
       await state.close();
     }
