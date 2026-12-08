@@ -29,11 +29,10 @@
           "effect/sql",
           "effect/Terminal",
           "effect/reactivity",
-          "effect/ui",
           "@effect/platform-bun",
           "@effect/sql-sqlite-bun"
         ],
-        "allowedExperimentalApis": ["@effect/ui-opentui"],
+        "allowedExperimentalApis": ["effect/ui", "@effect/ui-opentui"],
         "diagnosticSeverity": {
           "floatingEffect": "error"
         }

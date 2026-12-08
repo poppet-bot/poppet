@@ -819,7 +819,7 @@ describe("ApprovalInbox", () => {
         expect(Locator.textOf(play.root.get(Locator.tag("summary")))).toContain("discord:thread");
         expect(Locator.textOf(play.root.get(Locator.tag("code")))).toBe("restart service");
 
-        yield* play.click(HtmlLocator.role("button", { name: "Deny" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Deny", hidden: true }));
 
         expect(decisions).toEqual([{ id: "request", decision: "denied" }]);
         expect(play.root.text()).toContain("No pending approvals.");

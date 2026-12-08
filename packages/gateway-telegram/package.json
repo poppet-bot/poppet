@@ -15,9 +15,9 @@
     "test": "bun --no-env-file ../../tools/testing/run.ts"
   },
   "dependencies": {
-    "@effect/chat-telegram": "4.2.0",
+    "@effect/chat-telegram": "4.2.1",
     "@poppet/gateway": "workspace:*",
     "@poppet/io": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   }
 }

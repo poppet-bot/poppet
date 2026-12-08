@@ -18,7 +18,7 @@
     "@poppet/config": "workspace:*",
     "@poppet/io": "workspace:*",
     "@poppet/store": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@poppet/provider": "workspace:*"
