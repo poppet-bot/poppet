@@ -1,13 +1,12 @@
-import { mkdir, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
 import { readProcessText } from "@poppet/io";
-import { Effect } from "effect";
+import type { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
 import type { WorkerAction, WorkerActionResult, WorkerLaunch, WorkerStatus } from "#src/contract";
-import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
-import { createServiceFile } from "#src/service-file";
+import { runWorkerManager } from "#src/lifecycle";
 import { linuxWorkerPaths as workerPaths } from "#src/service-paths";
 
 interface SystemctlRun {
@@ -151,15 +150,29 @@ export function manageWorker(
   configHome: string,
   systemctl: Systemctl = runSystemctl,
 ): Effect.Effect<WorkerStatus | string | null, WorkerError> {
-  const operation = Effect.tryPromise({
-    try: async (signal) => {
-      const paths = workerPaths(launch, configHome);
+  const paths = workerPaths(launch, configHome);
 
-      if (action === "logs") {
-        return await readWorkerLogs(paths.log);
-      }
+  const command = async (args: ReadonlyArray<string>) => {
+    const run = await systemctl(args);
 
-      const installed = (await regularFileInfo(paths.file)) !== null;
+    if (run.code !== 0) {
+      throw failure(
+        args,
+        run,
+        `Check worker status and worker logs. The service file is ${paths.file}.`,
+      );
+    }
+  };
+
+  return runWorkerManager(action, {
+    file: paths.file,
+    directory: paths.units,
+    logs: paths.logs,
+    log: paths.log,
+    fallbackMessage:
+      "Could not manage the background worker. Check that systemd is available and check its service file and log permissions.",
+    nullOnUnavailableStatus: true,
+    inspect: async (installed, signal) => {
       const inspectArgs = ["show", "--property=LoadState,ActiveState", paths.unit];
       const inspection = await systemctl(inspectArgs, signal);
 
@@ -174,93 +187,39 @@ export function manageWorker(
       const state = properties(inspection.stdout);
       const loaded = state.get("LoadState") === "loaded";
       const activeState = state.get("ActiveState") ?? "inactive";
-      const active = activeState !== "inactive" && activeState !== "failed";
 
-      if (action === "status") {
-        const status: WorkerStatus = { installed, active, file: paths.file, log: paths.log };
-
-        return status;
-      }
-
-      const command = async (args: ReadonlyArray<string>) => {
-        const run = await systemctl(args);
-
-        if (run.code !== 0) {
-          throw failure(
-            args,
-            run,
-            `Check worker status and worker logs. The service file is ${paths.file}.`,
-          );
-        }
+      return {
+        active: activeState !== "inactive" && activeState !== "failed",
+        beforeMutate:
+          installed &&
+          !loaded &&
+          (action === "start" || action === "restart" || action === "uninstall")
+            ? () => command(["daemon-reload"])
+            : undefined,
       };
-
-      if (
-        installed &&
-        !loaded &&
-        (action === "start" || action === "restart" || action === "uninstall")
-      ) {
+    },
+    serviceContents: () => workerUnit(launch),
+    stop: async (active) => {
+      if (active) {
+        await command(["stop", paths.unit]);
+      }
+    },
+    uninstall: async (installed, active) => {
+      if (installed) {
+        await command(["disable", "--now", paths.unit]);
+        await unlink(paths.file);
         await command(["daemon-reload"]);
+      } else if (active) {
+        await command(["stop", paths.unit]);
       }
-
-      if (action === "stop" || action === "uninstall") {
-        if (action === "uninstall" && installed) {
-          await command(["disable", "--now", paths.unit]);
-          await unlink(paths.file);
-          await command(["daemon-reload"]);
-        } else if (active) {
-          await command(["stop", paths.unit]);
-        }
-
-        return action === "stop"
-          ? "Worker stopped. It will start again at login; worker uninstall disables that."
-          : "Worker uninstalled. Tasks, results, credentials, and logs were retained.";
-      }
-
-      if (action === "install") {
-        if (installed) {
-          throw new WorkerError({
-            message:
-              "This worker is already installed. Uninstall it before changing its saved settings.",
-          });
-        }
-
-        const contents = workerUnit(launch);
-        await mkdir(paths.units, { recursive: true });
-        await prepareWorkerLog(paths.logs, paths.log);
-
-        await createServiceFile(paths.file, contents);
-
+    },
+    activate: async (activateAction) => {
+      if (activateAction === "install") {
         await command(["daemon-reload"]);
         await command(["enable", "--now", paths.unit]);
-      } else if (!installed) {
-        throw new WorkerError({ message: "Install the worker first with worker install." });
       } else {
-        await command([action === "restart" ? "restart" : "start", paths.unit]);
+        await command([activateAction === "restart" ? "restart" : "start", paths.unit]);
       }
-
-      if (action === "restart") {
-        return "Worker restarted. Check worker status for readiness.";
-      }
-
-      return "Worker started. It will run at login while this user is logged in. Check worker status for readiness.";
     },
-    catch: (cause) =>
-      cause instanceof WorkerError
-        ? cause
-        : new WorkerError({
-            message:
-              "Could not manage the background worker. Check that systemd is available and check its service file and log permissions.",
-          }),
   });
-
-  if (action === "status") {
-    return operation.pipe(
-      Effect.catchIf(
-        (error) => error.reason === "unavailable",
-        () => Effect.succeed(null),
-      ),
-    );
-  }
-
-  return action === "logs" ? operation : operation.pipe(Effect.uninterruptible);
 }

@@ -1,12 +1,11 @@
-import { mkdir, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Effect } from "effect";
+import type { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
 import type { WorkerAction, WorkerActionResult, WorkerLaunch, WorkerStatus } from "#src/contract";
-import { prepareWorkerLog, readWorkerLogs, regularFileInfo } from "#src/logs";
-import { createServiceFile } from "#src/service-file";
+import { runWorkerManager } from "#src/lifecycle";
 import { macOSWorkerPaths as workerPaths } from "#src/service-paths";
 
 const xmlText = (value: string) => {
@@ -87,17 +86,56 @@ export function manageWorker(
   home: string,
   launchctl: Launchctl = runLaunchctl,
 ): Effect.Effect<WorkerStatus | string | null, WorkerError> {
-  const operation = Effect.tryPromise({
-    try: async (signal) => {
-      const paths = workerPaths(launch, home);
+  const paths = workerPaths(launch, home);
+  const domain = `gui/${process.getuid?.()}`;
+  const target = `${domain}/${paths.label}`;
 
-      if (action === "logs") {
-        return await readWorkerLogs(paths.log);
+  const command = async (args: ReadonlyArray<string>) => {
+    const exitCode = await launchctl(args);
+
+    if (exitCode !== 0 && !(args[0] === "bootout" && exitCode === 113)) {
+      throw new WorkerError({
+        message: `launchctl ${args[0]} failed (exit ${exitCode}). Check worker status and worker logs. The service file is ${paths.plist}.`,
+      });
+    }
+  };
+
+  const bootoutAndWait = async (signal: AbortSignal) => {
+    await command(["bootout", target]);
+    const deadline = performance.now() + 35_000;
+
+    while (true) {
+      const removal = await launchctl(["print", target], signal);
+
+      if (removal === 113) {
+        break;
       }
 
-      const domain = `gui/${process.getuid?.()}`;
-      const target = `${domain}/${paths.label}`;
-      const installed = (await regularFileInfo(paths.plist)) !== null;
+      if (removal !== 0) {
+        throw new WorkerError({
+          message: `launchctl print failed (exit ${removal}) while waiting for the worker to stop. Its installed configuration was retained.`,
+        });
+      }
+
+      if (performance.now() >= deadline) {
+        throw new WorkerError({
+          message:
+            "Timed out waiting for launchd to remove the worker. Check worker status and worker logs before starting it again. Its installed configuration was retained.",
+        });
+      }
+
+      await Bun.sleep(100);
+    }
+  };
+
+  return runWorkerManager(action, {
+    file: paths.plist,
+    directory: join(home, "Library", "LaunchAgents"),
+    logs: paths.logs,
+    log: paths.log,
+    fallbackMessage:
+      "Could not manage the background worker. Check its service file and log permissions.",
+    inspect: async (_installed, signal) => {
       const inspection = await launchctl(["print", target], signal);
 
       if (inspection !== 0 && inspection !== 113) {
@@ -106,110 +144,33 @@ export function manageWorker(
         });
       }
 
-      const active = inspection === 0;
-
-      if (action === "status") {
-        const status: WorkerStatus = { installed, active, file: paths.plist, log: paths.log };
-
-        return status;
+      return { active: inspection === 0 };
+    },
+    serviceContents: () => workerPlist(launch, home),
+    stop: async (active, signal) => {
+      if (active) {
+        await bootoutAndWait(signal);
+      }
+    },
+    uninstall: async (installed, active, signal) => {
+      if (active) {
+        await bootoutAndWait(signal);
       }
 
-      const command = async (args: ReadonlyArray<string>) => {
-        const exitCode = await launchctl(args);
-
-        if (exitCode !== 0 && !(args[0] === "bootout" && exitCode === 113)) {
-          throw new WorkerError({
-            message: `launchctl ${args[0]} failed (exit ${exitCode}). Check worker status and worker logs. The service file is ${paths.plist}.`,
-          });
-        }
-      };
-
-      const bootoutAndWait = async () => {
-        await command(["bootout", target]);
-        const deadline = performance.now() + 35_000;
-
-        while (true) {
-          const removal = await launchctl(["print", target], signal);
-
-          if (removal === 113) {
-            break;
-          }
-
-          if (removal !== 0) {
-            throw new WorkerError({
-              message: `launchctl print failed (exit ${removal}) while waiting for the worker to stop. Its installed configuration was retained.`,
-            });
-          }
-
-          if (performance.now() >= deadline) {
-            throw new WorkerError({
-              message:
-                "Timed out waiting for launchd to remove the worker. Check worker status and worker logs before starting it again. Its installed configuration was retained.",
-            });
-          }
-
-          await Bun.sleep(100);
-        }
-      };
-
-      if (action === "stop" || action === "uninstall") {
-        if (active) {
-          await bootoutAndWait();
-        }
-
-        if (action === "uninstall" && installed) {
-          await unlink(paths.plist);
-        }
-
-        return action === "stop"
-          ? "Worker stopped. It will start again at login; worker uninstall disables that."
-          : "Worker uninstalled. Tasks, results, credentials, and logs were retained.";
+      if (installed) {
+        await unlink(paths.plist);
+      }
+    },
+    activate: async (activateAction, active, signal) => {
+      if ((activateAction === "restart" || activateAction === "install") && active) {
+        await bootoutAndWait(signal);
       }
 
-      if (action === "install") {
-        if (installed) {
-          throw new WorkerError({
-            message:
-              "This worker is already installed. Uninstall it before changing its saved settings.",
-          });
-        }
-
-        const contents = workerPlist(launch, home);
-        const directory = join(home, "Library", "LaunchAgents");
-        await mkdir(directory, { recursive: true });
-        await prepareWorkerLog(paths.logs, paths.log);
-
-        await createServiceFile(paths.plist, contents);
-      } else if (!installed) {
-        throw new WorkerError({ message: "Install the worker first with worker install." });
-      }
-
-      if ((action === "restart" || action === "install") && active) {
-        await bootoutAndWait();
-      }
-
-      if (!active || action === "restart" || action === "install") {
+      if (!active || activateAction === "restart" || activateAction === "install") {
         await command(["bootstrap", domain, paths.plist]);
       } else {
         await command(["kickstart", target]);
       }
-
-      if (action === "restart") {
-        return "Worker restarted. Check worker status for readiness.";
-      }
-
-      return "Worker started. It will run at login while this user is logged in. Check worker status for readiness.";
     },
-    catch: (cause) =>
-      cause instanceof WorkerError
-        ? cause
-        : new WorkerError({
-            message:
-              "Could not manage the background worker. Check its service file and log permissions.",
-          }),
   });
-
-  return action === "status" || action === "logs"
-    ? operation
-    : operation.pipe(Effect.uninterruptible);
 }
