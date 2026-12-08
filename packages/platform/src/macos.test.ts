@@ -482,4 +482,71 @@ describe("manageWorker", () => {
       await rm(home, { recursive: true, force: true });
     }
   });
+
+  test("when stop runs while launchd removal is pending, waits for bootout so a following start bootstraps", async () => {
+    const home = await mkdtemp(join(tmpdir(), "poppet-launchd-stop-wait-"));
+
+    const launch = {
+      dataDirectory: join(home, "data"),
+      executable: "/custom/poppet",
+      arguments: ["worker", "run"],
+      workingDirectory: home,
+      environment: new Map<string, string>(),
+    };
+
+    const calls: Array<ReadonlyArray<string>> = [];
+    let stopping = false;
+    let pending = 2;
+    let loaded = false;
+
+    const launchctl = async (args: ReadonlyArray<string>) => {
+      calls.push(args);
+
+      if (args[0] === "print") {
+        if (stopping) {
+          if (pending-- > 0) {
+            return 0;
+          }
+
+          stopping = false;
+          loaded = false;
+
+          return 113;
+        }
+
+        return loaded ? 0 : 113;
+      }
+
+      if (args[0] === "bootstrap") {
+        loaded = true;
+      }
+
+      if (args[0] === "bootout") {
+        stopping = true;
+      }
+
+      return 0;
+    };
+
+    try {
+      await Effect.runPromise(manageWorker("install", launch, home, launchctl));
+      calls.length = 0;
+
+      await Effect.runPromise(manageWorker("stop", launch, home, launchctl));
+      await Effect.runPromise(manageWorker("start", launch, home, launchctl));
+
+      expect(calls.map((args) => args[0])).toEqual([
+        "print",
+        "bootout",
+        "print",
+        "print",
+        "print",
+        "print",
+        "bootstrap",
+      ]);
+      expect(loaded).toBe(true);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
 });

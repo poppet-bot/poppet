@@ -124,9 +124,37 @@ export function manageWorker(
         }
       };
 
+      const bootoutAndWait = async () => {
+        await command(["bootout", target]);
+        const deadline = performance.now() + 35_000;
+
+        while (true) {
+          const removal = await launchctl(["print", target], signal);
+
+          if (removal === 113) {
+            break;
+          }
+
+          if (removal !== 0) {
+            throw new WorkerError({
+              message: `launchctl print failed (exit ${removal}) while waiting for the worker to stop. Its installed configuration was retained.`,
+            });
+          }
+
+          if (performance.now() >= deadline) {
+            throw new WorkerError({
+              message:
+                "Timed out waiting for launchd to remove the worker. Check worker status and worker logs before starting it again. Its installed configuration was retained.",
+            });
+          }
+
+          await Bun.sleep(100);
+        }
+      };
+
       if (action === "stop" || action === "uninstall") {
         if (active) {
-          await command(["bootout", target]);
+          await bootoutAndWait();
         }
 
         if (action === "uninstall" && installed) {
@@ -157,31 +185,7 @@ export function manageWorker(
       }
 
       if ((action === "restart" || action === "install") && active) {
-        await command(["bootout", target]);
-        const deadline = performance.now() + 35_000;
-
-        while (true) {
-          const removal = await launchctl(["print", target], signal);
-
-          if (removal === 113) {
-            break;
-          }
-
-          if (removal !== 0) {
-            throw new WorkerError({
-              message: `launchctl print failed (exit ${removal}) while waiting for the worker to stop. Its installed configuration was retained.`,
-            });
-          }
-
-          if (performance.now() >= deadline) {
-            throw new WorkerError({
-              message:
-                "Timed out waiting for launchd to remove the worker. Check worker status and worker logs before starting it again. Its installed configuration was retained.",
-            });
-          }
-
-          await Bun.sleep(100);
-        }
+        await bootoutAndWait();
       }
 
       if (!active || action === "restart" || action === "install") {
