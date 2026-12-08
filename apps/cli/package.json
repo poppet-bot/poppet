@@ -14,7 +14,7 @@
   "dependencies": {
     "@effect/platform-bun": "4.2.1",
     "@effect/ui-opentui": "4.2.1",
-    "@opentui/core": "0.9.13",
+    "@opentui/core": "0.9.17",
     "@poppet/agent": "workspace:*",
     "@poppet/api": "workspace:*",
     "@poppet/config": "workspace:*",
