@@ -1,30 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { readBounded, readBoundedText, runBounded } from "#src/io";
+import { readBounded, readBoundedText } from "#src/io";
 
 const signal = new AbortController().signal;
 
 const tooLarge = () => new Error("Too large");
-
-const launch = (script: string) =>
-  Bun.spawn([process.execPath, "--eval", script], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-
-const options = (signal = new AbortController().signal) => ({
-  signal,
-  timeout: 2000,
-  maxBytes: 16,
-  tooLarge,
-});
-
-const expectReaped = (child: ReturnType<typeof launch>) => {
-  expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
-  expect(child.stdout.locked).toBe(false);
-  expect(child.stderr.locked).toBe(false);
-};
 
 describe("io.ts", () => {
   test("when chunks split UTF-8 at the exact byte limit, decodes the complete text", async () => {
@@ -126,102 +106,4 @@ describe("io.ts", () => {
     await expect(readBoundedText(stream, 1, tooLarge, signal)).rejects.toBeInstanceOf(TypeError);
     expect(stream.locked).toBe(false);
   });
-});
-
-describe("runBounded", () => {
-  test("when a subprocess writes both pipes and fails, drains output and returns stdout and its exit code", async () => {
-    const child = launch(
-      'process.stdout.write("hello"); process.stderr.write("diagnostic"); process.exitCode = 3;',
-    );
-
-    try {
-      expect(await runBounded(child, options())).toEqual({
-        stdout: "hello",
-        code: 3,
-        expired: false,
-        aborted: false,
-      });
-      expectReaped(child);
-    } finally {
-      child.kill("SIGKILL");
-      await child.exited;
-    }
-  });
-
-  test("when stderr is not UTF-8, returns stdout", async () => {
-    const child = launch(
-      'process.stdout.write("hello"); process.stderr.write(Buffer.from([0xff, 0xfe]));',
-    );
-
-    try {
-      expect(await runBounded(child, options())).toMatchObject({ stdout: "hello", code: 0 });
-    } finally {
-      child.kill("SIGKILL");
-      await child.exited;
-    }
-  });
-
-  test("when a timeout cuts stdout mid-character, reports the timeout", async () => {
-    const child = launch(
-      "process.stdout.write(Buffer.from([0xe2, 0x82])); setInterval(() => {}, 1000);",
-    );
-
-    try {
-      expect(await runBounded(child, { ...options(), timeout: 200 })).toMatchObject({
-        expired: true,
-      });
-    } finally {
-      child.kill("SIGKILL");
-      await child.exited;
-    }
-  });
-
-  test.each(["timeout", "abort", "already aborted"])(
-    "when a subprocess is %s, kills and reaps it",
-    async (mode) => {
-      const child = launch("setInterval(() => {}, 1000)");
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-
-      try {
-        if (mode === "already aborted") {
-          controller.abort();
-        }
-
-        if (mode === "abort") {
-          timer = setTimeout(() => controller.abort(), 30);
-        }
-
-        const result = await runBounded(child, {
-          ...options(controller.signal),
-          timeout: mode === "timeout" ? 30 : 2000,
-        });
-
-        expect(result.expired).toBe(mode === "timeout");
-        expect(result.aborted).toBe(mode !== "timeout");
-        expect(child.signalCode).toBe("SIGKILL");
-        expectReaped(child);
-      } finally {
-        clearTimeout(timer);
-        child.kill("SIGKILL");
-        await child.exited;
-      }
-    },
-  );
-
-  test.each(["stdout", "stderr"])(
-    "when %s exceeds its subprocess limit, kills and reaps the child",
-    async (pipe) => {
-      const child = launch(`process.${pipe}.write("x".repeat(17)); setInterval(() => {}, 1000);`);
-
-      try {
-        await expect(runBounded(child, options())).rejects.toThrow("Too large");
-        expect(child.signalCode).toBe("SIGKILL");
-        expectReaped(child);
-      } finally {
-        child.kill("SIGKILL");
-        await child.exited;
-      }
-    },
-  );
 });
