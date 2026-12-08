@@ -3,20 +3,18 @@ import { isAbsolute } from "node:path";
 import { toolParameters } from "@poppet/provider";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
-import { Clock, Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 
-import { ParkRequest } from "#src/approvals/action-approval";
-import { BashReview, reviewAction } from "#src/approvals/action-review";
+import {
+  BashReview,
+  authorizeReviewedAction,
+  reviewAction,
+  reviewedFailures,
+} from "#src/approvals/action-review";
 import { deriveBashRule } from "#src/approvals/approval-rules";
-import { AgentError } from "#src/errors";
+import type { AgentError } from "#src/errors";
 import { ChatSettings } from "#src/settings";
-import type {
-  AgentTool,
-  FailurePolicy,
-  ReviewableCall,
-  ToolCall,
-  ToolContext,
-} from "#src/tools/agent-tool";
+import type { AgentTool, ReviewableCall, ToolCall, ToolContext } from "#src/tools/agent-tool";
 import { BoundedText, toolArguments } from "#src/tools/tool-schema";
 
 const Arguments = Schema.Struct({
@@ -169,72 +167,28 @@ const prepareBash = (
     return {
       approved: { execute: execute("owner") },
       authorize: (record) =>
-        Effect.gen(function* () {
-          const review: CommandReviewResult = yield* (
+        authorizeReviewedAction({
+          review:
             reviewer === null
               ? reviewCommand(model, run, ownerRequest, request)
-              : reviewer.review({ model, run, ownerRequest, request })
-          ).pipe(
-            Effect.tapError((error) => record({ decision: "unavailable", reason: error.message })),
-          );
-
-          yield* record(review);
-
-          if (review.decision === "deny") {
-            return yield* Effect.fail(
-              new AgentError({
-                reason: "command-denied",
-                message: `Command denied: ${review.reason}`,
-              }),
-            );
-          }
-
-          if (review.decision === "needs_approval") {
-            if (origin === "interactive" && !hasUntrustedContent()) {
-              const matcher = deriveBashRule(request.command, request.cwd);
-              const rule = matcher === null ? null : yield* matchApprovalRule(matcher);
-
-              if (rule !== null) {
-                yield* record({
-                  ...review,
-                  approval: {
-                    decision: "approved",
-                    adapter: rule.createdBy.adapter,
-                    senderId: rule.createdBy.senderId,
-                    at: yield* Clock.currentTimeMillis,
-                    ruleId: rule.id,
-                  },
-                });
-
-                return { execute: execute("owner") };
-              }
-            }
-
-            const approval = { kind: "bash" as const, ...request, reason: review.reason };
-
-            if (requester !== null) {
-              return yield* new ParkRequest({ approval });
-            }
-
-            return yield* Effect.fail(
-              new AgentError({
-                reason: "command-approval-required",
-                message: `Command needs approval: ${review.reason}. Nothing was executed. ${origin === "scheduled" ? "This occurrence has stopped." : "Retry in a messaging conversation that supports approvals."}`,
-              }),
-            );
-          }
-
-          return { execute: execute("reviewer") };
+              : reviewer.review({ model, run, ownerRequest, request }),
+          record,
+          denyReason: "command-denied",
+          denyMessage: (reason) => `Command denied: ${reason}`,
+          approvalReason: "command-approval-required",
+          approvalLabel: "Command",
+          origin,
+          hasUntrustedContent,
+          deriveRule: () => deriveBashRule(request.command, request.cwd),
+          matchApprovalRule,
+          buildApproval: (review) => ({ kind: "bash", ...request, reason: review.reason }),
+          requester,
+          execute,
         }),
     } satisfies ReviewableCall;
   });
 
-export const bashFailures: FailurePolicy = {
-  reported: new Set(),
-  uncertain: new Set(["agent:tool-uncertain"]),
-  otherwise: "fatal",
-  journalFatalReply: true,
-};
+export const bashFailures = reviewedFailures;
 
 export const bashTool = Effect.gen(function* () {
   const runner = Option.getOrNull(yield* Effect.serviceOption(Bash));

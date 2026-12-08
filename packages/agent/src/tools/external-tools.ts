@@ -1,9 +1,14 @@
 import type { Tool } from "@poppet/provider";
-import { Clock, Context, Effect, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 import type { Scope } from "effect";
 
-import { ParkRequest, escapedApprovalJSON } from "#src/approvals/action-approval";
-import { MCPReview, reviewAction } from "#src/approvals/action-review";
+import { escapedApprovalJSON } from "#src/approvals/action-approval";
+import {
+  MCPReview,
+  authorizeReviewedAction,
+  reviewAction,
+  reviewedFailures,
+} from "#src/approvals/action-review";
 import { deriveMCPRule } from "#src/approvals/approval-rules";
 import { AgentError } from "#src/errors";
 import type {
@@ -43,13 +48,6 @@ export const externalFailures: FailurePolicy = {
   reported: new Set(["agent:tool-reported"]),
   uncertain: new Set(),
   otherwise: "uncertain",
-};
-
-const reviewedFailures: FailurePolicy = {
-  reported: new Set(),
-  uncertain: new Set(["agent:tool-uncertain"]),
-  otherwise: "fatal",
-  journalFatalReply: true,
 };
 
 const mcpReviewInstructions = [
@@ -142,74 +140,38 @@ const prepareExternal = (entry: ExternalTool, call: ToolCall, context: ToolConte
             return yield* Effect.fail(new AgentError({ reason: "mcp-review", message: reason }));
           }
 
-          const result = yield* reviewAction(
-            context.model,
-            context.run,
-            mcpReviewInstructions,
-            JSON.stringify({
-              ownerRequest: context.text,
-              invocation,
-              serverToolDefinition: entry.definition.description,
-            }),
-            MCPReview,
-            "mcp-review",
-          ).pipe(
-            Effect.tapError((error) => record({ decision: "unavailable", reason: error.message })),
-          );
-
-          yield* record(result);
-
-          if (result.decision === "deny") {
-            return yield* Effect.fail(
-              new AgentError({
-                reason: "mcp-denied",
-                message: `MCP action denied: ${result.reason}. Nothing was executed.`,
+          return yield* authorizeReviewedAction({
+            review: reviewAction(
+              context.model,
+              context.run,
+              mcpReviewInstructions,
+              JSON.stringify({
+                ownerRequest: context.text,
+                invocation,
+                serverToolDefinition: entry.definition.description,
               }),
-            );
-          }
-
-          if (result.decision === "needs_approval") {
-            if (context.origin === "interactive" && !context.hasUntrustedContent()) {
-              const matcher = deriveMCPRule(entry.serverId, entry.toolName, review.origin);
-              const rule = matcher === null ? null : yield* context.matchApprovalRule(matcher);
-
-              if (rule !== null) {
-                yield* record({
-                  ...result,
-                  approval: {
-                    decision: "approved",
-                    adapter: rule.createdBy.adapter,
-                    senderId: rule.createdBy.senderId,
-                    at: yield* Clock.currentTimeMillis,
-                    ruleId: rule.id,
-                  },
-                });
-
-                return { execute: execute("owner") };
-              }
-            }
-
-            const approval = {
-              kind: "mcp" as const,
+              MCPReview,
+              "mcp-review",
+            ),
+            record,
+            denyReason: "mcp-denied",
+            denyMessage: (reason) => `MCP action denied: ${reason}. Nothing was executed.`,
+            approvalReason: "mcp-approval-required",
+            approvalLabel: "MCP action",
+            origin: context.origin,
+            hasUntrustedContent: context.hasUntrustedContent,
+            deriveRule: () => deriveMCPRule(entry.serverId, entry.toolName, review.origin),
+            matchApprovalRule: context.matchApprovalRule,
+            buildApproval: (result) => ({
+              kind: "mcp",
               invocation: exactInvocation,
-              target: result.target,
-              effects: result.effects,
+              target: result.decision === "needs_approval" ? result.target : "",
+              effects: result.decision === "needs_approval" ? result.effects : "",
               reason: result.reason,
-            };
-
-            if (context.approvalRequester !== null) {
-              return yield* new ParkRequest({ approval });
-            }
-
-            return yield* Effect.fail(
-              new AgentError({
-                reason: "mcp-approval-required",
-                message: `MCP action needs approval: ${result.reason}. Nothing was executed. ${context.origin === "scheduled" ? "This occurrence has stopped." : "Retry in a messaging conversation that supports approvals."}`,
-              }),
-            );
-          }
-
-          return { execute: execute("reviewer") };
+            }),
+            requester: context.approvalRequester,
+            execute,
+          });
         }),
     } satisfies ReviewableCall;
   });
