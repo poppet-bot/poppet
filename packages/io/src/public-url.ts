@@ -1,5 +1,9 @@
 import { Resolver } from "node:dns/promises";
+import { request as httpRequest } from "node:http";
+import type { ClientRequest, OutgoingHttpHeaders } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
 
 export const publicHttpURL = (value: string, forbidden: () => Error) => {
   const url = new URL(value);
@@ -103,4 +107,31 @@ export const resolveAddresses = async (hostname: string, signal: AbortSignal) =>
     signal.removeEventListener("abort", cancel);
     resolver.cancel();
   }
+};
+
+export const pinnedHttpRequest = (options: {
+  readonly url: URL;
+  readonly address: string;
+  readonly method?: string;
+  readonly headers: OutgoingHttpHeaders;
+  readonly signal: AbortSignal;
+  readonly maxHeaderSize?: number;
+}): ClientRequest => {
+  const hostname = urlHostname(options.url);
+  const request = options.url.protocol === "https:" ? httpsRequest : httpRequest;
+
+  return request({
+    protocol: options.url.protocol,
+    hostname: options.address,
+    port: options.url.port || undefined,
+    path: `${options.url.pathname}${options.url.search}`,
+    method: options.method ?? "GET",
+    headers: options.headers,
+    agent: false,
+    signal: options.signal,
+    maxHeaderSize: options.maxHeaderSize,
+    servername: isIP(hostname) ? "" : hostname,
+    rejectUnauthorized: true,
+    checkServerIdentity: (_name, certificate) => checkServerIdentity(hostname, certificate),
+  });
 };

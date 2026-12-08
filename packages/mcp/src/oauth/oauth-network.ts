@@ -1,9 +1,12 @@
-import { request } from "node:https";
-import { isIP } from "node:net";
-import { checkServerIdentity } from "node:tls";
-
 import type { FetchLike } from "@modelcontextprotocol/client";
-import { limit, timeoutSeconds, publicAddress, resolveAddresses, urlHostname } from "@poppet/io";
+import {
+  limit,
+  pinnedHttpRequest,
+  publicAddress,
+  resolveAddresses,
+  timeoutSeconds,
+  urlHostname,
+} from "@poppet/io";
 import { Effect, Schema } from "effect";
 
 import { boundedFetch } from "#src/transport";
@@ -74,19 +77,12 @@ const pinnedRequest = (url: URL, address: string, init: RequestInit, signal: Abo
       headers.set("content-type", "application/x-www-form-urlencoded");
     }
 
-    const hostname = urlHostname(url);
-
-    const pending = request({
-      hostname: address,
-      port: url.port || undefined,
-      path: url.pathname + url.search,
+    const pending = pinnedHttpRequest({
+      url,
+      address,
       method: init.method ?? "GET",
       headers: Object.fromEntries(headers),
-      agent: false,
       signal,
-      servername: isIP(hostname) ? "" : hostname,
-      rejectUnauthorized: true,
-      checkServerIdentity: (_name, certificate) => checkServerIdentity(hostname, certificate),
     });
 
     pending.on("error", reject);
