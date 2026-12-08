@@ -18,3 +18,4 @@ const settings = configuredGatewaySettings("slack", "Slack", SlackConfiguration,
 export const saveSlackSettings = settings.save;
 export const loadSlackSettings = settings.load;
 export const removeSlackSettings = settings.remove;
+export const slackSettingsLoader = settings.loader;

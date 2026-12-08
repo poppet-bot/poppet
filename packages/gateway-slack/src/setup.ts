@@ -1,7 +1,14 @@
 import { SlackConfiguration, readConfigFile } from "@poppet/config";
 import { promptSecret } from "@poppet/credentials/input";
-import { GatewayEnvironment, GatewayError, pickSetupId, recoverSetupCheck } from "@poppet/gateway";
-import type { GatewayPromptSetup } from "@poppet/gateway";
+import {
+  GatewayEnvironment,
+  GatewayError,
+  loadSavedForSetup,
+  makePromptSetup,
+  pickSetupId,
+  promptValidatedId,
+  recoverSetupCheck,
+} from "@poppet/gateway";
 import type { Redacted } from "effect";
 import { Console, Effect, Result, Schema } from "effect";
 import { Prompt } from "effect/cli";
@@ -14,12 +21,7 @@ const id = (
   value: string | undefined,
   schema: typeof SlackConfiguration.fields.ownerId,
   hint: string,
-) =>
-  Prompt.String({
-    message,
-    default: value ?? "",
-    validate: (input) => (Schema.is(schema)(input) ? Effect.succeed(input) : Effect.fail(hint)),
-  });
+) => promptValidatedId(message, value, Schema.is(schema), hint);
 
 const check = (bot: Redacted.Redacted<string>, app: Redacted.Redacted<string>) =>
   Effect.all({
@@ -29,14 +31,7 @@ const check = (bot: Redacted.Redacted<string>, app: Redacted.Redacted<string>) =
 
 const prompt = Effect.gen(function* () {
   const { dataDirectory } = yield* GatewayEnvironment;
-
-  const saved = yield* loadSlackSettings(dataDirectory).pipe(
-    Effect.catch(() =>
-      Console.log("Setup cannot read the saved Slack settings and will replace them.").pipe(
-        Effect.as(null),
-      ),
-    ),
-  );
+  const saved = yield* loadSavedForSetup("Slack", loadSlackSettings(dataDirectory));
 
   const { file } = yield* readConfigFile(dataDirectory).pipe(
     Effect.mapError(
@@ -174,15 +169,10 @@ const prompt = Effect.gen(function* () {
   };
 });
 
-export const promptSlackSetup = {
-  configured: GatewayEnvironment.use(({ dataDirectory }) =>
-    loadSlackSettings(dataDirectory).pipe(Effect.map((saved) => saved !== null)),
-  ),
+export const promptSlackSetup = makePromptSetup({
+  load: loadSlackSettings,
+  remove: removeSlackSettings,
   prompt,
-  remove: GatewayEnvironment.use(({ dataDirectory }) =>
-    removeSlackSettings(dataDirectory).pipe(
-      Effect.as("Removed Slack settings and tokens. Restart the worker to disconnect Slack."),
-    ),
-  ),
+  removedMessage: "Removed Slack settings and tokens. Restart the worker to disconnect Slack.",
   firstMessage: "Mention the bot in a channel to start a thread",
-} satisfies GatewayPromptSetup;
+});

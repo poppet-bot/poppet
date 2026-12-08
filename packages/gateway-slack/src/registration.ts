@@ -1,8 +1,8 @@
 import { GatewayEnvironment, GatewayError, GatewayInput, parseSetupFlags } from "@poppet/gateway";
 import type { GatewayRegistration } from "@poppet/gateway";
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 
-import { SlackSettings, loadSlackSettings, saveSlackSettings } from "#src/settings";
+import { SlackSettings, saveSlackSettings, slackSettingsLoader } from "#src/settings";
 import { promptSlackSetup } from "#src/setup";
 
 const setupHelp =
@@ -62,24 +62,7 @@ export const slack = {
 
       return "Slack settings saved. Restart the worker to apply them. Only the configured owner can invoke Poppet; channel members can read its replies.";
     }),
-  load: Effect.gen(function* () {
-    const { dataDirectory } = yield* GatewayEnvironment;
-    const settings = yield* loadSlackSettings(dataDirectory);
-
-    if (settings === null) {
-      return null;
-    }
-
-    return Layer.unwrap(
-      Effect.tryPromise({
-        try: () =>
-          import("#src/adapter").then(({ slackAdapterLayer }) => slackAdapterLayer(settings)),
-        catch: () =>
-          new GatewayError({
-            reason: "configuration",
-            message: "Cannot load Slack gateway adapter.",
-          }),
-      }),
-    );
-  }),
+  load: slackSettingsLoader((settings) =>
+    import("#src/adapter").then(({ slackAdapterLayer }) => slackAdapterLayer(settings)),
+  ),
 } satisfies GatewayRegistration;

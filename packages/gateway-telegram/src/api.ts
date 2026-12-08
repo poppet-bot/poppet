@@ -6,14 +6,7 @@ const User = Schema.Struct({
   username: Schema.optionalKey(Schema.String),
 });
 
-const Entity = Schema.Struct({
-  type: Schema.String,
-  offset: Schema.Number,
-  length: Schema.Number,
-  user: Schema.optionalKey(User),
-});
-
-const messageFields = {
+const Message = Schema.Struct({
   message_id: Schema.Number,
   message_thread_id: Schema.optionalKey(Schema.Number),
   is_topic_message: Schema.optionalKey(Schema.Boolean),
@@ -23,22 +16,7 @@ const messageFields = {
     is_forum: Schema.optionalKey(Schema.Boolean),
   }),
   from: Schema.optionalKey(User),
-  sender_chat: Schema.optionalKey(Schema.Struct({ id: Schema.Number })),
-  via_bot: Schema.optionalKey(User),
-  text: Schema.optionalKey(Schema.String),
-  entities: Schema.optionalKey(Schema.Array(Entity)),
-  forum_topic_created: Schema.optionalKey(Schema.Struct({ name: Schema.String })),
-  forum_topic_edited: Schema.optionalKey(
-    Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
-  ),
-};
-
-export const Message = Schema.Struct({
-  ...messageFields,
-  reply_to_message: Schema.optionalKey(Schema.Struct(messageFields)),
 });
-
-export type Message = typeof Message.Type;
 
 export const CallbackQuery = Schema.Struct({
   id: Schema.String,

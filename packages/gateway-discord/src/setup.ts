@@ -1,34 +1,30 @@
 import { DiscordConfiguration, readConfigFile } from "@poppet/config";
 import { promptSecret } from "@poppet/credentials/input";
-import { GatewayEnvironment, GatewayError, pickSetupId, recoverSetupCheck } from "@poppet/gateway";
-import type { GatewayPromptSetup } from "@poppet/gateway";
-import type { Redacted } from "effect";
+import {
+  GatewayEnvironment,
+  GatewayError,
+  loadSavedForSetup,
+  makePromptSetup,
+  pickSetupId,
+  promptCheckedSecret,
+  promptValidatedId,
+} from "@poppet/gateway";
 import { Console, Effect, Result, Schema } from "effect";
-import { Prompt } from "effect/cli";
 
 import { discordProbe } from "#src/probe";
 import { loadDiscordSettings, removeDiscordSettings, saveDiscordSettings } from "#src/settings";
 
 const id = (message: string, value: string | undefined) =>
-  Prompt.String({
+  promptValidatedId(
     message,
-    default: value ?? "",
-    validate: (input) =>
-      Schema.is(DiscordConfiguration.fields.ownerId)(input)
-        ? Effect.succeed(input)
-        : Effect.fail("Enter a numeric Discord ID, up to 20 digits."),
-  });
+    value,
+    Schema.is(DiscordConfiguration.fields.ownerId),
+    "Enter a numeric Discord ID, up to 20 digits.",
+  );
 
 const prompt = Effect.gen(function* () {
   const { dataDirectory } = yield* GatewayEnvironment;
-
-  const saved = yield* loadDiscordSettings(dataDirectory).pipe(
-    Effect.catch(() =>
-      Console.log("Setup cannot read the saved Discord settings and will replace them.").pipe(
-        Effect.as(null),
-      ),
-    ),
-  );
+  const saved = yield* loadSavedForSetup("Discord", loadDiscordSettings(dataDirectory));
 
   const { file } = yield* readConfigFile(dataDirectory).pipe(
     Effect.mapError(
@@ -51,44 +47,25 @@ const prompt = Effect.gen(function* () {
     ].join("\n"),
   );
 
-  let replaceToken =
-    saved === null ||
-    (yield* Prompt.Confirm({ message: "Replace the saved bot token?", initial: false }));
+  const credential = yield* promptCheckedSecret({
+    label: "Discord",
+    saved: saved?.token ?? null,
+    replaceMessage: "Replace the saved bot token?",
+    uncheckedMessage:
+      "Setup will save the token unchecked; run poppet doctor once the worker is running.",
+    promptSecret: promptSecret(
+      "Discord bot token (Developer Portal > your app > Bot > Reset Token)",
+      "Enter a nonempty bot token without whitespace, up to 8192 characters.",
+    ),
+    check: (candidate) => discordProbe(candidate).bot,
+  });
 
-  const promptToken = promptSecret(
-    "Discord bot token (Developer Portal > your app > Bot > Reset Token)",
-    "Enter a nonempty bot token without whitespace, up to 8192 characters.",
-  );
-
-  let token: Redacted.Redacted<string> =
-    replaceToken || saved === null ? yield* promptToken : saved.token;
-
-  let bot: Result.Result<{ readonly id: string; readonly username: string }, GatewayError> =
-    yield* discordProbe(token).bot.pipe(Effect.result);
-
-  while (Result.isFailure(bot)) {
-    yield* Console.log(bot.failure.message);
-    const next = yield* recoverSetupCheck("Discord");
-
-    if (next === "skip") {
-      return null;
-    }
-
-    if (next === "continue") {
-      yield* Console.log(
-        "Setup will save the token unchecked; run poppet doctor once the worker is running.",
-      );
-
-      break;
-    }
-
-    replaceToken = true;
-    token = yield* promptToken;
-    bot = yield* discordProbe(token).bot.pipe(Effect.result);
+  if (credential === null) {
+    return null;
   }
 
+  const { secret: token, replaced: replaceToken, checked: account } = credential;
   const probe = discordProbe(token);
-  const account = Result.isSuccess(bot) ? bot.success : null;
   const checked = account !== null;
 
   const found = <A>(lookup: Effect.Effect<A, GatewayError>, empty: A) =>
@@ -154,15 +131,10 @@ const prompt = Effect.gen(function* () {
   };
 });
 
-export const promptDiscordSetup = {
-  configured: GatewayEnvironment.use(({ dataDirectory }) =>
-    loadDiscordSettings(dataDirectory).pipe(Effect.map((saved) => saved !== null)),
-  ),
+export const promptDiscordSetup = makePromptSetup({
+  load: loadDiscordSettings,
+  remove: removeDiscordSettings,
   prompt,
-  remove: GatewayEnvironment.use(({ dataDirectory }) =>
-    removeDiscordSettings(dataDirectory).pipe(
-      Effect.as("Removed Discord settings and tokens. Restart the worker to disconnect Discord."),
-    ),
-  ),
+  removedMessage: "Removed Discord settings and tokens. Restart the worker to disconnect Discord.",
   firstMessage: "Mention the bot in a channel to start a thread",
-} satisfies GatewayPromptSetup;
+});

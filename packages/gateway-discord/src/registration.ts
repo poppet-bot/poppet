@@ -1,8 +1,8 @@
 import { GatewayEnvironment, GatewayError, GatewayInput, parseSetupFlags } from "@poppet/gateway";
 import type { GatewayRegistration } from "@poppet/gateway";
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 
-import { DiscordSettings, loadDiscordSettings, saveDiscordSettings } from "#src/settings";
+import { DiscordSettings, discordSettingsLoader, saveDiscordSettings } from "#src/settings";
 import { promptDiscordSetup } from "#src/setup";
 
 const setupHelp =
@@ -46,24 +46,7 @@ export const discord = {
 
       return "Discord settings saved. Restart the worker to apply them. Only the configured owner can invoke Poppet; channel members can read its replies.";
     }),
-  load: Effect.gen(function* () {
-    const { dataDirectory } = yield* GatewayEnvironment;
-    const settings = yield* loadDiscordSettings(dataDirectory);
-
-    if (settings === null) {
-      return null;
-    }
-
-    return Layer.unwrap(
-      Effect.tryPromise({
-        try: () =>
-          import("#src/adapter").then(({ discordAdapterLayer }) => discordAdapterLayer(settings)),
-        catch: () =>
-          new GatewayError({
-            reason: "configuration",
-            message: "Cannot load Discord gateway adapter.",
-          }),
-      }),
-    );
-  }),
+  load: discordSettingsLoader((settings) =>
+    import("#src/adapter").then(({ discordAdapterLayer }) => discordAdapterLayer(settings)),
+  ),
 } satisfies GatewayRegistration;

@@ -38,4 +38,13 @@ export {
 
 export { boundedAttachment } from "#src/attachments";
 
-export { parseSetupFlags, pickSetupId, recoverSetupCheck } from "#src/setup";
+export {
+  loadSavedForSetup,
+  makePromptSetup,
+  parseSetupFlags,
+  pickSetupId,
+  probeJson,
+  promptCheckedSecret,
+  promptValidatedId,
+  recoverSetupCheck,
+} from "#src/setup";

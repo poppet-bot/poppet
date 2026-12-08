@@ -17,3 +17,4 @@ const settings = configuredGatewaySettings("discord", "Discord", DiscordConfigur
 export const saveDiscordSettings = settings.save;
 export const loadDiscordSettings = settings.load;
 export const removeDiscordSettings = settings.remove;
+export const discordSettingsLoader = settings.loader;
