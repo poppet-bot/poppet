@@ -16,7 +16,7 @@
     "test": "bun --no-env-file ../../tools/testing/run.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@poppet/credentials": "workspace:*",
     "@poppet/io": "workspace:*",
     "@poppet/provider": "workspace:*",
