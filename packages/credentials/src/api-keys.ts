@@ -16,14 +16,10 @@ import type {
   ProviderRegistration,
 } from "@poppet/provider";
 import type { Redacted } from "effect";
-import { Config, Context, Effect, Layer, Option, Schedule, Schema } from "effect";
+import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { readCredentialFile } from "#src/inspection";
-
-export { readCredentialFile } from "#src/inspection";
-
-import { OwnerLockError } from "#src/lock";
-import { protectedFiles } from "#src/records";
+import { protectedJsonStore } from "#src/json-store";
 
 export const ApiKey = Schema.RedactedFromValue(
   Schema.NonEmptyString.check(Schema.isPattern(/^\S{1,8192}$/)),
@@ -44,9 +40,13 @@ export class ApiKeyStore extends Context.Service<ApiKeyStore, StoreOperations>()
   "poppet/ApiKeyStore",
 ) {}
 
-const SavedKey = Schema.fromJsonString(
-  Schema.Struct({ version: Schema.Literal(1), provider: ProviderId, key: ApiKey }),
-);
+const SavedKeyRecord = Schema.Struct({
+  version: Schema.Literal(1),
+  provider: ProviderId,
+  key: ApiKey,
+});
+
+const SavedKey = Schema.fromJsonString(SavedKeyRecord);
 
 const storageError = (provider: ProviderId) =>
   new ProviderError({
@@ -72,58 +72,23 @@ export const ApiKeyStoreLive = Layer.effect(
   ApiKeyStore,
   Effect.gen(function* () {
     const config = yield* ProviderEnvironment;
-    const files = protectedFiles(join(config.dataDirectory, "auth"), storageError, 65_536);
 
-    const checked = (provider: ProviderId) =>
-      Schema.decodeUnknownEffect(ProviderId)(provider).pipe(
-        Effect.mapError(() => storageError(provider)),
-      );
+    const store = protectedJsonStore({
+      directory: join(config.dataDirectory, "auth"),
+      maxBytes: 65_536,
+      nameSchema: ProviderId,
+      valueSchema: SavedKeyRecord,
+      ownerOf: (saved) => saved.provider,
+      failure: storageError,
+      lockRetry: { delay: "20 millis", times: 10 },
+    });
 
-    const replace = (provider: ProviderId, contents: string | null) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* checked(provider);
-          yield* files.lock(provider).pipe(
-            Effect.retry({
-              while: (error) => error instanceof OwnerLockError && error.reason === "busy",
-              schedule: Schedule.spaced("20 millis"),
-              times: 10,
-            }),
-            Effect.mapError(() => storageError(provider)),
-          );
-          yield* files.write(provider, contents).pipe(Effect.uninterruptible);
-        }),
-      );
-
-    const read = (provider: ProviderId) =>
-      Effect.gen(function* () {
-        yield* checked(provider);
-        const contents = yield* files.read(provider);
-
-        if (contents === null) {
-          return null;
-        }
-
-        const saved = yield* Schema.decodeUnknownEffect(SavedKey, { onExcessProperty: "error" })(
-          contents,
-        ).pipe(Effect.mapError(() => storageError(provider)));
-
-        if (saved.provider !== provider) {
-          return yield* Effect.fail(storageError(provider));
-        }
-
-        return saved.key;
-      });
-
-    const write = (provider: ProviderId, key: Redacted.Redacted<string>) =>
-      Schema.encodeEffect(SavedKey)({ version: 1, provider, key }).pipe(
-        Effect.mapError(() => storageError(provider)),
-        Effect.flatMap((contents) => replace(provider, contents)),
-      );
-
-    const remove = (provider: ProviderId) => replace(provider, null);
-
-    return { read, write, remove } satisfies StoreOperations;
+    return {
+      read: (provider) =>
+        store.read(provider).pipe(Effect.map((saved) => (saved === null ? null : saved.key))),
+      write: (provider, key) => store.replace(provider, { version: 1, provider, key }),
+      remove: (provider) => store.replace(provider, null),
+    } satisfies StoreOperations;
   }),
 );
 

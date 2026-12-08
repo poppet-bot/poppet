@@ -6,36 +6,37 @@ import {
   unlinkIfPresent,
   writeFileAtomic,
 } from "@poppet/io";
-import { Data, Effect, Schedule, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 
-import { acquireOwnerLock, OwnerLockError } from "#src/lock";
+import { protectedJsonStore } from "#src/json-store";
+import { acquireOwnerLock } from "#src/lock";
 
 export class RecordStoreError extends Data.TaggedError("RecordStoreError")<{
   readonly message: string;
 }> {}
 
-export const protectedFiles = <E>(
+export const protectedFiles = <E, Name extends string = string>(
   directory: string,
-  failure: (name: string) => E,
+  failure: (name: Name) => E,
   maxBytes = Infinity,
 ) => {
-  const path = (name: string) => join(directory, `${name}.json`);
+  const path = (name: Name) => join(directory, `${name}.json`);
 
-  const attempt = <A>(name: string, run: () => Promise<A>) =>
+  const attempt = <A>(name: Name, run: () => Promise<A>) =>
     Effect.tryPromise({ try: run, catch: () => failure(name) });
 
   return {
-    read: (name: string) =>
+    read: (name: Name) =>
       attempt(name, async () =>
         (await ensurePrivateDirectory(directory, { create: false, strict: true }))
           ? readProtectedFile(path(name), { maxBytes, privateOnly: true })
           : null,
       ),
-    lock: (name: string) =>
+    lock: (name: Name) =>
       attempt(name, () => ensurePrivateDirectory(directory)).pipe(
         Effect.andThen(acquireOwnerLock(join(directory, `${name}.lock`))),
       ),
-    write: (name: string, contents: string | null) =>
+    write: (name: Name, contents: string | null) =>
       attempt(name, () =>
         contents === null ? unlinkIfPresent(path(name)) : writeFileAtomic(path(name), contents),
       ),
@@ -48,66 +49,31 @@ const failure = (name: string) =>
 const RecordName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,79}$/));
 
 export const makeRecordStore = (dataDirectory: string) => {
-  const files = protectedFiles(join(dataDirectory, "auth"), failure, 65_536);
+  const store = protectedJsonStore({
+    directory: join(dataDirectory, "auth"),
+    maxBytes: 65_536,
+    nameSchema: RecordName,
+    valueSchema: Schema.Struct({ version: Schema.Literal(1), name: RecordName, data: Schema.Json }),
+    ownerOf: (saved) => saved.name,
+    failure,
+    lockRetry: { delay: "50 millis", times: 100 },
+  });
 
-  const Saved = Schema.fromJsonString(
-    Schema.Struct({ version: Schema.Literal(1), name: RecordName, data: Schema.Json }),
-  );
-
-  const checked = (name: string) =>
-    Schema.decodeUnknownEffect(RecordName)(name).pipe(Effect.mapError(() => failure(name)));
-
-  const load = (name: string) =>
-    Effect.gen(function* () {
-      const contents = yield* files.read(name);
-
-      if (contents === null) {
-        return null;
-      }
-
-      const saved = yield* Schema.decodeUnknownEffect(Saved, { onExcessProperty: "error" })(
-        contents,
-      ).pipe(Effect.mapError(() => failure(name)));
-
-      if (saved.name !== name) {
-        return yield* Effect.fail(failure(name));
-      }
-
-      return saved.data;
-    });
-
-  const read = (name: string) => checked(name).pipe(Effect.andThen(load(name)));
-
-  const update = <E, R>(
-    name: string,
-    change: (current: Schema.Json | null) => Effect.Effect<Schema.Json | null, E, R>,
-  ) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* checked(name);
-        yield* files.lock(name).pipe(
-          Effect.retry({
-            while: (error) => error instanceof OwnerLockError && error.reason === "busy",
-            schedule: Schedule.spaced("50 millis"),
-            times: 100,
-          }),
-          Effect.mapError(() => failure(name)),
-        );
-
-        const next = yield* change(yield* load(name));
-
-        const contents =
-          next === null
-            ? null
-            : yield* Schema.encodeEffect(Saved)({ version: 1, name, data: next }).pipe(
-                Effect.mapError(() => failure(name)),
-              );
-
-        yield* files.write(name, contents).pipe(Effect.uninterruptible);
-
-        return next;
-      }),
-    );
-
-  return { read, update };
+  return {
+    read: (name: string) =>
+      store.read(name).pipe(Effect.map((saved) => (saved === null ? null : saved.data))),
+    update: <E, R>(
+      name: string,
+      change: (current: Schema.Json | null) => Effect.Effect<Schema.Json | null, E, R>,
+    ) =>
+      store
+        .update(name, (current) =>
+          change(current === null ? null : current.data).pipe(
+            Effect.map((next) =>
+              next === null ? null : { version: 1 as const, name, data: next },
+            ),
+          ),
+        )
+        .pipe(Effect.map((saved) => (saved === null ? null : saved.data))),
+  };
 };
