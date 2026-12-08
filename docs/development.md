@@ -130,31 +130,6 @@ CLI, web chat, and gateway conversations against a real worker and SQLite store
 without including the fake provider in the shipped CLI. Storage tests use
 temporary SQLite databases.
 
-### Recorded provider stream fixtures
-
-Sanitized SSE recordings live under
-`packages/provider-openai/src/test/fixtures/recordings/`. Normal test runs only
-read committed fixtures and replay them offline through the local wire server in
-`packages/provider-openai/src/test/fixtures/wire.ts`. Live capture is opt-in and
-requires an explicit developer invocation with a synthetic prompt:
-
-```sh
-OPENAI_API_KEY=<key> bun packages/provider-openai/scripts/capture-fixture.ts \
-  --protocol responses \
-  --model gpt-5.4-mini \
-  --out packages/provider-openai/src/test/fixtures/recordings/responses-tool-call.json
-```
-
-Before committing a refreshed fixture:
-
-1. Inspect the JSON diff and verify only allowlisted headers (`content-type`,
-   `cache-control`) are present.
-2. Confirm no API keys, bearer tokens, cookies, email addresses, organization
-   IDs, or raw encrypted continuation blobs appear anywhere in the file.
-3. Confirm IDs and tool-call references use stable `*_fixture_*` placeholders
-   and that `bun run test packages/provider-openai/src/test/fixtures/recording.test.ts`
-   passes offline.
-
 ## Store migrations
 
 Each package owns its tables and its `PackageSchema`. To change a schema, append
