@@ -18,7 +18,13 @@ import type {
   Output,
   ProviderId,
 } from "@poppet/provider";
-import { modelStream, remoteFailure, userParts } from "@poppet/provider/protocol";
+import {
+  modelStream,
+  remoteFailure,
+  userParts,
+  wireToolName,
+  wireToolNames,
+} from "@poppet/provider/protocol";
 import type { Redacted } from "effect";
 import { Effect, Option, Redacted as RedactedValue, Schema } from "effect";
 
@@ -196,24 +202,9 @@ export const keyHeaders = (key: Redacted.Redacted<string>) => ({
   "x-goog-api-key": RedactedValue.value(key),
 });
 
-const wireName = (tool: Pick<Tool, "name" | "namespace">) =>
-  tool.namespace === null ? tool.name : `${tool.namespace}__${tool.name}`;
+const wireName = wireToolName;
 
-const toolNames = (request: ModelRequest) => {
-  const names = new Map<string, Tool>();
-
-  for (const tool of request.tools) {
-    const name = wireName(tool);
-
-    if (name.length > 64 || names.has(name)) {
-      throw invalidRequest(provider, "Tool names are too long or collide for Gemini.");
-    }
-
-    names.set(name, tool);
-  }
-
-  return names;
-};
+const toolNames = (request: ModelRequest) => wireToolNames(provider, request, "for Gemini");
 
 const isPlainText = (part: Part): part is Part & { readonly text: string } =>
   part.text !== undefined &&

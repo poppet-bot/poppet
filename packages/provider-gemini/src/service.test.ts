@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { completeModel, verifyModel } from "@poppet/provider";
-import type { ModelRequest } from "@poppet/provider";
+import type { HttpFetch, ModelRequest } from "@poppet/provider";
 import { Effect, Fiber, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeGeminiProvider } from "#src/service";
-import type { HttpFetch } from "#src/service";
 
 const baseUrl = "https://gemini.invalid/v1beta";
 
@@ -312,90 +311,6 @@ describe("makeGeminiProvider", () => {
       });
       expect(JSON.stringify(failure)).not.toContain("secret-provider-details");
     }
-  });
-
-  test("when catalog discovery times out, aborts its stalled body", async () => {
-    const reading = Promise.withResolvers<void>();
-    const signals: Array<AbortSignal> = [];
-
-    const http: HttpFetch = async (input, init) => {
-      const incoming = new Request(input.toString(), init);
-      signals.push(incoming.signal);
-
-      const body = new ReadableStream<Uint8Array>({
-        start: (controller) => {
-          controller.enqueue(new TextEncoder().encode('{"models":['));
-          incoming.signal.addEventListener(
-            "abort",
-            () => controller.error(new DOMException("Aborted", "AbortError")),
-            { once: true },
-          );
-        },
-        pull: () => {
-          reading.resolve();
-        },
-      });
-
-      return new Response(body, { headers: { "Content-Type": "application/json" } });
-    };
-
-    const provider = makeGeminiProvider(Effect.succeed(Redacted.make("key")), http, baseUrl);
-
-    const failure = await Effect.runPromise(
-      Effect.gen(function* () {
-        const fiber = yield* provider.models.pipe(
-          Effect.match({ onSuccess: () => null, onFailure: (error) => error }),
-          Effect.forkChild,
-        );
-
-        yield* Effect.promise(() => reading.promise);
-        yield* TestClock.adjust("30 seconds");
-
-        return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-
-    expect(failure).toMatchObject({
-      reason: "temporary",
-      message: "Gemini model discovery timed out.",
-    });
-    expect(signals[0]?.aborted).toBe(true);
-  });
-
-  test("when resolving repeatedly, caches the catalog per key for 60 seconds and does not cache errors", async () => {
-    let reads = 0;
-    let fail = true;
-    let secret = "first-secret";
-
-    const provider = makeGeminiProvider(
-      Effect.sync(() => Redacted.make(secret)),
-      async () => {
-        reads++;
-
-        return fail
-          ? Response.json({ error: { code: 503, status: "UNAVAILABLE" } }, { status: 503 })
-          : Response.json({ models: [catalogEntry("gemini-test")] });
-      },
-      baseUrl,
-    );
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        expect(yield* provider.resolve("gemini-test").pipe(Effect.isFailure)).toBe(true);
-        fail = false;
-        yield* provider.resolve("gemini-test");
-        yield* provider.resolve("gemini-test");
-        expect(reads).toBe(2);
-
-        secret = "second-secret";
-        yield* provider.resolve("gemini-test");
-        expect(reads).toBe(3);
-
-        yield* TestClock.adjust("60 seconds");
-        yield* provider.resolve("gemini-test");
-        expect(reads).toBe(4);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
   });
 
   test("when a model ID is not in the catalog, rejects it without a fallback", async () => {

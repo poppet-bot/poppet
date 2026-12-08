@@ -1,15 +1,20 @@
-import { createHash } from "node:crypto";
-
 import { apiKeyProvider } from "@poppet/credentials";
-import { timeout } from "@poppet/io";
-import { ProviderError, invalidRequest } from "@poppet/provider";
-import type { HttpFetch, ModelDescription, ProviderOperations } from "@poppet/provider";
-import { createCatalogCache } from "@poppet/provider/protocol";
-import { Effect, Option, Redacted, Schema } from "effect";
+import { invalidRequest } from "@poppet/provider";
+import type {
+  HttpFetch,
+  ModelDescription,
+  ProviderError,
+  ProviderOperations,
+} from "@poppet/provider";
+import {
+  createCatalogCache,
+  credentialCacheKey,
+  withCatalogTimeout,
+} from "@poppet/provider/protocol";
+import { Effect, Option, Schema } from "effect";
+import type { Redacted } from "effect";
 
 import { geminiFailure, geminiModel, httpFailure, keyHeaders } from "#src/protocol";
-
-export type { HttpFetch } from "@poppet/provider";
 
 const CatalogModel = Schema.Struct({
   name: Schema.NonEmptyString.check(Schema.isStartingWith("models/")),
@@ -59,7 +64,7 @@ const describeModel = ({ id, model }: CatalogEntry): ModelDescription => ({
 const unsupportedCatalog = () =>
   invalidRequest("gemini", "Gemini returned an unsupported model catalog.");
 
-const catalogCache = createCatalogCache<CatalogEntry>();
+const catalogCache = createCatalogCache<CatalogEntry>((model) => model.id);
 
 export const makeGeminiProvider = (
   key: Effect.Effect<Redacted.Redacted<string>, ProviderError>,
@@ -132,32 +137,17 @@ export const makeGeminiProvider = (
       }
 
       return yield* Effect.fail(unsupportedCatalog());
-    }).pipe((loading) =>
-      Effect.flatMap(timeout("modelCatalogSeconds"), (duration) =>
-        loading.pipe(
-          Effect.timeoutOrElse({
-            duration,
-            orElse: () =>
-              Effect.fail(
-                new ProviderError({
-                  provider: "gemini",
-                  reason: "temporary",
-                  message: "Gemini model discovery timed out.",
-                }),
-              ),
-          }),
-        ),
-      ),
-    );
+    }).pipe((loading) => withCatalogTimeout("gemini", "Gemini", loading));
 
   const readCatalog = (requested?: string) =>
     Effect.gen(function* () {
       const token = yield* key;
-      const hash = createHash("sha256").update(Redacted.value(token)).digest("hex");
 
-      return yield* catalogCache({ http, key: `${baseUrl}\0${hash}`, load: load(token) })(
-        requested,
-      );
+      return yield* catalogCache({
+        http,
+        key: credentialCacheKey(baseUrl, token),
+        load: load(token),
+      })(requested);
     });
 
   return {

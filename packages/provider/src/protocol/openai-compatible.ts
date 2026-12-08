@@ -1,9 +1,37 @@
+import { createHash } from "node:crypto";
+
 import { timeout, timeoutSeconds } from "@poppet/io";
 import { Clock, Effect, Redacted, Schema, Semaphore } from "effect";
 import OpenAI, { APIError } from "openai";
 
 import { ProviderError, invalidRequest, measureTiming } from "#src/index";
 import type { HttpFetch, ProviderId } from "#src/index";
+
+export const credentialCacheKey = (prefix: string, token: Redacted.Redacted<string> | null) =>
+  token === null
+    ? `${prefix}\0public`
+    : `${prefix}\0${createHash("sha256").update(Redacted.value(token)).digest("hex")}`;
+
+export const withCatalogTimeout = <A, R>(
+  provider: ProviderId,
+  label: string,
+  load: Effect.Effect<A, ProviderError, R>,
+) =>
+  Effect.flatMap(timeout("modelCatalogSeconds"), (duration) =>
+    load.pipe(
+      Effect.timeoutOrElse({
+        duration,
+        orElse: () =>
+          Effect.fail(
+            new ProviderError({
+              provider,
+              reason: "temporary",
+              message: `${label} model discovery timed out.`,
+            }),
+          ),
+      }),
+    ),
+  );
 
 export const openAIClient = (options: {
   readonly key: Redacted.Redacted<string>;
@@ -65,25 +93,9 @@ export const fetchModelCatalog = <S extends Schema.Top>(options: {
         invalidRequest(options.provider, `${options.label} returned an unsupported model catalog.`),
       ),
     );
-  }).pipe((load) =>
-    Effect.flatMap(timeout("modelCatalogSeconds"), (duration) =>
-      load.pipe(
-        Effect.timeoutOrElse({
-          duration,
-          orElse: () =>
-            Effect.fail(
-              new ProviderError({
-                provider: options.provider,
-                reason: "temporary",
-                message: `${options.label} model discovery timed out.`,
-              }),
-            ),
-        }),
-      ),
-    ),
-  );
+  }).pipe((load) => withCatalogTimeout(options.provider, options.label, load));
 
-export const createCatalogCache = <A extends { readonly id: string }>() => {
+export const createCatalogCache = <A>(idOf: (model: A) => string) => {
   type Entry = { readonly expiresAt: number; readonly models: ReadonlyArray<A> };
 
   type Slot = { readonly lock: Semaphore.Semaphore; entry: Entry | null };
@@ -129,7 +141,7 @@ export const createCatalogCache = <A extends { readonly id: string }>() => {
             requested !== undefined &&
             entry !== null &&
             entry.expiresAt > now &&
-            entry.models.some((model) => model.id === requested)
+            entry.models.some((model) => idOf(model) === requested)
           ) {
             return yield* measureTiming("model-catalog", Effect.succeed(entry.models), {
               cached: true,

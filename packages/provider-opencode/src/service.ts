@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { apiKeyProvider } from "@poppet/credentials";
 import type {
   HttpFetch,
@@ -13,6 +11,7 @@ import { invalidRequest, userAgent } from "@poppet/provider";
 import {
   chatCompletionsModel,
   createCatalogCache,
+  credentialCacheKey,
   fetchModelCatalog,
   inferenceFailure,
   openAIClient,
@@ -21,8 +20,6 @@ import {
 import { Effect, Option, Redacted, Schema } from "effect";
 
 import { goOptions, sessionHeaders } from "#src/protocol";
-
-export type { HttpFetch } from "@poppet/provider";
 
 const supportedImageTypes = new Set<string>(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
@@ -132,16 +129,7 @@ const describeModel = (provider: ProviderId, model: typeof CatalogModel.Type): M
   };
 };
 
-const catalogCache = createCatalogCache<typeof CatalogModel.Type>();
-
-const cacheKeyFor = (
-  provider: ProviderId,
-  baseUrl: string,
-  token: Redacted.Redacted<string> | null,
-) =>
-  token === null
-    ? `${provider}\0${baseUrl}\0public`
-    : `${provider}\0${baseUrl}\0${createHash("sha256").update(Redacted.value(token)).digest("hex")}`;
+const catalogCache = createCatalogCache<typeof CatalogModel.Type>((model) => model.id);
 
 export interface OpenCodeProviderOptions {
   readonly id?: ProviderId;
@@ -201,7 +189,7 @@ export const makeOpenCodeProvider = (
 
       return yield* catalogCache({
         http,
-        key: cacheKeyFor(id, baseUrl, token),
+        key: credentialCacheKey(`${id}\0${baseUrl}`, token),
         load: load(token),
       })(requested);
     });

@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto";
-
-import { timeoutSeconds } from "@poppet/io";
-import { Provider, invalidRequest, measureTiming, userAgent, verifyModel } from "@poppet/provider";
+import { Provider, invalidRequest, userAgent, verifyModel } from "@poppet/provider";
 import type {
   HttpFetch,
   ModelDescription,
@@ -9,8 +6,14 @@ import type {
   ProviderError,
   ProviderOperations,
 } from "@poppet/provider";
-import { inferenceFailure, openAIClient, responsesModel } from "@poppet/provider/protocol";
-import { Clock, Context, Effect, Layer, Redacted, Schema, Semaphore } from "effect";
+import {
+  createCatalogCache,
+  credentialCacheKey,
+  inferenceFailure,
+  openAIClient,
+  responsesModel,
+} from "@poppet/provider/protocol";
+import { Context, Effect, Layer, Schema } from "effect";
 
 import { ChatGPTAuth } from "#src/auth/service";
 import { chatGPTError, chatGPTReason, resource } from "#src/connection";
@@ -28,16 +31,7 @@ const ModelCatalog = Schema.Struct({
 
 export type AvailableModel = (typeof ModelCatalog.Type.models)[number];
 
-interface CatalogCache {
-  readonly lock: Semaphore.Semaphore;
-  entry: {
-    readonly credential: string;
-    readonly expiresAt: number;
-    readonly models: ReadonlyArray<AvailableModel>;
-  } | null;
-}
-
-const catalogs = new WeakMap<HttpFetch, CatalogCache>();
+const catalogCache = createCatalogCache<AvailableModel>((model) => model.slug);
 
 interface ModelOperations {
   readonly models: Effect.Effect<ReadonlyArray<AvailableModel>, ProviderError>;
@@ -52,81 +46,57 @@ export class ChatGPTModel extends Context.Service<ChatGPTModel, ModelOperations>
 export const makeChatGPTModel = (http: HttpFetch = fetch) =>
   Effect.gen(function* () {
     const auth = yield* ChatGPTAuth;
-    let cache = catalogs.get(http);
-
-    if (cache === undefined) {
-      cache = { lock: Semaphore.makeUnsafe(1), entry: null };
-      catalogs.set(http, cache);
-    }
-
-    const catalogCache = cache;
-
-    const clientFor = (token: Redacted.Redacted<string>) =>
-      openAIClient({ key: token, baseUrl: resource, http, headers: { "User-Agent": userAgent } });
 
     const readCatalog = (requested?: string) =>
       Effect.gen(function* () {
         const token = yield* auth.accessToken;
-        const credential = createHash("sha256").update(Redacted.value(token)).digest("hex");
 
-        return yield* catalogCache.lock.withPermit(
-          Effect.gen(function* () {
-            const entry = catalogCache.entry;
-            const now = yield* Clock.currentTimeMillis;
+        const load = Effect.gen(function* () {
+          const client = yield* openAIClient({
+            key: token,
+            baseUrl: resource,
+            http,
+            headers: { "User-Agent": userAgent },
+          });
 
-            if (
-              requested !== undefined &&
-              entry?.credential === credential &&
-              entry.expiresAt > now &&
-              entry.models.some((model) => model.slug === requested)
-            ) {
-              return yield* measureTiming("model-catalog", Effect.succeed(entry.models), {
-                cached: true,
-              });
-            }
+          const body = yield* Effect.tryPromise({
+            try: (signal) => client.get("/models", { signal }),
+            catch: (cause) => inferenceFailure("openai-chatgpt", cause, chatGPTReason),
+          });
 
-            return yield* measureTiming(
-              "model-catalog",
-              Effect.gen(function* () {
-                const client = yield* clientFor(token);
+          const catalog = yield* Schema.decodeUnknownEffect(ModelCatalog)(body).pipe(
+            Effect.mapError(() =>
+              chatGPTError("invalid-request", "OpenAI returned an unsupported model catalog."),
+            ),
+          );
 
-                const body = yield* Effect.tryPromise({
-                  try: (signal) => client.get("/models", { signal }),
-                  catch: (cause) => inferenceFailure("openai-chatgpt", cause, chatGPTReason),
-                });
+          return catalog.models.filter((model) => model.visibility === "list");
+        });
 
-                const catalog = yield* Schema.decodeUnknownEffect(ModelCatalog)(body).pipe(
-                  Effect.mapError(() =>
-                    chatGPTError(
-                      "invalid-request",
-                      "OpenAI returned an unsupported model catalog.",
-                    ),
-                  ),
-                );
-
-                const models = catalog.models.filter((model) => model.visibility === "list");
-                catalogCache.entry = {
-                  credential,
-                  expiresAt:
-                    (yield* Clock.currentTimeMillis) +
-                    (yield* timeoutSeconds("modelCatalogCacheSeconds")) * 1000,
-                  models,
-                };
-
-                return models;
-              }),
-              { cached: false },
-            );
-          }),
-        );
+        return yield* catalogCache({
+          http,
+          key: credentialCacheKey("openai-chatgpt", token),
+          load,
+        })(requested);
       });
 
     const models = readCatalog();
 
     const selectedModel = (entry: AvailableModel) =>
-      responsesModel(describeModel(entry), auth.accessToken.pipe(Effect.flatMap(clientFor)), {
-        classify: chatGPTReason,
-      });
+      responsesModel(
+        describeModel(entry),
+        auth.accessToken.pipe(
+          Effect.flatMap((token) =>
+            openAIClient({
+              key: token,
+              baseUrl: resource,
+              http,
+              headers: { "User-Agent": userAgent },
+            }),
+          ),
+        ),
+        { classify: chatGPTReason },
+      );
 
     const verify = (requestedModel: string | null) =>
       Effect.gen(function* () {

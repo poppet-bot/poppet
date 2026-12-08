@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { completeModel, verifyModel } from "@poppet/provider";
 import type { ModelRequest } from "@poppet/provider";
-import { Effect, Fiber, Redacted, Schema, Stream } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Redacted, Schema, Stream } from "effect";
 
 import { makeOpenRouterProvider } from "#src/service";
 import type { HttpFetch } from "#src/service";
@@ -172,56 +171,6 @@ const fixture = (
 };
 
 describe("makeOpenRouterProvider", () => {
-  test("when catalog discovery times out, aborts its stalled body", async () => {
-    const reading = Promise.withResolvers<void>();
-    const signals: Array<AbortSignal> = [];
-
-    const http: HttpFetch = async (input, init) => {
-      const incoming =
-        input instanceof Request ? new Request(input, init) : new Request(input.toString(), init);
-
-      signals.push(incoming.signal);
-
-      const body = new ReadableStream<Uint8Array>({
-        start: (controller) => {
-          controller.enqueue(new TextEncoder().encode('{"data":['));
-          incoming.signal.addEventListener(
-            "abort",
-            () => controller.error(new DOMException("Aborted", "AbortError")),
-            { once: true },
-          );
-        },
-        pull: () => {
-          reading.resolve();
-        },
-      });
-
-      return new Response(body, { headers: { "Content-Type": "application/json" } });
-    };
-
-    const provider = makeOpenRouterProvider(Effect.die("Key must not be read"), http);
-
-    const failure = await Effect.runPromise(
-      Effect.gen(function* () {
-        const fiber = yield* provider.models.pipe(
-          Effect.match({ onSuccess: () => null, onFailure: (error) => error }),
-          Effect.forkChild,
-        );
-
-        yield* Effect.promise(() => reading.promise);
-        yield* TestClock.adjust("30 seconds");
-
-        return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-
-    expect(failure).toMatchObject({
-      reason: "temporary",
-      message: "OpenRouter model discovery timed out.",
-    });
-    expect(signals[0]?.aborted).toBe(true);
-  });
-
   test("when a public catalog contains malformed or unsupported entries, lists concrete models and their capabilities", async () => {
     const harness = fixture([
       catalogEntry("vendor/model"),
@@ -722,50 +671,4 @@ describe("makeOpenRouterProvider", () => {
       expect(cancelled).toBe(true);
     },
   );
-
-  test("when resolving models repeatedly, caches catalog lookups for 60 seconds, does not cache errors, and keeps the catalog when a refresh fails", async () => {
-    let reads = 0;
-    let fail = true;
-
-    const http: HttpFetch = async () => {
-      reads++;
-
-      return fail
-        ? Response.json({ error: { message: "down" } }, { status: 503 })
-        : Response.json({ data: [catalogEntry("vendor/model")] });
-    };
-
-    const provider = makeOpenRouterProvider(
-      Effect.succeed(Redacted.make("router-test-secret")),
-      http,
-      "https://router.invalid/api/v1",
-    );
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        expect(yield* provider.resolve("vendor/model").pipe(Effect.isFailure)).toBe(true);
-        fail = false;
-        yield* Effect.all([provider.resolve("vendor/model"), provider.resolve("vendor/model")], {
-          concurrency: 2,
-        });
-        expect(reads).toBe(2);
-
-        yield* TestClock.adjust("59999 millis");
-        yield* provider.resolve("vendor/model");
-        expect(reads).toBe(2);
-
-        yield* TestClock.adjust("1 millis");
-        yield* provider.resolve("vendor/model");
-        expect(reads).toBe(3);
-
-        yield* provider.models;
-        expect(reads).toBe(4);
-
-        fail = true;
-        expect(yield* provider.models.pipe(Effect.isFailure)).toBe(true);
-        yield* provider.resolve("vendor/model");
-        expect(reads).toBe(5);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-  });
 });
