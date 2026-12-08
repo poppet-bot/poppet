@@ -183,7 +183,6 @@ describe("manageApprovals", () => {
               },
             ]);
 
-            // Approve the first through the worker /v1/queries endpoint.
             const approveResponse = yield* requests.handle(
               new Request("http://localhost/v1/queries", { method: "POST" }),
               { kind: "approvals", command: { action: "approve", id: bashApproval.id } },
@@ -200,14 +199,12 @@ describe("manageApprovals", () => {
               },
             });
 
-            // Re-answering an already decided approval fails cleanly.
             const duplicate = yield* Effect.flip(
               manageApprovals({ action: "approve", id: bashApproval.id }),
             );
 
             expect(duplicate.message).toContain("already ended (approved)");
 
-            // Deny the second.
             expect(yield* manageApprovals({ action: "deny", id: mcpApproval.id })).toEqual({
               id: mcpApproval.id,
               runId: r2.id,
@@ -217,7 +214,6 @@ describe("manageApprovals", () => {
 
             expect(yield* manageApprovals({ action: "list" })).toEqual([]);
 
-            // Unknown ID fails cleanly.
             const missing = yield* Effect.flip(
               manageApprovals({
                 action: "approve",
@@ -227,7 +223,6 @@ describe("manageApprovals", () => {
 
             expect(missing.message).toBe("No matching pending approval.");
 
-            // Approve with --always saves a rule, lists it, and revokes it.
             const s3 = yield* store.createSession("test-provider", "test-model");
             const r3 = yield* store.queueRun(s3.id, [{ role: "user", text: "Status" }]);
             yield* store.startRun(r3.id);

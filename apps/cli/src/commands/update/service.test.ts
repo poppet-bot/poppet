@@ -290,7 +290,6 @@ describe("poppet update and rollback", () => {
         ),
       ).rejects.toThrow(/--restore-store/u);
 
-      // Binary should remain untouched when rollback is refused.
       expect(await readFile(binPath, "utf8")).toBe("bin-0.2.0");
 
       const rolledBack = await Effect.runPromise(
