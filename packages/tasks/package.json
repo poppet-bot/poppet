@@ -24,7 +24,6 @@
     "effect": "4.2.0"
   },
   "devDependencies": {
-    "@poppet/memory": "workspace:*",
-    "@poppet/provider-fake": "workspace:*"
+    "@poppet/memory": "workspace:*"
   }
 }

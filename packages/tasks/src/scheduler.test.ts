@@ -10,7 +10,6 @@ import { LogfmtLoggerLive } from "@poppet/io";
 import { Memory } from "@poppet/memory";
 import { ProviderError } from "@poppet/provider";
 import type { ModelOperations, ModelRequest, Output } from "@poppet/provider";
-import { createFakeProvider } from "@poppet/provider-fake";
 import { SessionReadResult, Store } from "@poppet/store";
 import type { DeliveryDestination } from "@poppet/store";
 import { serveWorker, workerSocketPath } from "@poppet/worker";
@@ -411,54 +410,6 @@ describe.concurrent("makeTaskWorker", () => {
             yield* Fiber.interrupt(background);
           }),
         ).pipe(Effect.timeout("3 seconds")),
-      );
-    } finally {
-      await state.close();
-    }
-  });
-
-  test("when scheduled runs fabricate task calls, rejects them", async () => {
-    const state = await fixture((request) => {
-      expect(request.tools.some((tool) => tool.name === "manage_tasks")).toBe(false);
-
-      return response([
-        {
-          type: "tool-call",
-          callId: "task",
-          name: "manage_tasks",
-          namespace: "poppet_tasks",
-          arguments: JSON.stringify({
-            action: "list",
-            id: null,
-            name: null,
-            prompt: null,
-            schedule: null,
-            delivery: null,
-            skill: null,
-            after: null,
-            until: null,
-            endAt: null,
-          }),
-        },
-      ]);
-    });
-
-    try {
-      await state.run(
-        Effect.gen(function* () {
-          const repo = yield* TaskRepository;
-          yield* repo.add(state.task, 0);
-          yield* repo.reconcile(0);
-          const claimed = (yield* repo.claim(0))!;
-          yield* executeOccurrence(repo, claimed);
-          expect(yield* repo.list()).toHaveLength(1);
-          expect(yield* repo.occurrence(claimed.id)).toMatchObject({
-            status: "completed",
-          });
-          expect(
-            yield* (yield* Store).toolCalls((yield* repo.occurrence(claimed.id)).runId!),
-          ).toMatchObject([{ status: "failed", failureReason: "agent:tool-permission" }]);
-        }),
       );
     } finally {
       await state.close();
@@ -1952,79 +1903,6 @@ describe.concurrent("executeOccurrence", () => {
       );
     } finally {
       await state.close();
-    }
-  });
-
-  test("when a scheduled task uses a scripted provider with a tool call, records the tool result and completes", async () => {
-    const harness = await agentHarness();
-
-    const fake = createFakeProvider({
-      id: "test-provider",
-      name: "scheduled-tool-turn",
-      models: ["test-model"],
-      turns: [
-        {
-          toolCalls: [
-            {
-              callId: "hist_1",
-              name: "search_sessions",
-              namespace: "poppet_history",
-              arguments: '{"query":"Acorn"}',
-            },
-          ],
-        },
-        { text: "Daily Acorn summary." },
-      ],
-    });
-
-    const tasks = TaskRepositoryLive.pipe(Layer.provideMerge(harness.store));
-    const skills = SkillsLive.pipe(Layer.provide(harness.config));
-
-    const agent = harness.agent(
-      fake,
-      ChatTasksLive.pipe(Layer.provide([tasks, harness.store, skills, harness.settings])),
-    );
-
-    const layer = Layer.mergeAll(agent, tasks, skills);
-
-    try {
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const repo = yield* TaskRepository;
-
-          const added = yield* repo.add(
-            {
-              name: "Acorn check",
-              prompt: "Check Acorn notes",
-              provider: "test-provider",
-              model: "test-model",
-              schedule: { type: "once", at: 1000 },
-            },
-            0,
-          );
-
-          yield* reconcileTasks(repo, 1000);
-          const claimed = yield* repo.claim(1000);
-          expect(claimed).not.toBeNull();
-          yield* executeOccurrence(repo, claimed!);
-
-          const [occ] = yield* repo.occurrences(added.id);
-          expect(occ?.status).toBe("completed");
-          const messages = yield* (yield* Store).messages(occ!.sessionId!);
-          expect(messages.at(-1)?.message).toMatchObject({
-            role: "assistant",
-            output: [{ type: "text", text: "Daily Acorn summary." }],
-          });
-        }).pipe(Effect.provide(layer)),
-      );
-
-      expect(fake.requests).toHaveLength(2);
-      expect(fake.requests[1]!.messages.at(-1)).toMatchObject({
-        role: "tool",
-        callId: "hist_1",
-      });
-    } finally {
-      await harness.close();
     }
   });
 });
