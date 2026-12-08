@@ -16,124 +16,26 @@ export const ReleaseTarget = Schema.Literals([
 
 export type ReleaseTarget = typeof ReleaseTarget.Type;
 
-export interface ParsedVersion {
-  readonly major: number;
-  readonly minor: number;
-  readonly patch: number;
-  readonly prerelease: ReadonlyArray<string | number>;
-}
-
-const semverPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/u;
+const semverPattern = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/u;
 
 export const normalizeVersion = (value: string) => value.trim().replace(/^v/u, "");
 
 export const formatTag = (value: string) => `v${normalizeVersion(value)}`;
 
-export const parseVersion = (value: string): ParsedVersion | null => {
-  const match = semverPattern.exec(value.trim());
-
-  if (match === null) {
-    return null;
-  }
-
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  const rawPrerelease = match[4];
-
-  if (rawPrerelease === undefined) {
-    return { major, minor, patch, prerelease: [] };
-  }
-
-  const parts = rawPrerelease.split(".");
-
-  if (parts.some((part) => part.length === 0)) {
-    return null;
-  }
-
-  return {
-    major,
-    minor,
-    patch,
-    prerelease: parts.map((part) => (/^\d+$/u.test(part) ? Number(part) : part)),
-  };
-};
+export const parseVersion = (value: string): string | null =>
+  semverPattern.exec(value.trim())?.[1] ?? null;
 
 export const isPrereleaseVersion = (value: string) => {
   const parsed = parseVersion(value);
 
-  return parsed !== null && parsed.prerelease.length > 0;
+  return parsed !== null && parsed.includes("-");
 };
 
 export const compareVersions = (left: string, right: string): number | null => {
   const a = parseVersion(left);
   const b = parseVersion(right);
 
-  if (a === null || b === null) {
-    return null;
-  }
-
-  if (a.major !== b.major) {
-    return a.major > b.major ? 1 : -1;
-  }
-
-  if (a.minor !== b.minor) {
-    return a.minor > b.minor ? 1 : -1;
-  }
-
-  if (a.patch !== b.patch) {
-    return a.patch > b.patch ? 1 : -1;
-  }
-
-  if (a.prerelease.length === 0 && b.prerelease.length === 0) {
-    return 0;
-  }
-
-  if (a.prerelease.length === 0) {
-    return 1;
-  }
-
-  if (b.prerelease.length === 0) {
-    return -1;
-  }
-
-  const length = Math.max(a.prerelease.length, b.prerelease.length);
-
-  for (let index = 0; index < length; index++) {
-    const partA = a.prerelease[index];
-    const partB = b.prerelease[index];
-
-    if (partA === undefined) {
-      return -1;
-    }
-
-    if (partB === undefined) {
-      return 1;
-    }
-
-    if (partA === partB) {
-      continue;
-    }
-
-    const aIsNumber = Number.isInteger(partA);
-    const bIsNumber = Number.isInteger(partB);
-
-    if (aIsNumber && bIsNumber) {
-      return Number(partA) > Number(partB) ? 1 : -1;
-    }
-
-    if (aIsNumber) {
-      return -1;
-    }
-
-    if (bIsNumber) {
-      return 1;
-    }
-
-    return String(partA) > String(partB) ? 1 : -1;
-  }
-
-  return 0;
+  return a === null || b === null ? null : Bun.semver.order(a, b);
 };
 
 export const detectLinuxLibc = (): "glibc" | "musl" => {
@@ -245,97 +147,88 @@ const readResponseBytes = (
         : new UpdateError({ message: `Could not read ${label}: ${String(cause)}` }),
   });
 
+const fetchGitHubBytes = (options: {
+  readonly url: string;
+  readonly accept: string;
+  readonly timeoutSetting: "updateRequestSeconds" | "updateDownloadSeconds";
+  readonly maxBytes: number;
+  readonly label: string;
+  readonly fetchError: (cause: unknown) => string;
+  readonly statusError: (status: number) => string;
+  readonly fetchImpl: FetchLike;
+}): Effect.Effect<Uint8Array, UpdateError> =>
+  Effect.gen(function* () {
+    const timeoutMs = (yield* timeoutSeconds(options.timeoutSetting)) * 1000;
+
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        options.fetchImpl(options.url, {
+          headers: githubHeaders(options.accept),
+          redirect: "follow",
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      catch: (cause) => new UpdateError({ message: options.fetchError(cause) }),
+    });
+
+    if (!response.ok) {
+      return yield* new UpdateError({ message: options.statusError(response.status) });
+    }
+
+    return yield* readResponseBytes(response, options.maxBytes, timeoutMs, options.label);
+  });
+
 export const fetchReleases = (
   repository: string,
   fetchImpl: FetchLike = fetch,
 ): Effect.Effect<ReadonlyArray<ReleaseRecord>, UpdateError> =>
-  Effect.gen(function* () {
-    const url = `https://api.github.com/repos/${repository}/releases?per_page=30`;
-    const timeoutMs = (yield* timeoutSeconds("updateRequestSeconds")) * 1000;
-
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetchImpl(url, {
-          headers: githubHeaders("application/vnd.github+json"),
-          redirect: "follow",
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      catch: (cause) =>
-        new UpdateError({ message: `Could not check GitHub releases: ${String(cause)}` }),
-    });
-
-    if (!response.ok) {
-      return yield* new UpdateError({
-        message: `GitHub releases request failed with HTTP ${response.status}.`,
-      });
-    }
-
-    const bytes = yield* readResponseBytes(
-      response,
-      metadataMaxBytes,
-      timeoutMs,
-      "GitHub releases response",
-    );
-
-    return yield* Schema.decodeUnknownEffect(GitHubReleaseListJson)(
-      new TextDecoder().decode(bytes),
-    ).pipe(
-      Effect.mapError(
-        () => new UpdateError({ message: "GitHub releases response had an unexpected shape." }),
+  fetchGitHubBytes({
+    url: `https://api.github.com/repos/${repository}/releases?per_page=30`,
+    accept: "application/vnd.github+json",
+    timeoutSetting: "updateRequestSeconds",
+    maxBytes: metadataMaxBytes,
+    label: "GitHub releases response",
+    fetchError: (cause) => `Could not check GitHub releases: ${String(cause)}`,
+    statusError: (status) => `GitHub releases request failed with HTTP ${status}.`,
+    fetchImpl,
+  }).pipe(
+    Effect.flatMap((bytes) =>
+      Schema.decodeUnknownEffect(GitHubReleaseListJson)(new TextDecoder().decode(bytes)).pipe(
+        Effect.mapError(
+          () => new UpdateError({ message: "GitHub releases response had an unexpected shape." }),
+        ),
       ),
-    );
-  });
+    ),
+  );
 
 export const fetchReleaseByTag = (
   repository: string,
   tag: string,
   fetchImpl: FetchLike = fetch,
-): Effect.Effect<ReleaseRecord, UpdateError> =>
-  Effect.gen(function* () {
-    const normalizedTag = formatTag(tag);
-    const url = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(normalizedTag)}`;
-    const timeoutMs = (yield* timeoutSeconds("updateRequestSeconds")) * 1000;
+): Effect.Effect<ReleaseRecord, UpdateError> => {
+  const normalizedTag = formatTag(tag);
 
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetchImpl(url, {
-          headers: githubHeaders("application/vnd.github+json"),
-          redirect: "follow",
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      catch: (cause) =>
-        new UpdateError({
-          message: `Could not fetch release ${normalizedTag}: ${String(cause)}`,
-        }),
-    });
-
-    if (response.status === 404) {
-      return yield* new UpdateError({
-        message: `Release ${normalizedTag} was not found on GitHub.`,
-      });
-    }
-
-    if (!response.ok) {
-      return yield* new UpdateError({
-        message: `GitHub release lookup for ${normalizedTag} failed with HTTP ${response.status}.`,
-      });
-    }
-
-    const bytes = yield* readResponseBytes(
-      response,
-      metadataMaxBytes,
-      timeoutMs,
-      `release ${normalizedTag}`,
-    );
-
-    return yield* Schema.decodeUnknownEffect(GitHubReleaseJson)(
-      new TextDecoder().decode(bytes),
-    ).pipe(
-      Effect.mapError(
-        () => new UpdateError({ message: "GitHub release response had an unexpected shape." }),
+  return fetchGitHubBytes({
+    url: `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(normalizedTag)}`,
+    accept: "application/vnd.github+json",
+    timeoutSetting: "updateRequestSeconds",
+    maxBytes: metadataMaxBytes,
+    label: `release ${normalizedTag}`,
+    fetchError: (cause) => `Could not fetch release ${normalizedTag}: ${String(cause)}`,
+    statusError: (status) =>
+      status === 404
+        ? `Release ${normalizedTag} was not found on GitHub.`
+        : `GitHub release lookup for ${normalizedTag} failed with HTTP ${status}.`,
+    fetchImpl,
+  }).pipe(
+    Effect.flatMap((bytes) =>
+      Schema.decodeUnknownEffect(GitHubReleaseJson)(new TextDecoder().decode(bytes)).pipe(
+        Effect.mapError(
+          () => new UpdateError({ message: "GitHub release response had an unexpected shape." }),
+        ),
       ),
-    );
-  });
+    ),
+  );
+};
 
 export const selectLatestRelease = (
   releases: ReadonlyArray<ReleaseRecord>,
@@ -421,26 +314,16 @@ export const downloadAsset = (
       });
     }
 
-    const timeoutMs = (yield* timeoutSeconds("updateDownloadSeconds")) * 1000;
-
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetchImpl(url.toString(), {
-          headers: githubHeaders("application/octet-stream"),
-          redirect: "follow",
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      catch: (cause) =>
-        new UpdateError({ message: `Could not download ${asset.name}: ${String(cause)}` }),
+    return yield* fetchGitHubBytes({
+      url: url.toString(),
+      accept: "application/octet-stream",
+      timeoutSetting: "updateDownloadSeconds",
+      maxBytes,
+      label: asset.name,
+      fetchError: (cause) => `Could not download ${asset.name}: ${String(cause)}`,
+      statusError: (status) => `Download of ${asset.name} failed with HTTP ${status}.`,
+      fetchImpl,
     });
-
-    if (!response.ok) {
-      return yield* new UpdateError({
-        message: `Download of ${asset.name} failed with HTTP ${response.status}.`,
-      });
-    }
-
-    return yield* readResponseBytes(response, maxBytes, timeoutMs, asset.name);
   });
 
 export const downloadArchiveAndVerify = (

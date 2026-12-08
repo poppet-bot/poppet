@@ -208,45 +208,37 @@ const resolveWritableExecutable = (executablePath: string): Effect.Effect<string
       }),
   });
 
-const stageBinaryNextTo = (
+const stageNextTo = (
   targetExecutable: string,
-  bytes: Uint8Array,
+  kind: "update" | "rollback",
+  label: string,
+  write: (stagedPath: string) => Promise<void>,
 ): Effect.Effect<string, UpdateError> =>
   Effect.tryPromise({
     try: async () => {
       const stagedPath = join(
         dirname(targetExecutable),
-        `.poppet.update.${randomBytes(6).toString("hex")}.tmp`,
+        `.poppet.${kind}.${randomBytes(6).toString("hex")}.tmp`,
       );
 
-      await writeFile(stagedPath, bytes, { mode: 0o755 });
+      await write(stagedPath);
       await chmod(stagedPath, 0o755);
 
       return stagedPath;
     },
     catch: (cause) =>
-      new UpdateError({ message: `Could not stage the new binary: ${String(cause)}` }),
+      new UpdateError({ message: `Could not stage the ${label}: ${String(cause)}` }),
   });
 
-const stageFileCopyNextTo = (
-  targetExecutable: string,
-  sourcePath: string,
-): Effect.Effect<string, UpdateError> =>
-  Effect.tryPromise({
-    try: async () => {
-      const stagedPath = join(
-        dirname(targetExecutable),
-        `.poppet.rollback.${randomBytes(6).toString("hex")}.tmp`,
-      );
+const stageBinaryNextTo = (targetExecutable: string, bytes: Uint8Array) =>
+  stageNextTo(targetExecutable, "update", "new binary", (stagedPath) =>
+    writeFile(stagedPath, bytes, { mode: 0o755 }),
+  );
 
-      await copyFile(sourcePath, stagedPath);
-      await chmod(stagedPath, 0o755);
-
-      return stagedPath;
-    },
-    catch: (cause) =>
-      new UpdateError({ message: `Could not stage the backup binary: ${String(cause)}` }),
-  });
+const stageFileCopyNextTo = (targetExecutable: string, sourcePath: string) =>
+  stageNextTo(targetExecutable, "rollback", "backup binary", (stagedPath) =>
+    copyFile(sourcePath, stagedPath),
+  );
 
 const saveBackupBinary = (
   sourceExecutable: string,
