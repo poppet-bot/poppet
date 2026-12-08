@@ -95,20 +95,21 @@ const plainContinuation = (): ChatContinuation => ({
   save: () => ({ protocol: "chat-completions" }),
 });
 
-const wireName = (tool: Pick<Tool, "name" | "namespace">) =>
+export const wireToolName = (tool: Pick<Tool, "name" | "namespace">) =>
   tool.namespace === null ? tool.name : `${tool.namespace}__${tool.name}`;
 
-const toolNames = (description: ModelDescription, request: ModelRequest) => {
+export const wireToolNames = (
+  provider: ModelDescription["provider"],
+  request: ModelRequest,
+  label: string,
+) => {
   const names = new Map<string, Tool>();
 
   for (const tool of request.tools) {
-    const name = wireName(tool);
+    const name = wireToolName(tool);
 
     if (name.length > 64 || names.has(name)) {
-      throw invalidRequest(
-        description.provider,
-        "Tool names are too long or collide in Chat Completions.",
-      );
+      throw invalidRequest(provider, `Tool names are too long or collide ${label}.`);
     }
 
     names.set(name, tool);
@@ -116,6 +117,11 @@ const toolNames = (description: ModelDescription, request: ModelRequest) => {
 
   return names;
 };
+
+const wireName = wireToolName;
+
+const toolNames = (description: ModelDescription, request: ModelRequest) =>
+  wireToolNames(description.provider, request, "in Chat Completions");
 
 const chatMessages = (
   description: ModelDescription,

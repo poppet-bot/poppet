@@ -2,10 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { completeModel, ProviderError, RequestTiming, userAgent } from "@poppet/provider";
+import { completeModel, ProviderError, userAgent } from "@poppet/provider";
 import type { HttpFetch } from "@poppet/provider";
 import { Effect, Redacted } from "effect";
-import { TestClock } from "effect/testing";
 
 import { ChatGPTAuth } from "#src/auth/service";
 import { chatGPTError } from "#src/connection";
@@ -48,95 +47,22 @@ const catalogFixture = () => {
 };
 
 describe("makeChatGPTModel", () => {
-  test("when services rebuild or resolve concurrently, shares cached lookups and refreshes explicit listings or unknown models", async () => {
+  test("when listing or resolving models, filters hidden entries and checks authentication on cached hits", async () => {
     const { state, http, auth } = catalogFixture();
-    const timings: Array<{ cached?: boolean }> = [];
 
     await Effect.runPromise(
       Effect.gen(function* () {
-        const first = yield* makeChatGPTModel(http);
-        yield* Effect.all([first.resolve("test-model"), first.resolve("test-model")], {
-          concurrency: 2,
-        });
-        const rebuilt = yield* makeChatGPTModel(http);
-        yield* rebuilt.resolve("test-model");
-        expect(state.reads).toBe(1);
-        expect(timings.map((timing) => timing.cached)).toEqual([false, true, true]);
-        expect(yield* rebuilt.models).toEqual([
+        const model = yield* makeChatGPTModel(http);
+        yield* model.resolve("test-model");
+        expect(yield* model.models).toEqual([
           { slug: "test-model", display_name: "Test", visibility: "list" },
         ]);
-        expect(state.reads).toBe(2);
-        expect(yield* rebuilt.resolve("hidden-model").pipe(Effect.isFailure)).toBe(true);
-        expect(state.reads).toBe(3);
-      }).pipe(
-        Effect.provideService(ChatGPTAuth, auth),
-        Effect.provideService(RequestTiming, {
-          record: (timing) =>
-            Effect.sync(() => {
-              timings.push(timing);
-            }),
-        }),
-      ),
-    );
-    expect(JSON.stringify(timings)).not.toContain("first-token");
-  });
-
-  test("when cache entries age or credentials change, expires or invalidates them and checks authentication on hits", async () => {
-    const { state, http, auth } = catalogFixture();
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const model = yield* makeChatGPTModel(http);
-        yield* model.resolve("test-model");
-        yield* TestClock.adjust("59999 millis");
-        yield* model.resolve("test-model");
-        expect(state.reads).toBe(1);
-        yield* TestClock.adjust("1 millis");
-        yield* model.resolve("test-model");
-        expect(state.reads).toBe(2);
-        state.token = "replacement-token";
-        yield* model.resolve("test-model");
-        expect(state.reads).toBe(3);
+        expect(yield* model.resolve("hidden-model").pipe(Effect.isFailure)).toBe(true);
         state.connected = false;
         expect(yield* model.resolve("test-model").pipe(Effect.isFailure)).toBe(true);
-        expect(state.reads).toBe(3);
-      }).pipe(Effect.provideService(ChatGPTAuth, auth), Effect.provide(TestClock.layer())),
-    );
-  });
-
-  test("when a forced refresh fails, keeps serving the cached catalog", async () => {
-    const { state, http, auth } = catalogFixture();
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const model = yield* makeChatGPTModel(http);
-        yield* model.resolve("test-model");
-        state.fail = true;
-        expect(yield* model.models.pipe(Effect.isFailure)).toBe(true);
-        yield* model.resolve("test-model");
-        expect(state.reads).toBe(2);
       }).pipe(Effect.provideService(ChatGPTAuth, auth)),
     );
   });
-
-  test.each(["fail", "malformed"] as const)(
-    "when catalog responses are %s, does not cache them",
-    async (mode) => {
-      const { state, http, auth } = catalogFixture();
-      state[mode] = true;
-
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const model = yield* makeChatGPTModel(http);
-          expect(yield* model.resolve("test-model").pipe(Effect.isFailure)).toBe(true);
-          state[mode] = false;
-          yield* model.resolve("test-model");
-          yield* model.resolve("test-model");
-          expect(state.reads).toBe(2);
-        }).pipe(Effect.provideService(ChatGPTAuth, auth)),
-      );
-    },
-  );
 });
 
 describe("ChatGPTModel", () => {

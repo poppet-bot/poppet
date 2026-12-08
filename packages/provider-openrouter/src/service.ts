@@ -81,7 +81,7 @@ const describeModel = (model: typeof CatalogModel.Type): ModelDescription => {
   };
 };
 
-const catalogCache = createCatalogCache<typeof CatalogModel.Type>();
+const catalogCache = createCatalogCache<typeof CatalogModel.Type>((model) => model.id);
 
 export const makeOpenRouterProvider = (
   key: Effect.Effect<Redacted.Redacted<string>, ProviderError>,

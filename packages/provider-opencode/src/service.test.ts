@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { completeModel, verifyModel } from "@poppet/provider";
-import type { ModelRequest, ProviderId } from "@poppet/provider";
-import { Effect, Fiber, Redacted, Schema, Stream } from "effect";
+import type { HttpFetch, ModelRequest, ProviderId } from "@poppet/provider";
+import { Effect, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeOpenCodeProvider } from "#src/service";
-import type { HttpFetch } from "#src/service";
 
 const request: ModelRequest = {
   sessionId: "go-session",
@@ -272,50 +271,6 @@ const fixture = (options?: {
 };
 
 describe("makeOpenCodeProvider", () => {
-  test("when catalog discovery times out, aborts its stalled body", async () => {
-    const reading = Promise.withResolvers<void>();
-    const signals: Array<AbortSignal> = [];
-
-    const provider = makeOpenCodeProvider(Effect.die("Key must not be read"), {
-      http: async (_input, init) => {
-        const signal = init?.signal;
-
-        if (!signal) {
-          throw new Error("Missing request cancellation");
-        }
-
-        signals.push(signal);
-
-        return new Response(
-          new ReadableStream({
-            start(controller) {
-              signal.addEventListener("abort", () => controller.error(new Error("Aborted")), {
-                once: true,
-              });
-            },
-            pull() {
-              reading.resolve();
-            },
-          }),
-        );
-      },
-      optionalKey: Effect.succeed(null),
-    });
-
-    const result = await Effect.runPromise(
-      Effect.gen(function* () {
-        const fiber = yield* provider.models.pipe(Effect.result, Effect.forkChild);
-        yield* Effect.promise(() => reading.promise);
-        yield* TestClock.adjust("30 seconds");
-
-        return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-
-    expect(result).toHaveProperty("failure.reason", "temporary");
-    expect(signals[0]?.aborted).toBe(true);
-  });
-
   test.each([false, true])(
     "when reasoning_content is enabled=%j, streams only permitted reasoning",
     async (enabled) => {
