@@ -1,28 +1,28 @@
 import { timeoutOrFail } from "@poppet/io";
+import type { HttpFetch, ProviderError } from "@poppet/provider";
 import { Context, Effect, Exit, Layer, Redacted, Schema } from "effect";
 
-import { ConnectionError, issuer, requestFailure } from "#src/connection";
+import { chatGPTError, issuer, requestFailure } from "#src/connection";
 import type { Identity } from "#src/connection";
 import { discoverIssuer } from "#src/oauth/discovery";
 import { networkError, readJson, request } from "#src/oauth/http";
-import type { HttpFetch } from "#src/oauth/http";
 import { identityVerifier } from "#src/oauth/identity";
 import { TokenReply } from "#src/oauth/tokens";
 
 const OAuthFailure = Schema.Struct({ error: Schema.optionalKey(Schema.String) });
 
 interface OAuthOperations {
-  readonly authorizationEndpoint: Effect.Effect<string, ConnectionError>;
-  readonly exchange: (body: URLSearchParams) => Effect.Effect<TokenReply, ConnectionError>;
+  readonly authorizationEndpoint: Effect.Effect<string, ProviderError>;
+  readonly exchange: (body: URLSearchParams) => Effect.Effect<TokenReply, ProviderError>;
   readonly verifyIdentity: (
     token: Redacted.Redacted<string>,
     clientId: string,
     nonce: string | null,
-  ) => Effect.Effect<Identity, ConnectionError>;
+  ) => Effect.Effect<Identity, ProviderError>;
   readonly revoke: (
     refreshToken: Redacted.Redacted<string>,
     clientId: string,
-  ) => Effect.Effect<void, ConnectionError>;
+  ) => Effect.Effect<void, ProviderError>;
 }
 
 export class OAuthClient extends Context.Service<OAuthClient, OAuthOperations>()(
@@ -68,14 +68,8 @@ export const makeOAuthClient = (http: HttpFetch = fetch, expectedIssuer = issuer
           );
         }
 
-        return yield* readJson(
-          response,
-          TokenReply,
-          () =>
-            new ConnectionError({
-              reason: "identity",
-              message: "OpenAI returned an invalid token response.",
-            }),
+        return yield* readJson(response, TokenReply, () =>
+          chatGPTError("authentication", "OpenAI returned an invalid token response."),
         );
       }).pipe(Effect.scoped, timeoutOrFail("providerOAuthSeconds", networkError));
 

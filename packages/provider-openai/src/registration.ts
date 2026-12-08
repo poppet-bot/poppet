@@ -5,8 +5,7 @@ import { Effect, Layer, Schema } from "effect";
 
 import { connectionFile, CredentialStoreLive } from "#src/auth/credentials";
 import { ChatGPTAuth, ChatGPTAuthLive } from "#src/auth/service";
-import { Connection, ConnectionError } from "#src/connection";
-import { providerFailure } from "#src/model/errors";
+import { Connection } from "#src/connection";
 import { ChatGPTModel, ChatGPTModelLive, ChatGPTProviderLive } from "#src/model/service";
 import { OAuthClientLive } from "#src/oauth/client";
 import { BrowserSignInLive } from "#src/sign-in/service";
@@ -25,7 +24,6 @@ const connection = Layer.effect(
 
     const signOut = (forget: boolean) =>
       auth.signOut(forget).pipe(
-        Effect.mapError(providerFailure),
         Effect.map((revoked) => {
           const message = forget
             ? "Signed out and removed the saved ChatGPT registration."
@@ -45,29 +43,19 @@ const connection = Layer.effect(
           return yield* auth.login({
             noBrowser: !options.openBrowser,
             callbackPort: options.callbackPort,
-            paste: input
-              .readLine("openai-chatgpt", "Callback URL: ")
-              .pipe(
-                Effect.mapError(
-                  (error) => new ConnectionError({ reason: "callback", message: error.message }),
-                ),
-              ),
+            paste: input.readLine("openai-chatgpt", "Callback URL: "),
           });
         }).pipe(
-          Effect.mapError(providerFailure),
           Effect.map((status) =>
             status.planUsage
               ? "Connected to ChatGPT. Plan usage is enabled."
               : "Connected to ChatGPT. Plan usage was not granted; run provider login openai-chatgpt to enable it.",
           ),
         ),
-      status: auth.status.pipe(
-        Effect.mapError(providerFailure),
-        Effect.map((status) => ({ ...status })),
-      ),
+      status: auth.status.pipe(Effect.map((status) => ({ ...status }))),
       logout: signOut(false),
       forget: signOut(true),
-      verify: (modelId) => model.verify(modelId).pipe(Effect.mapError(providerFailure)),
+      verify: (modelId) => model.verify(modelId),
     };
   }),
 ).pipe(Layer.provide(models));
@@ -111,9 +99,5 @@ export const chatGPT: ProviderRegistration = {
           }),
       ),
     ),
-  layer: Layer.effectContext(
-    Layer.build(
-      Layer.merge(connection, ChatGPTProviderLive.pipe(Layer.provide(authentication))),
-    ).pipe(Effect.mapError(providerFailure)),
-  ),
+  layer: Layer.merge(connection, ChatGPTProviderLive.pipe(Layer.provide(authentication))),
 };

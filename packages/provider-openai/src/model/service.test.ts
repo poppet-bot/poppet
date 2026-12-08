@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { completeModel, RequestTiming, userAgent } from "@poppet/provider";
+import { completeModel, ProviderError, RequestTiming, userAgent } from "@poppet/provider";
+import type { HttpFetch } from "@poppet/provider";
 import { Effect, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ChatGPTAuth } from "#src/auth/service";
-import { ConnectionError } from "#src/connection";
+import { chatGPTError } from "#src/connection";
 import { makeChatGPTModel, makeChatGPTProvider } from "#src/model/service";
-import type { HttpFetch } from "#src/oauth/http";
 import { createHarness, login, status, verify } from "#src/test/fixtures/chatgpt";
 
 const catalogFixture = () => {
@@ -35,7 +35,7 @@ const catalogFixture = () => {
   const auth: ChatGPTAuth["Service"] = {
     accessToken: Effect.suspend(() =>
       !state.connected
-        ? Effect.fail(new ConnectionError({ reason: "reconnect", message: "Sign in again." }))
+        ? Effect.fail(chatGPTError("authentication", "Sign in again."))
         : Effect.succeed(Redacted.make(state.token)),
     ),
     login: () => Effect.die("Unexpected login"),
@@ -201,12 +201,12 @@ describe("ChatGPTModel", () => {
           verify.pipe(Effect.match({ onSuccess: () => null, onFailure: (error) => error })),
         );
 
-        expect(failure).toBeInstanceOf(ConnectionError);
+        expect(failure).toBeInstanceOf(ProviderError);
         expect((await harness.saved()).verification).toBeNull();
 
         if (mode === "failed") {
           expect(failure).toMatchObject({
-            reason: "usage_limit",
+            reason: "quota",
             code: "subscription_sharing_usage_limit_exceeded",
           });
         }

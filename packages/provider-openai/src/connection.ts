@@ -1,5 +1,7 @@
-import { safeIdentifier } from "@poppet/provider/protocol";
-import { Data, Schema } from "effect";
+import { ProviderError } from "@poppet/provider";
+import { remoteFailure } from "@poppet/provider/protocol";
+import type { RemoteReason } from "@poppet/provider/protocol";
+import { Schema } from "effect";
 
 export const issuer = "https://auth.openai.com";
 
@@ -45,30 +47,15 @@ export type Identity = typeof Identity.Type;
 
 export type Credentials = typeof Credentials.Type;
 
-export type ConnectionFailure =
-  | "storage"
-  | "busy"
-  | "callback"
-  | "denied"
-  | "identity"
-  | "reconnect"
-  | "plan_disabled"
-  | "usage_limit"
-  | "ineligible"
-  | "temporary"
-  | "unsupported"
-  | "context_limit"
-  | "permission"
-  | "interrupted"
-  | "verification";
-
-export class ConnectionError extends Data.TaggedError("ConnectionError")<{
-  readonly reason: ConnectionFailure;
-  readonly message: string;
-  readonly status?: number | undefined;
-  readonly code?: string | undefined;
-  readonly requestId?: string | undefined;
-}> {}
+export const chatGPTError = (
+  reason: ProviderError["reason"],
+  message: string,
+  extra?: {
+    readonly status?: number | undefined;
+    readonly code?: string | undefined;
+    readonly requestId?: string | undefined;
+  },
+) => new ProviderError({ provider: "openai-chatgpt", reason, message, ...extra });
 
 const authenticationCodes = new Set([
   "subscription_sharing_invalid_user",
@@ -86,18 +73,7 @@ const temporaryCodes = new Set([
   "subscription_sharing_user_unavailable",
 ]);
 
-export type ChatGPTClassification =
-  | "usage_limit"
-  | "ineligible"
-  | "reconnect"
-  | "temporary"
-  | "context_limit"
-  | "permission";
-
-export const classifyChatGPTError = (
-  status?: number,
-  code?: string | null,
-): ChatGPTClassification | null => {
+export const chatGPTReason: RemoteReason = (status, code) => {
   const normalized = code ?? "";
 
   if (
@@ -107,70 +83,38 @@ export const classifyChatGPTError = (
       "usage_limit_exceeded",
     ].includes(normalized)
   ) {
-    return "usage_limit";
+    return "quota";
   }
 
   if (normalized === "subscription_sharing_user_not_eligible") {
-    return "ineligible";
+    return "permission";
   }
 
   if (status === 401 || authenticationCodes.has(normalized)) {
-    return "reconnect";
+    return "authentication";
   }
 
-  if ((status !== undefined && status >= 500) || status === 429 || temporaryCodes.has(normalized)) {
+  if (status === 429) {
+    return "rate-limit";
+  }
+
+  if ((status !== undefined && status >= 500) || temporaryCodes.has(normalized)) {
     return "temporary";
   }
 
   if (normalized === "context_length_exceeded") {
-    return "context_limit";
+    return "context-limit";
   }
 
   if (status === 403) {
     return "permission";
   }
 
-  return null;
+  return undefined;
 };
 
 export const requestFailure = (
   status: number,
   rawCode: string | null = null,
   requestId: string | null = null,
-) => {
-  const code = safeIdentifier(rawCode);
-  const classified = classifyChatGPTError(status, code);
-  let reason: ConnectionFailure = "unsupported";
-
-  let message =
-    "OpenAI rejected the request. Check the account permissions and request configuration.";
-
-  if (classified === "usage_limit") {
-    reason = "usage_limit";
-    message =
-      "ChatGPT plan usage is limited. Review https://chatgpt.com/settings/usage before retrying.";
-  } else if (classified === "ineligible") {
-    reason = "ineligible";
-    message = "ChatGPT plan usage is unavailable for this account, workspace, or policy.";
-  } else if (classified === "reconnect") {
-    reason = "reconnect";
-    message = "The ChatGPT connection needs a new sign-in. Run poppet provider login.";
-  } else if (classified === "temporary") {
-    reason = "temporary";
-    message = "OpenAI is temporarily unavailable. Credentials were retained; retry later.";
-  } else if (classified === "context_limit") {
-    reason = "context_limit";
-    message = "The request exceeded the model context limit.";
-  } else if (classified === "permission") {
-    reason = "permission";
-    message = "OpenAI denied access. Check the account permissions.";
-  }
-
-  return new ConnectionError({
-    reason,
-    message,
-    status,
-    code,
-    requestId: safeIdentifier(requestId),
-  });
-};
+) => remoteFailure("openai-chatgpt", status, rawCode, requestId, chatGPTReason);

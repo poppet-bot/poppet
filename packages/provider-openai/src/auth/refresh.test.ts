@@ -181,7 +181,7 @@ describe.concurrent("refresh.ts", () => {
       const before = await readFile(path, "utf8");
       harness.controls.subject = "another-account";
 
-      await expect(harness.run(verify)).rejects.toMatchObject({ reason: "identity" });
+      await expect(harness.run(verify)).rejects.toMatchObject({ reason: "authentication" });
       expect(await readFile(path, "utf8")).toBe(before);
       expect(harness.requests).toHaveLength(0);
     } finally {
@@ -198,7 +198,7 @@ describe.concurrent("refresh.ts", () => {
       await expect(harness.run(verify)).rejects.toMatchObject({ reason: "temporary" });
       expect((await harness.saved()).credentials).not.toBeNull();
       harness.controls.refreshError = "invalid_grant";
-      await expect(harness.run(verify)).rejects.toMatchObject({ reason: "reconnect" });
+      await expect(harness.run(verify)).rejects.toMatchObject({ reason: "authentication" });
       expect((await harness.saved()).credentials).toBeNull();
       expect((await harness.saved()).clientId).toBe("oaiapp_test");
     } finally {
@@ -236,7 +236,7 @@ describe.concurrent("refresh.ts", () => {
           verification: null,
         });
         expect(await readFile(unrelated, "utf8")).toBe("other-provider-details");
-        await expect(harness.run(verify)).rejects.toMatchObject({ reason: "reconnect" });
+        await expect(harness.run(verify)).rejects.toMatchObject({ reason: "authentication" });
         expect(await harness.run(login)).toMatchObject({ connected: true, planUsage: true });
         const authorization = harness.authorizations.at(-1)?.searchParams;
         expect(authorization?.get("client_id")).toBe(before.clientId);

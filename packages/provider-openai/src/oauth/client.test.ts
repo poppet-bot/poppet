@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import type { HttpFetch } from "@poppet/provider";
 import { Effect, Fiber, Match, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeOAuthClient } from "#src/oauth/client";
 import { request as httpRequest } from "#src/oauth/http";
-import type { HttpFetch } from "#src/oauth/http";
 
 describe("client.ts", () => {
   test("when discovery fails temporarily, retries and caches the successful response", async () => {
@@ -182,9 +182,9 @@ describe("client.ts", () => {
 
   test.each([
     ["discovery", "drops", "temporary"],
-    ["discovery", "is malformed", "identity"],
+    ["discovery", "is malformed", "authentication"],
     ["token", "drops", "temporary"],
-    ["token", "is malformed", "identity"],
+    ["token", "is malformed", "authentication"],
   ] as const)("when a %s body %s, reports the %s reason", async (operation, mode, reason) => {
     const issuer = "https://oauth.invalid";
 

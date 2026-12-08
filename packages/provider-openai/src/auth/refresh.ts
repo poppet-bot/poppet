@@ -1,14 +1,15 @@
+import type { ProviderError } from "@poppet/provider";
 import { DateTime, Effect } from "effect";
 import type { Redacted } from "effect";
 
 import { CredentialStore } from "#src/auth/credentials";
 import { credentialsFor, reconnect } from "#src/auth/state";
-import { ConnectionError, planScope } from "#src/connection";
+import { chatGPTError, planScope } from "#src/connection";
 import type { Credentials, Identity } from "#src/connection";
 import { OAuthClient } from "#src/oauth/client";
 import { refreshBody } from "#src/oauth/tokens";
 
-type AccessToken = Effect.Effect<Redacted.Redacted<string>, ConnectionError>;
+type AccessToken = Effect.Effect<Redacted.Redacted<string>, ProviderError>;
 
 export const accessTokenWorkflow = Effect.gen(function* () {
   const store = yield* CredentialStore;
@@ -30,11 +31,10 @@ export const accessTokenWorkflow = Effect.gen(function* () {
 
     if (!credentials.scopes.includes(planScope)) {
       return yield* Effect.fail(
-        new ConnectionError({
-          reason: "plan_disabled",
-          message:
-            "ChatGPT plan usage was not granted. Run provider login openai-chatgpt to enable it.",
-        }),
+        chatGPTError(
+          "permission",
+          "ChatGPT plan usage was not granted. Run provider login openai-chatgpt to enable it.",
+        ),
       );
     }
 
@@ -58,8 +58,8 @@ export const accessTokenWorkflow = Effect.gen(function* () {
             const refreshed = yield* restore(
               oauth.exchange(refreshBody(refreshToken, clientId)),
             ).pipe(
-              Effect.catchTag("ConnectionError", (error) => {
-                if (error.reason !== "reconnect") {
+              Effect.catchTag("ProviderError", (error) => {
+                if (error.reason !== "authentication") {
                   return Effect.fail(error);
                 }
 
@@ -76,10 +76,10 @@ export const accessTokenWorkflow = Effect.gen(function* () {
 
             if (!renewed?.accessToken || !renewed.expiresAt || refreshed.token_type !== "Bearer") {
               return yield* Effect.fail(
-                new ConnectionError({
-                  reason: "reconnect",
-                  message: "OpenAI returned incomplete renewed credentials. Sign in again.",
-                }),
+                chatGPTError(
+                  "authentication",
+                  "OpenAI returned incomplete renewed credentials. Sign in again.",
+                ),
               );
             }
 
@@ -136,10 +136,7 @@ export const accessTokenWorkflow = Effect.gen(function* () {
           }
 
           return yield* Effect.fail(
-            new ConnectionError({
-              reason: "identity",
-              message: "The renewed token did not match the saved account.",
-            }),
+            chatGPTError("authentication", "The renewed token did not match the saved account."),
           );
         }
 
@@ -161,11 +158,10 @@ export const accessTokenWorkflow = Effect.gen(function* () {
 
     if (!replacement.scopes.includes(planScope)) {
       return yield* Effect.fail(
-        new ConnectionError({
-          reason: "plan_disabled",
-          message:
-            "The renewed connection no longer permits ChatGPT plan usage. Run provider login openai-chatgpt to enable it.",
-        }),
+        chatGPTError(
+          "permission",
+          "The renewed connection no longer permits ChatGPT plan usage. Run provider login openai-chatgpt to enable it.",
+        ),
       );
     }
 

@@ -1,4 +1,4 @@
-import { ConnectionError, planScope } from "#src/connection";
+import { chatGPTError, planScope } from "#src/connection";
 import type { Connection, Credentials } from "#src/connection";
 import type { TokenReply } from "#src/oauth/tokens";
 
@@ -12,10 +12,7 @@ export interface ConnectionStatus {
 }
 
 export const reconnect = () =>
-  new ConnectionError({
-    reason: "reconnect",
-    message: "Sign in first with poppet provider login.",
-  });
+  chatGPTError("authentication", "Sign in first with poppet provider login.");
 
 export const statusFor = (connection: Connection | null): ConnectionStatus => ({
   connected: connection !== null && connection.identity !== null && connection.credentials !== null,

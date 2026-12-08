@@ -9,15 +9,16 @@ import {
   writeFileAtomic,
 } from "@poppet/io";
 import { ProviderEnvironment } from "@poppet/provider";
+import type { ProviderError } from "@poppet/provider";
 import { Context, Effect, Layer, RcMap, Schema, Scope, Semaphore } from "effect";
 
-import { Connection, ConnectionError } from "#src/connection";
+import { Connection, chatGPTError } from "#src/connection";
 
 interface StoreOperations {
-  readonly read: Effect.Effect<Connection | null, ConnectionError>;
-  readonly initialize: Effect.Effect<Connection, ConnectionError>;
-  readonly remove: Effect.Effect<void, ConnectionError>;
-  readonly write: (connection: Connection) => Effect.Effect<void, ConnectionError>;
+  readonly read: Effect.Effect<Connection | null, ProviderError>;
+  readonly initialize: Effect.Effect<Connection, ProviderError>;
+  readonly remove: Effect.Effect<void, ProviderError>;
+  readonly write: (connection: Connection) => Effect.Effect<void, ProviderError>;
   readonly withPermit: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 }
 
@@ -30,10 +31,7 @@ export const connectionFile = { name: "connection.json", maxBytes: Infinity } as
 const ConnectionJson = Schema.fromJsonString(Connection);
 
 const storageError = () =>
-  new ConnectionError({
-    reason: "storage",
-    message: "Cannot read or write Poppet's protected authentication storage.",
-  });
+  chatGPTError("authentication", "Cannot read or write Poppet's protected authentication storage.");
 
 // oxlint-disable-next-line poppet/no-effect-run-in-services -- process-lifetime owner lock shared across credential-store layers
 const owners = Effect.runSync(
@@ -59,12 +57,11 @@ export const CredentialStoreLive = Layer.effect(
     const permit = yield* RcMap.get(owners, lockPath).pipe(
       Effect.mapError((error) =>
         error.reason === "busy"
-          ? new ConnectionError({
-              reason: "busy",
-              code: "credential_store_busy",
-              message:
-                "Another Poppet authentication command is active. Wait for it to finish, then try again.",
-            })
+          ? chatGPTError(
+              "authentication",
+              "Another Poppet authentication command is active. Wait for it to finish, then try again.",
+              { code: "credential_store_busy" },
+            )
           : storageError(),
       ),
     );
