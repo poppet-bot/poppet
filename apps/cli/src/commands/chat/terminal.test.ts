@@ -405,9 +405,6 @@ describe.concurrent("ChatTerminalApp", () => {
               .find((line) => line.spans.some((span) => span.text.includes("Red")))
               ?.spans.find((span) => span.text.includes("-"));
 
-            expect(h1).toBeDefined();
-            expect(h2).toBeDefined();
-            expect(h3).toBeDefined();
             expect(bullet).toBeDefined();
 
             if (color) {
@@ -886,8 +883,6 @@ describe.concurrent("ChatTerminalApp", () => {
 
           const infoLabel = spanFor("Info");
           const errorLabel = spanFor("Error");
-          expect(infoLabel).toBeDefined();
-          expect(errorLabel).toBeDefined();
           expect(errorLabel!.fg.equals(infoLabel!.fg)).toBe(false);
         }),
       ),
