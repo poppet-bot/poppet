@@ -79,11 +79,13 @@ model. After saving, run `poppet chat` to start chatting. Messaging gateways and
 the background worker are optional for terminal chat.
 
 When `config.json` already has a model, `poppet setup` lets you revisit the
-provider and model, messaging gateways, or background worker, run every step, or
-keep the current setup. `poppet setup provider`, `poppet setup gateways`, and
-`poppet setup worker` each open their own step directly. To use a messaging
-gateway, connect it with `poppet setup gateways` and start the worker with
-`poppet setup worker`.
+provider and model, model, messaging gateways, or background worker, run every
+step, or keep the current setup. `poppet setup provider`, `poppet setup model`,
+`poppet setup gateways`, and `poppet setup worker` each open their own step
+directly. `poppet setup model` skips provider selection and sign-in prompts to
+choose and optionally test a model for the configured provider. To use a
+messaging gateway, connect it with `poppet setup gateways` and start the worker
+with `poppet setup worker`.
 
 The provider step reuses saved choices, offers to reconnect an existing provider,
 and lists that provider's models. It then offers the provider's verification
