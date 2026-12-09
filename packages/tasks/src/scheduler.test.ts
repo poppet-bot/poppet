@@ -1774,6 +1774,132 @@ describe.concurrent("executeOccurrence", () => {
     }
   });
 
+  test("when the worker stops after a run parks and the CLI then cancels the occurrence, the next worker ends the approved run without running its call", async () => {
+    let executed = 0;
+
+    const destination: DeliveryDestination = {
+      adapter: "discord",
+      account: "bot",
+      ownerId: "owner",
+      scopeId: "guild",
+      parentId: "channel",
+      conversationId: "thread",
+    };
+
+    const state = await fixture(
+      (request) => {
+        if (request.settings.toolChoice === "none") {
+          return response([
+            { type: "text", text: '{"decision":"needs_approval","reason":"Restart service"}' },
+          ]);
+        }
+
+        if (request.messages.at(-1)?.role === "tool") {
+          return response([{ type: "text", text: "Service restarted" }]);
+        }
+
+        return response([
+          {
+            type: "tool-call",
+            namespace: "poppet_system",
+            name: "bash",
+            callId: "bash-1",
+            arguments: JSON.stringify({
+              command: "restart-service",
+              cwd: "/tmp",
+              timeoutSeconds: 5,
+            }),
+          },
+        ]);
+      },
+      undefined,
+      {
+        run: () =>
+          Effect.sync(() => {
+            executed++;
+
+            return { stdout: "ok", stderr: "", exitCode: 0, truncated: false };
+          }),
+      },
+    );
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          // 12:00:00Z, cron every 10 minutes -> next slot at 12:10:00Z (10m < 1h default approvalSeconds).
+          const start = Date.parse("2099-10-15T12:00:00Z");
+          yield* TestClock.setTime(start);
+          const repo = yield* TaskRepository;
+          const store = yield* Store;
+
+          const created = yield* repo.add(
+            {
+              ...state.task,
+              schedule: { type: "cron", expression: "*/10 * * * *", timezone: "UTC" },
+            },
+            start - 1000,
+            null,
+            destination,
+            null,
+            "wait",
+          );
+
+          const worker = yield* makeTaskWorker;
+          const loop = yield* worker.run.pipe(Effect.forkChild);
+
+          // Wait for the occurrence to run and park.
+          for (let attempt = 0; attempt < 20; attempt++) {
+            yield* TestClock.adjust("100 millis");
+            const [current] = yield* repo.occurrences(created.id);
+
+            if (current?.runId && (yield* store.latestApproval(current.runId)) !== null) {
+              break;
+            }
+          }
+
+          const [waiting] = yield* repo.occurrences(created.id);
+          expect(waiting?.status).toBe("running");
+          expect(waiting?.runId).not.toBeNull();
+          expect(executed).toBe(0);
+
+          const approval = yield* store.latestApproval(waiting!.runId!);
+
+          // Stopping the worker keeps the occurrence waiting on its parked run.
+          yield* Fiber.interrupt(loop);
+          yield* repo.recover(yield* Clock.currentTimeMillis);
+          expect((yield* repo.occurrence(waiting!.id)).status).toBe("running");
+          expect((yield* store.run(waiting!.runId!))?.status).toBe("waiting");
+
+          // With no worker, the CLI cancels in-process.
+          yield* executeTaskCommand(
+            repo,
+            store,
+            { action: "cancel-task", id: created.id },
+            yield* Clock.currentTimeMillis,
+          );
+          yield* store.decideApproval(approval!.id, {
+            decision: "approved",
+            adapter: "discord",
+            senderId: "owner",
+            at: yield* Clock.currentTimeMillis,
+          });
+
+          const next = yield* makeTaskWorker;
+          const restarted = yield* next.run.pipe(Effect.forkChild);
+          yield* TestClock.adjust("2 seconds");
+
+          expect((yield* repo.occurrence(waiting!.id)).status).toBe("cancelled");
+          expect((yield* store.run(waiting!.runId!))?.status).toBe("interrupted");
+          expect(executed).toBe(0);
+
+          yield* Fiber.interrupt(restarted);
+        }).pipe(Effect.provide(TestClock.layer())),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
   test("when global tasks.approvals is wait, falls back to home, honours per-task fail override, and handles expiry and cancel", async () => {
     const home: DeliveryDestination = {
       adapter: "discord",
