@@ -6,7 +6,13 @@ import type { GatewayAdapter, GatewayError } from "#src/adapter";
 
 export class GatewayEnvironment extends Context.Service<
   GatewayEnvironment,
-  { readonly dataDirectory: string }
+  {
+    readonly dataDirectory: string;
+    /** Reads a token the host maps to a secret store entry, or null when none is mapped. */
+    readonly readSecret?: (
+      token: string,
+    ) => Effect.Effect<Redacted.Redacted<string> | null, GatewayError>;
+  }
 >()("poppet/GatewayEnvironment") {}
 
 export class GatewayInput extends Context.Service<

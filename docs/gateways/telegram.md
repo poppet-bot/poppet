@@ -27,6 +27,8 @@ the library does not cover. Every call runs once; the gateway owns retries. The
 All settings, including the token, live in `channels/telegram.json` with `0600`
 permissions. There is no `config.json` section. The home conversation defaults
 to the configured chat. API errors are classified without exposing the token.
+The `telegram` [gateway token](../secrets.md#gateway-tokens) can come from
+1Password, but the file must still exist for the other settings.
 
 ## Conversations
 

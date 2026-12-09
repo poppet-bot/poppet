@@ -13,7 +13,14 @@ export type DiscordSettings = typeof DiscordSettings.Type;
 
 const Credentials = Schema.Struct({ token: Token });
 
-const settings = configuredGatewaySettings("discord", "Discord", DiscordConfiguration, Credentials);
+const settings = configuredGatewaySettings(
+  "discord",
+  "Discord",
+  DiscordConfiguration,
+  Credentials,
+  { token: "discord" },
+);
+
 export const saveDiscordSettings = settings.save;
 export const loadDiscordSettings = settings.load;
 export const removeDiscordSettings = settings.remove;

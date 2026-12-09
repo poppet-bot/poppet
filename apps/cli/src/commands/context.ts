@@ -31,7 +31,9 @@ export const createCLIContext = (
 
   const startWorker = () => {
     const requests = WorkerRequestsLive.pipe(
-      Layer.provideMerge(MessagingWorkerLive(registeredGateways)),
+      Layer.provideMerge(
+        MessagingWorkerLive(registeredGateways).pipe(Layer.provide(runtime.secrets)),
+      ),
       Layer.provideMerge(runtime.tasks),
       Layer.provideMerge(runtime.chat),
     );

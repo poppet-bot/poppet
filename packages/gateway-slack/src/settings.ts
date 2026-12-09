@@ -14,7 +14,11 @@ export type SlackSettings = typeof SlackSettings.Type;
 
 const Credentials = Schema.Struct({ token: Token, appToken: Token });
 
-const settings = configuredGatewaySettings("slack", "Slack", SlackConfiguration, Credentials);
+const settings = configuredGatewaySettings("slack", "Slack", SlackConfiguration, Credentials, {
+  token: "slack",
+  appToken: "slack-app",
+});
+
 export const saveSlackSettings = settings.save;
 export const loadSlackSettings = settings.load;
 export const removeSlackSettings = settings.remove;

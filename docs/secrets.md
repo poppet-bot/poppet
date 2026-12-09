@@ -7,9 +7,9 @@ account. Values never enter `config.json`, the store, logs, prompts, or command
 output. MCP servers use them through `{ "secret": "NAME" }` references in stdio
 environments, HTTP headers, and OAuth client secrets. See
 [MCP](mcp.md#configuration). Provider and Jev API keys use them through
-`secrets.apiKeys`. Later phases of
-[#316](https://github.com/poppet-bot/poppet/issues/316) cover gateway tokens and
-Bash injection.
+`secrets.apiKeys`, and gateway tokens through `secrets.gatewayTokens`. A later
+phase of [#316](https://github.com/poppet-bot/poppet/issues/316) covers Bash
+injection.
 
 | Module                                  | Owns                                                       |
 | --------------------------------------- | ---------------------------------------------------------- |
@@ -25,7 +25,8 @@ Bash injection.
 "secrets": {
   "onePassword": { "environment": "6ijsqfxvdxlwjcpsx7yrzs3tka", "executable": "/opt/homebrew/bin/op" },
   "names": ["GITHUB_TOKEN", "OPENROUTER_API_KEY"],
-  "apiKeys": { "openrouter": "OPENROUTER_API_KEY" }
+  "apiKeys": { "openrouter": "OPENROUTER_API_KEY" },
+  "gatewayTokens": { "discord": "DISCORD_TOKEN" }
 }
 ```
 
@@ -41,6 +42,8 @@ Bash injection.
 - `apiKeys` maps a provider ID, or `jev`, to one of `names`. `onepassword` cannot
   be mapped, because the service account token must exist before Poppet can
   read the Environment.
+- `gatewayTokens` maps a gateway token ID to one of `names`. The IDs are
+  `discord`, `slack`, `slack-app`, and `telegram`.
 
 ## API keys
 
@@ -56,6 +59,17 @@ to providers as `ProviderEnvironment.readSecret`, so provider packages never see
 configuration. The `SecretStore` that serves it reads the service account token
 through a key store without that lookup. Doctor reports a mapped key without
 contacting 1Password.
+
+## Gateway tokens
+
+When the worker loads a gateway, a token mapped in `secrets.gatewayTokens`
+replaces the one saved under `channels/`, and the settings schema still checks
+it. Discord and Slack need no `channels/` file when all their tokens are mapped,
+because their other settings live in `config.json`. Telegram keeps its chat and
+owner in the file, so the file stays required. A mapped token that cannot be read
+fails that gateway only. Adapters see the lookup as
+`GatewayEnvironment.readSecret`. Setup still saves tokens to `channels/`, and
+`worker status` reads the Environment to report configured gateways.
 
 ## Service account token
 

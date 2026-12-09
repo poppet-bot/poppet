@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { ApiKeyStore } from "@poppet/credentials";
+import { fixedSecrets } from "@poppet/secrets/test";
 import { Clock, ConfigProvider, Console, Effect, Layer, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { MCPHTTPServer } from "#src/config";
 import { MCP, makeMCPLive } from "#src/service";
-import { fixedSecrets } from "#src/test/secrets";
 import { NoSignInsLive } from "#src/test/sign-ins";
 
 const Request = Schema.Struct({

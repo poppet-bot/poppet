@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ApiKeyStore } from "@poppet/credentials";
 import { ProviderEnvironment } from "@poppet/provider";
 import type { SecretStore } from "@poppet/secrets";
+import { fixedSecrets } from "@poppet/secrets/test";
 import { ConfigProvider, Console, Effect, Layer, Redacted } from "effect";
 
 import type { MCPHTTPServer } from "#src/config";
@@ -21,7 +22,6 @@ import type { MCPOAuthServer } from "#src/oauth/oauth";
 import { MCP, makeMCPLive } from "#src/service";
 import { serveOAuth } from "#src/test/oauth-server";
 import type { OAuthFixtureOptions } from "#src/test/oauth-server";
-import { fixedSecrets } from "#src/test/secrets";
 
 const quiet = Effect.provideService(Console.Console, {
   ...console,

@@ -50,8 +50,10 @@ owner how to start a conversation in setup's next steps. The host runs the save 
 removal after the review. `poppet setup gateways` uses the bundled Discord, Slack, and
 Telegram registrations only.
 
-The host supplies `GatewayEnvironment` with the data directory and `GatewayInput`
-with bounded, redacted secret input. The adapter owns argument validation,
+The host supplies `GatewayEnvironment` with the data directory, an optional
+`readSecret` lookup for tokens mapped in
+[`secrets.gatewayTokens`](secrets.md#gateway-tokens), and `GatewayInput` with
+bounded, redacted secret input. The adapter owns argument validation,
 credential storage, and setup messages. `loadGatewaySettings` and
 `saveGatewaySettings` give bounded reads, ownership checks, atomic replacement,
 and protected modes, and each adapter owns its schema. Tokens live under

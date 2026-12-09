@@ -11,6 +11,8 @@ const KeyOwner = Schema.String.check(
   ),
 );
 
+const TokenId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/));
+
 const EnvironmentId = Schema.String.check(Schema.isPattern(/^[a-z0-9]{26}$/));
 
 const Executable = Schema.String.check(
@@ -30,11 +32,15 @@ export const SecretsConfiguration = Schema.Struct({
     ),
   ),
   apiKeys: Schema.optionalKey(Schema.Record(KeyOwner, SecretName)),
+  gatewayTokens: Schema.optionalKey(Schema.Record(TokenId, SecretName)),
 }).check(
   Schema.makeFilter(
     (settings) =>
-      Object.values(settings.apiKeys ?? {}).every((name) => settings.names.includes(name)) ||
-      "Every secrets.apiKeys entry must name an entry in secrets.names.",
+      [
+        ...Object.values(settings.apiKeys ?? {}),
+        ...Object.values(settings.gatewayTokens ?? {}),
+      ].every((name) => settings.names.includes(name)) ||
+      "Every secrets.apiKeys and secrets.gatewayTokens entry must name an entry in secrets.names.",
   ),
 );
 
@@ -57,7 +63,7 @@ export const secretsConfiguration = Config.String("secrets").pipe(
       new Config.ConfigError(
         new ConfigProvider.SourceError({
           message:
-            "Invalid secrets in config.json. Set onePassword.environment to a 1Password Environment ID, an optional absolute onePassword.executable, up to 64 unique environment variable names, and apiKeys that map a provider or jev to one of those names. See docs/secrets.md.",
+            "Invalid secrets in config.json. Set onePassword.environment to a 1Password Environment ID, an optional absolute onePassword.executable, up to 64 unique environment variable names, apiKeys that map a provider or jev, and gatewayTokens that map a gateway token, to one of those names. See docs/secrets.md.",
         }),
       ),
   ),

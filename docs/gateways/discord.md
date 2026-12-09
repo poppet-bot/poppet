@@ -24,6 +24,8 @@ Owner, server, and home channel IDs live under `discord` in `config.json`.
 `channels/discord.json` holds only the token, `0600` in a `0700` directory.
 Setup merges settings atomically under the ownership locks, and loading never
 rewrites either file. Removing the `discord` section turns the gateway off.
+The `discord` [gateway token](../secrets.md#gateway-tokens) can come from
+1Password instead, and then the file is optional.
 Discord reports the bot identity after login, and status stays available while
 login retries.
 

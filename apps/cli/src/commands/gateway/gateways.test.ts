@@ -5,6 +5,7 @@ import { agentHarness } from "@poppet/agent/test";
 import { GatewayAdapter, GatewayError } from "@poppet/gateway";
 import type { GatewayRegistration } from "@poppet/gateway";
 import { LogfmtLoggerLive } from "@poppet/io";
+import { fixedSecrets } from "@poppet/secrets/test";
 import { StoreError } from "@poppet/store";
 import { Clock, ConfigProvider, Console, Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -215,7 +216,7 @@ describe("MessagingWorker home destination", () => {
       const destination = await Effect.runPromise(
         MessagingWorker.use((worker) => worker.homeDestination).pipe(
           Effect.provide([
-            MessagingWorkerLive(gateways).pipe(Layer.provide(agent)),
+            MessagingWorkerLive(gateways).pipe(Layer.provide([agent, fixedSecrets()])),
             LogfmtLoggerLive,
           ]),
           Effect.provideService(Console.Console, quiet),

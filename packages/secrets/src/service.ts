@@ -31,6 +31,10 @@ interface SecretOperations {
   readonly readApiKey: (
     owner: string,
   ) => Effect.Effect<Redacted.Redacted<string> | null, SecretError>;
+  /** Reads the secret `secrets.gatewayTokens` maps to a gateway token ID, or null when none is. */
+  readonly readGatewayToken: (
+    token: string,
+  ) => Effect.Effect<Redacted.Redacted<string> | null, SecretError>;
 }
 
 export class SecretStore extends Context.Service<SecretStore, SecretOperations>()(
@@ -54,6 +58,7 @@ export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyAr
           names: [],
           read: () => Effect.fail(notConfigured),
           readApiKey: () => Effect.succeed(null),
+          readGatewayToken: () => Effect.succeed(null),
         } satisfies SecretOperations;
       }
 
@@ -108,14 +113,14 @@ export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyAr
           return value;
         });
 
+      const readMapped = (name: string | undefined) =>
+        name === undefined ? Effect.succeed(null) : read(name);
+
       return {
         names: settings.names,
         read,
-        readApiKey: (owner) => {
-          const name = settings.apiKeys?.[owner];
-
-          return name === undefined ? Effect.succeed(null) : read(name);
-        },
+        readApiKey: (owner) => readMapped(settings.apiKeys?.[owner]),
+        readGatewayToken: (token) => readMapped(settings.gatewayTokens?.[token]),
       } satisfies SecretOperations;
     }),
   );
