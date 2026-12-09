@@ -434,4 +434,53 @@ describe("doctor", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  test("when secrets are configured, reports a missing op, a missing token, and a saved token without leaking it", async () => {
+    const directory = await fixture();
+
+    const configureSecrets = (executable: string) =>
+      writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({
+          provider: "openrouter",
+          secrets: {
+            onePassword: { environment: "6ijsqfxvdxlwjcpsx7yrzs3tka", executable },
+            names: ["GITHUB_TOKEN"],
+          },
+        }),
+        { mode: 0o600 },
+      );
+
+    try {
+      await configure(directory);
+      expect(check(await Effect.runPromise(collect(directory)), "secrets")).toMatchObject({
+        status: "skipped",
+      });
+
+      await configureSecrets(join(directory, "missing-op"));
+      expect(check(await Effect.runPromise(collect(directory)), "secrets")).toMatchObject({
+        status: "warning",
+        nextStep:
+          "Install op 2.42 or later, or set secrets.onePassword.executable to its absolute path.",
+      });
+
+      await configureSecrets(process.execPath);
+      expect(check(await Effect.runPromise(collect(directory)), "secrets")).toMatchObject({
+        status: "warning",
+        nextStep: "Run poppet secrets login or set POPPET_OP_SERVICE_ACCOUNT_TOKEN.",
+      });
+
+      await mkdir(join(directory, "auth"), { mode: 0o700 });
+      await writeFile(
+        join(directory, "auth", "onepassword.json"),
+        JSON.stringify({ version: 1, provider: "onepassword", key: "ops_secret_doctor" }),
+        { mode: 0o600 },
+      );
+
+      const present = await Effect.runPromise(collect(directory));
+      expect(check(present, "secrets")).toMatchObject({ status: "ok", source: "saved" });
+      expect(JSON.stringify(present) + renderDoctor(present)).not.toContain("ops_secret_doctor");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

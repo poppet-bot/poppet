@@ -19,6 +19,7 @@
     "@poppet/io": "workspace:*",
     "@poppet/mcp": "workspace:*",
     "@poppet/provider": "workspace:*",
+    "@poppet/secrets": "workspace:*",
     "effect": "4.2.1"
   }
 }

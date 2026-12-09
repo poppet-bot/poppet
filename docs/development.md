@@ -309,6 +309,7 @@ packages/
   reviewer-jev/             @poppet/reviewer-jev
     src/jev-review.ts       Jev System One Bash command reviewer, noul risk probes, thresholds, and live layer
     src/credentials.ts      Protected Jev API key helpers and doctor inspection
+  secrets/                  @poppet/secrets, 1Password Environment reads, allowlist, cache, and token
   sign-in/                  @poppet/sign-in
     src/callback.ts         Scoped loopback callback with state and paste checks
     src/authorize.ts        Browser launch or printed link, pasted callbacks, and deadline

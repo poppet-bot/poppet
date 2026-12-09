@@ -12,6 +12,7 @@ import {
 } from "@poppet/config";
 import { resolvedLimits, resolvedTimeouts } from "@poppet/io";
 import { mcpServers } from "@poppet/mcp";
+import { secretsConfiguration } from "@poppet/secrets";
 import { Effect } from "effect";
 import { Command } from "effect/cli";
 
@@ -30,6 +31,7 @@ const showConfig = (json: boolean) =>
         ...(yield* AppConfig),
         timeZone: yield* timeZone,
         mcpServers: yield* mcpServers,
+        secrets: yield* secretsConfiguration,
         gatewayPackages: yield* gatewayPackages,
         homeGateway: yield* homeGateway,
         commandReview: yield* commandReview,

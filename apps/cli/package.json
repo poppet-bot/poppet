@@ -33,6 +33,7 @@
     "@poppet/provider-opencode": "workspace:*",
     "@poppet/provider-openrouter": "workspace:*",
     "@poppet/reviewer-jev": "workspace:*",
+    "@poppet/secrets": "workspace:*",
     "@poppet/sign-in": "workspace:*",
     "@poppet/store": "workspace:*",
     "@poppet/tasks": "workspace:*",

@@ -22,6 +22,7 @@ import { mcpCommand } from "#src/commands/mcp/command";
 import { memoryCommand } from "#src/commands/memory/command";
 import { providerCommand } from "#src/commands/provider";
 import { reviewCommand } from "#src/commands/review";
+import { secretsCommand } from "#src/commands/secrets";
 import { setupCommand } from "#src/commands/setup/command";
 import { skillsCommand } from "#src/commands/skills";
 import { storeCommand } from "#src/commands/store";
@@ -62,6 +63,7 @@ export const makeCLI = (
       memoryCommand(context),
       providerCommand(context),
       reviewCommand(context),
+      secretsCommand(context),
       setupCommand(context),
       skillsCommand(context),
       storeCommand(context),

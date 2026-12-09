@@ -5,6 +5,8 @@ import type { CommandReviewSettings } from "@poppet/config";
 import { isMissingFile } from "@poppet/io";
 import { readContextFile } from "@poppet/memory";
 import type { ProviderRegistration } from "@poppet/provider";
+import { inspectSavedOnePasswordToken, onePasswordTokenEnv } from "@poppet/secrets";
+import type { SecretsConfiguration } from "@poppet/secrets/config";
 import { Effect } from "effect";
 
 import { jevReviewer } from "#src/command-review";
@@ -95,6 +97,44 @@ export const inspectCommandReview = (directory: string, settings: CommandReviewS
       saved.source === "local"
         ? `Jev (${settings.jev.model}) is enabled for Bash command review with an environment API key. Doctor has not tested it.`
         : `Jev (${settings.jev.model}) is enabled for Bash command review with a saved API key. Doctor has not contacted Jev to test it.`,
+    );
+  });
+
+export const inspectSecrets = (directory: string, settings: SecretsConfiguration | null) =>
+  Effect.gen(function* () {
+    if (settings === null) {
+      return finding("secrets", "skipped", "local", "No secrets are configured.");
+    }
+
+    const executable = settings.onePassword.executable ?? "op";
+
+    if (Bun.which(executable) === null) {
+      return finding(
+        "secrets",
+        "warning",
+        "local",
+        `Doctor could not find the 1Password CLI (${executable}).`,
+        "Install op 2.42 or later, or set secrets.onePassword.executable to its absolute path.",
+      );
+    }
+
+    const saved = yield* inspectSavedOnePasswordToken(directory);
+
+    if (!saved.connected) {
+      return finding(
+        "secrets",
+        "warning",
+        saved.source,
+        "Secrets are configured, but no 1Password service account token was found.",
+        `Run poppet secrets login or set ${onePasswordTokenEnv}.`,
+      );
+    }
+
+    return finding(
+      "secrets",
+      "ok",
+      saved.source,
+      `${settings.names.length} secret names are allowed from a 1Password Environment. Doctor has not contacted 1Password.`,
     );
   });
 

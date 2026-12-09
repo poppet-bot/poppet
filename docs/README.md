@@ -31,6 +31,8 @@ when behaviour changes, and the website page when users would notice.
 - [Doctor](doctor.md): read-only checks, the JSON contract, and exit codes.
 - [Storage](storage.md): SQLite ownership, per-package schemas, deletion, and the
   search index.
+- [Secrets](secrets.md): the 1Password Environment, the service account token,
+  the allowlist, and caching.
 - [Configuration](configuration.md): `config.json` fields, environment variables,
   and credential files.
 - [Command line](cli.md): command routing, output streams, and worker routing.
