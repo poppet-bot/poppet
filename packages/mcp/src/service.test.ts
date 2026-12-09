@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 
 import { ApiKeyStore } from "@poppet/credentials";
 import { LogfmtLoggerLive } from "@poppet/io";
+import { fixedSecrets } from "@poppet/secrets/test";
 import { Clock, ConfigProvider, Console, Effect, Fiber, Layer, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { MCPStdioServer } from "#src/config";
 import { MCP, makeMCPLive } from "#src/service";
-import { fixedSecrets } from "#src/test/secrets";
 import { NoSignInsLive } from "#src/test/sign-ins";
 
 const fixture = async (

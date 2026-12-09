@@ -127,18 +127,31 @@ describe("makeSecretStoreLive", () => {
     await expect(run((store) => store.read(name))).rejects.toMatchObject({ message });
   });
 
-  test("when secrets.apiKeys maps an owner, readApiKey returns that secret and null for unmapped owners", async () => {
+  test("when secrets.apiKeys or secrets.gatewayTokens maps an entry, it reads that secret and null for unmapped entries", async () => {
     const { run } = await harness({
-      secrets: { ...secrets, apiKeys: { openrouter: "GITHUB_TOKEN", jev: "ABSENT" } },
+      secrets: {
+        ...secrets,
+        apiKeys: { openrouter: "GITHUB_TOKEN", jev: "ABSENT" },
+        gatewayTokens: { "slack-app": "GITHUB_TOKEN" },
+      },
       scenario: { stdout: listed },
     });
 
-    const [mapped, unmapped] = await run((store) =>
-      Effect.all([store.readApiKey("openrouter"), store.readApiKey("gemini")]),
+    const values = await run((store) =>
+      Effect.all([
+        store.readApiKey("openrouter"),
+        store.readApiKey("gemini"),
+        store.readGatewayToken("slack-app"),
+        store.readGatewayToken("slack"),
+      ]),
     );
 
-    expect(mapped === null ? null : Redacted.value(mapped)).toBe("ghp_value");
-    expect(unmapped).toBeNull();
+    expect(values.map((value) => (value === null ? null : Redacted.value(value)))).toEqual([
+      "ghp_value",
+      null,
+      "ghp_value",
+      null,
+    ]);
     await expect(run((store) => store.readApiKey("jev"))).rejects.toMatchObject({
       message: "ABSENT is missing or empty in the 1Password Environment.",
     });
@@ -196,6 +209,10 @@ describe("makeSecretStoreLive", () => {
     [
       "an API key mapped to an unlisted name",
       { onePassword: { environment }, names: ["A"], apiKeys: { openrouter: "B" } },
+    ],
+    [
+      "a gateway token mapped to an unlisted name",
+      { onePassword: { environment }, names: ["A"], gatewayTokens: { discord: "B" } },
     ],
     [
       "the 1Password token mapped to a secret",

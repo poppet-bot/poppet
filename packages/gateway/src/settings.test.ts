@@ -3,9 +3,16 @@ import { chmod, link, mkdtemp, readFile, rm, stat, symlink, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 
-import { configuredGatewaySettings, loadGatewaySettings, saveGatewaySettings } from "#src/settings";
+import { GatewayAdapter } from "#src/adapter";
+import { GatewayEnvironment } from "#src/registration";
+import {
+  configuredGatewaySettings,
+  gatewaySettings,
+  loadGatewaySettings,
+  saveGatewaySettings,
+} from "#src/settings";
 import { parseSetupFlags } from "#src/setup";
 
 import { makeFIFO } from "../../../tools/testing/fifo";
@@ -141,6 +148,64 @@ describe.concurrent("settings.ts", () => {
 
       await writeFile(join(directory, "config.json"), JSON.stringify({ model: "saved-model" }));
       expect(await Effect.runPromise(store.load(directory))).toBeNull();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  test("when a gateway token is mapped to a secret, it replaces the saved token and stands in for a missing file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-gateway-tokens-"));
+    const Credentials = Schema.Struct({ token: Schema.RedactedFromValue(Schema.String) });
+    const policy = { ownerId: "1", guildId: "2", homeChannelId: "3" };
+
+    const configured = configuredGatewaySettings(
+      "discord",
+      "Discord",
+      Schema.Struct({
+        ownerId: Schema.String,
+        guildId: Schema.String,
+        homeChannelId: Schema.String,
+      }),
+      Credentials,
+      { token: "discord" },
+    );
+
+    const required = gatewaySettings("telegram", "Telegram", Credentials, { token: "telegram" });
+
+    const loadToken = (
+      loader: typeof configured.loader | typeof required.loader,
+      secret: string | null,
+    ) => {
+      let token: string | null = null;
+
+      return Effect.runPromise(
+        loader(async (settings) => {
+          token = Redacted.value(settings.token);
+
+          return Layer.effect(GatewayAdapter, Effect.die("Not started"));
+        }).pipe(
+          Effect.flatMap((layer) =>
+            layer === null ? Effect.void : Effect.exit(Effect.scoped(Layer.build(layer))),
+          ),
+          Effect.map(() => token),
+          Effect.provideService(GatewayEnvironment, {
+            dataDirectory: directory,
+            readSecret: () => Effect.succeed(secret === null ? null : Redacted.make(secret)),
+          }),
+        ),
+      );
+    };
+
+    try {
+      await writeFile(join(directory, "config.json"), JSON.stringify({ discord: policy }));
+      expect(await loadToken(configured.loader, "from-secret")).toBe("from-secret");
+      expect(await loadToken(configured.loader, null)).toBeNull();
+      expect(await loadToken(required.loader, "from-secret")).toBeNull();
+
+      await Effect.runPromise(
+        configured.save(directory, { ...policy, token: Redacted.make("saved") }),
+      );
+      expect(await loadToken(configured.loader, "from-secret")).toBe("from-secret");
+      expect(await loadToken(configured.loader, null)).toBe("saved");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -35,4 +35,6 @@ export const TelegramSettings = Schema.Struct({
 
 export type TelegramSettings = typeof TelegramSettings.Type;
 
-export const telegramSettings = gatewaySettings("telegram", "Telegram", TelegramSettings);
+export const telegramSettings = gatewaySettings("telegram", "Telegram", TelegramSettings, {
+  token: "telegram",
+});

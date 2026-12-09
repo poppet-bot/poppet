@@ -47,7 +47,7 @@ export const workerCommand = (context: CLIContext) => {
       const overview = yield* readLocalTaskStatus.pipe(Effect.provide(runtime.tasks));
 
       const messaging = yield* stoppedMessagingStatus(gateways).pipe(
-        Effect.provide(runtime.messagingStatus),
+        Effect.provide([runtime.messagingStatus, runtime.secrets]),
       );
 
       const ids = [

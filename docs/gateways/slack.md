@@ -22,6 +22,8 @@ See [gateways](../gateways.md) for the shared contract.
 Owner, workspace, and home channel IDs live under `slack` in `config.json`.
 `channels/slack.json` holds the bot token and the app token. Direct setup reads
 the bot token from the first stdin line and the app token from the second.
+The `slack` and `slack-app` [gateway tokens](../secrets.md#gateway-tokens) can
+come from 1Password instead. With both mapped, the file is optional.
 Removing the `slack` section turns the gateway off.
 
 ## Conversations

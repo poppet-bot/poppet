@@ -11,6 +11,7 @@ import {
 } from "@poppet/gateway";
 import type { GatewayRegistration } from "@poppet/gateway";
 import { timeoutSeconds } from "@poppet/io";
+import { SecretStore } from "@poppet/secrets";
 import type { DeliveryDestination } from "@poppet/store";
 import { StoreError } from "@poppet/store";
 import type { Schema } from "effect";
@@ -46,15 +47,27 @@ export const validateGateways = (registered: ReadonlyArray<GatewayRegistration>)
 };
 
 const loadGateways = (registered: ReadonlyArray<GatewayRegistration>) =>
-  AppConfig.use(({ dataDirectory }) =>
-    Effect.forEach(registered, (entry) =>
+  Effect.gen(function* () {
+    const { dataDirectory } = yield* AppConfig;
+    const secrets = yield* SecretStore;
+
+    const readSecret = (token: string) =>
+      secrets
+        .readGatewayToken(token)
+        .pipe(
+          Effect.mapError(
+            (error) => new GatewayError({ reason: "configuration", message: error.message }),
+          ),
+        );
+
+    return yield* Effect.forEach(registered, (entry) =>
       entry.load.pipe(
-        Effect.provideService(GatewayEnvironment, { dataDirectory }),
+        Effect.provideService(GatewayEnvironment, { dataDirectory, readSecret }),
         Effect.result,
         Effect.map((loaded) => ({ entry, loaded })),
       ),
-    ),
-  );
+    );
+  });
 
 export interface AdapterHealth {
   restarts: number;

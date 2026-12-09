@@ -6,7 +6,6 @@ export {
   onePasswordTokenEnv,
   removeOnePasswordToken,
   saveOnePasswordToken,
-  SecretError,
   SecretStore,
   SecretStoreLive,
 } from "#src/service";
