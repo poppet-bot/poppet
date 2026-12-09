@@ -32,6 +32,7 @@
     "@poppet/provider-openai": "workspace:*",
     "@poppet/provider-opencode": "workspace:*",
     "@poppet/provider-openrouter": "workspace:*",
+    "@poppet/reviewer-gemini": "workspace:*",
     "@poppet/reviewer-jev": "workspace:*",
     "@poppet/secrets": "workspace:*",
     "@poppet/sign-in": "workspace:*",

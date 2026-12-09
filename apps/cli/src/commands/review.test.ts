@@ -7,7 +7,7 @@ import { stripVTControlCharacters } from "node:util";
 import { ConfigProvider, Console, Effect } from "effect";
 
 import { makeCLI } from "#src/cli";
-import { jevReviewer } from "#src/command-review";
+import { geminiReviewer, jevReviewer } from "#src/command-review";
 import { providers } from "#src/providers";
 
 const invoke = async (args: ReadonlyArray<string>, environment: Record<string, string>) => {
@@ -57,6 +57,7 @@ describe("reviewCommand", () => {
       expect(JSON.parse(initial.stdout)).toEqual({
         provider: "model",
         jev: { model: "jev-latest", connected: false, source: null },
+        gemini: { model: "gemini-decision-1", connected: false, source: null },
       });
 
       const invalidEnvKey = await invoke(["review", "use", "jev"], {
@@ -88,11 +89,34 @@ describe("reviewCommand", () => {
       expect(JSON.parse(withEnvKey.stdout)).toEqual({
         provider: "jev",
         jev: { model: "jev-1.14.0", connected: true, source: "environment" },
+        gemini: { model: "gemini-decision-1", connected: false, source: null },
+      });
+
+      const useGemini = await invoke(
+        ["review", "use", "gemini", "--model", "gemini-decision-1"],
+        env,
+      );
+
+      expect(useGemini.exitCode).toBe(0);
+      expect(useGemini.stdout).toContain("Bash command review set to gemini (gemini-decision-1).");
+      expect(useGemini.stdout).toContain("No Gemini API key is configured yet.");
+
+      const withGeminiEnvKey = await invoke(["review", "status", "--json"], {
+        ...env,
+        [geminiReviewer.apiKeyEnv]: "AIza_secret_value",
+      });
+
+      expect(withGeminiEnvKey.exitCode).toBe(0);
+      expect(withGeminiEnvKey.stdout).not.toContain("AIza_secret_value");
+      expect(JSON.parse(withGeminiEnvKey.stdout)).toEqual({
+        provider: "gemini",
+        jev: { model: "jev-1.14.0", connected: false, source: null },
+        gemini: { model: "gemini-decision-1", connected: true, source: "environment" },
       });
 
       const badFlag = await invoke(["review", "use", "model", "--model", "jev-1.14.0"], env);
       expect(badFlag.exitCode).toBe(1);
-      expect(badFlag.stderr).toContain("--model applies only when selecting jev.");
+      expect(badFlag.stderr).toContain("--model applies only when selecting jev or gemini.");
 
       const useModel = await invoke(["review", "use", "model"], env);
       expect(useModel.exitCode).toBe(0);

@@ -1,9 +1,10 @@
 import { commandReview } from "@poppet/config";
 import type { HttpFetch } from "@poppet/provider";
+import { geminiReviewer } from "@poppet/reviewer-gemini";
 import { jevReviewer } from "@poppet/reviewer-jev";
 import { Effect, Layer } from "effect";
 
-export { jevReviewer };
+export { geminiReviewer, jevReviewer };
 
 export const makeCommandReviewerLive = (options?: { readonly http?: HttpFetch }) =>
   Layer.unwrap(
@@ -12,6 +13,13 @@ export const makeCommandReviewerLive = (options?: { readonly http?: HttpFetch })
 
       if (settings.provider === "model") {
         return Layer.empty;
+      }
+
+      if (settings.provider === "gemini") {
+        return geminiReviewer.layer({
+          model: settings.gemini.model,
+          http: options?.http,
+        });
       }
 
       return jevReviewer.layer({

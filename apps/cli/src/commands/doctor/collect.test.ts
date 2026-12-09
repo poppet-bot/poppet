@@ -430,6 +430,36 @@ describe("doctor", () => {
         status: "error",
         incomplete: true,
       });
+
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({
+          provider: "openrouter",
+          commandReview: { provider: "gemini", gemini: { model: "gemini-decision-1" } },
+        }),
+        { mode: 0o600 },
+      );
+
+      const missingGemini = await Effect.runPromise(collect(directory));
+      expect(check(missingGemini, "command-review")).toMatchObject({
+        status: "warning",
+        nextStep: "Run poppet review gemini login or set POPPET_GEMINI_API_KEY.",
+      });
+
+      await writeFile(
+        join(directory, "auth", "gemini.json"),
+        JSON.stringify({ version: 1, provider: "gemini", key: "AIza_secret_doctor" }),
+        { mode: 0o600 },
+      );
+
+      const presentGemini = await Effect.runPromise(collect(directory));
+      expect(check(presentGemini, "command-review")).toMatchObject({
+        status: "ok",
+        source: "saved",
+      });
+      expect(JSON.stringify(presentGemini) + renderDoctor(presentGemini)).not.toContain(
+        "AIza_secret_doctor",
+      );
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -352,8 +352,14 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
       basic.push(
         inspectCheck(
           "command-review",
-          "Check auth/jev.json permissions and POPPET_JEV_API_KEY, or run poppet review jev status.",
-          inspectCommandReview(directory, review, secrets?.apiKeys?.["jev"] ?? null),
+          review.provider === "gemini"
+            ? "Check auth/gemini.json permissions and POPPET_GEMINI_API_KEY, or run poppet review gemini status."
+            : "Check auth/jev.json permissions and POPPET_JEV_API_KEY, or run poppet review jev status.",
+          inspectCommandReview(
+            directory,
+            review,
+            review.provider === "model" ? null : (secrets?.apiKeys?.[review.provider] ?? null),
+          ),
         ),
         inspectCheck(
           "secrets",
