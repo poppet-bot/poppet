@@ -340,7 +340,11 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
           inspectCheck(
             "authentication",
             "Check that the auth directory and credential files belong to you and are private. Use poppet provider login if you need to sign in again.",
-            inspectAuthentication(directory, registeredProvider),
+            inspectAuthentication(
+              directory,
+              registeredProvider,
+              secrets?.apiKeys?.[registeredProvider.id] ?? null,
+            ),
           ),
         );
       }
@@ -349,7 +353,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
         inspectCheck(
           "command-review",
           "Check auth/jev.json permissions and POPPET_JEV_API_KEY, or run poppet review jev status.",
-          inspectCommandReview(directory, review),
+          inspectCommandReview(directory, review, secrets?.apiKeys?.["jev"] ?? null),
         ),
         inspectCheck(
           "secrets",

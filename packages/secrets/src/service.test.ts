@@ -127,6 +127,23 @@ describe("makeSecretStoreLive", () => {
     await expect(run((store) => store.read(name))).rejects.toMatchObject({ message });
   });
 
+  test("when secrets.apiKeys maps an owner, readApiKey returns that secret and null for unmapped owners", async () => {
+    const { run } = await harness({
+      secrets: { ...secrets, apiKeys: { openrouter: "GITHUB_TOKEN", jev: "ABSENT" } },
+      scenario: { stdout: listed },
+    });
+
+    const [mapped, unmapped] = await run((store) =>
+      Effect.all([store.readApiKey("openrouter"), store.readApiKey("gemini")]),
+    );
+
+    expect(mapped === null ? null : Redacted.value(mapped)).toBe("ghp_value");
+    expect(unmapped).toBeNull();
+    await expect(run((store) => store.readApiKey("jev"))).rejects.toMatchObject({
+      message: "ABSENT is missing or empty in the 1Password Environment.",
+    });
+  });
+
   test("when op fails, the error quotes its first stderr line with the token redacted and the failure is not cached", async () => {
     const { run, calls } = await harness({
       secrets,
@@ -176,6 +193,14 @@ describe("makeSecretStoreLive", () => {
     ["a duplicate name", { onePassword: { environment }, names: ["A", "A"] }],
     ["a name that is not a variable name", { onePassword: { environment }, names: ["A-B"] }],
     ["a relative executable", { onePassword: { environment, executable: "op" }, names: [] }],
+    [
+      "an API key mapped to an unlisted name",
+      { onePassword: { environment }, names: ["A"], apiKeys: { openrouter: "B" } },
+    ],
+    [
+      "the 1Password token mapped to a secret",
+      { onePassword: { environment }, names: ["A"], apiKeys: { onepassword: "A" } },
+    ],
   ])("when the secrets section has %s, the layer fails", async (_, invalid) => {
     const { run } = await harness({ secrets: invalid });
 

@@ -34,6 +34,10 @@ interface StoreOperations {
     key: Redacted.Redacted<string>,
   ) => Effect.Effect<void, ProviderError>;
   readonly remove: (provider: ProviderId) => Effect.Effect<void, ProviderError>;
+  /** Reads a key the host maps to a secret store entry, or null when none is mapped. */
+  readonly readSecret: (
+    provider: ProviderId,
+  ) => Effect.Effect<Redacted.Redacted<string> | null, ProviderError>;
 }
 
 export class ApiKeyStore extends Context.Service<ApiKeyStore, StoreOperations>()(
@@ -88,6 +92,7 @@ export const ApiKeyStoreLive = Layer.effect(
         store.read(provider).pipe(Effect.map((saved) => (saved === null ? null : saved.key))),
       write: (provider, key) => store.replace(provider, { version: 1, provider, key }),
       remove: (provider) => store.replace(provider, null),
+      readSecret: config.readSecret ?? (() => Effect.succeed(null)),
     } satisfies StoreOperations;
   }),
 );
@@ -100,7 +105,14 @@ export const findApiKey = (provider: ProviderId, environment: string) =>
       return { key: configured, source: "environment" as const };
     }
 
-    const saved = yield* ApiKeyStore.use((store) => store.read(provider));
+    const store = yield* ApiKeyStore;
+    const secret = yield* store.readSecret(provider);
+
+    if (secret !== null) {
+      return { key: secret, source: "secret" as const };
+    }
+
+    const saved = yield* store.read(provider);
 
     return { key: saved, source: saved === null ? null : ("stored" as const) };
   });

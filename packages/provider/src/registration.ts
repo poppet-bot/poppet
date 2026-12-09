@@ -9,6 +9,10 @@ export class ProviderEnvironment extends Context.Service<
   {
     readonly applicationName: string;
     readonly dataDirectory: string;
+    /** Reads the provider's API key from the host's secret store, or null when none is mapped. */
+    readonly readSecret?: (
+      provider: ProviderId,
+    ) => Effect.Effect<Redacted.Redacted<string> | null, ProviderError>;
   }
 >()("poppet/ProviderEnvironment") {}
 

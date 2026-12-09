@@ -18,9 +18,10 @@ import {
   ProviderConnection,
   ProviderId,
   invalidRequest,
+  ProviderError,
 } from "@poppet/provider";
-import type { ProviderRegistration, ProviderError } from "@poppet/provider";
-import { SecretStoreLive } from "@poppet/secrets";
+import type { ProviderRegistration } from "@poppet/provider";
+import { SecretStore, SecretStoreLive } from "@poppet/secrets";
 import { StoreLive } from "@poppet/store";
 import { ChatTasksLive, TaskRepositoryLive, WorkerConnections } from "@poppet/tasks";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -63,12 +64,41 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
   const config = makeAppConfigLive(first.id, [...ids]);
   const chatSettings = ChatSettingsLive.pipe(Layer.provide(config));
 
-  const environment = Layer.effect(
+  const hostEnvironment = Layer.effect(
     ProviderEnvironment,
     Effect.gen(function* () {
       const settings = yield* AppConfig;
 
       return { applicationName: settings.applicationName, dataDirectory: settings.dataDirectory };
+    }),
+  );
+
+  // SecretStore reads the 1Password token through keys that never consult secrets. The
+  // fresh layer keeps providers from reusing this ApiKeyStore, which lacks readSecret.
+  const secrets = SecretStoreLive.pipe(
+    Layer.provide(Layer.fresh(ApiKeyStoreLive.pipe(Layer.provide(hostEnvironment)))),
+    Layer.provide(config),
+  );
+
+  const environment = Layer.effect(
+    ProviderEnvironment,
+    Effect.gen(function* () {
+      const settings = yield* AppConfig;
+      const store = yield* SecretStore;
+
+      return {
+        applicationName: settings.applicationName,
+        dataDirectory: settings.dataDirectory,
+        readSecret: (provider: ProviderId) =>
+          store
+            .readApiKey(provider)
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new ProviderError({ provider, reason: "authentication", message: error.message }),
+              ),
+            ),
+      };
     }),
   );
 
@@ -93,6 +123,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
     WorkerConnections,
     Effect.gen(function* () {
       const settings = yield* AppConfig;
+      const store = yield* SecretStore;
 
       return {
         status: (id) =>
@@ -104,16 +135,18 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
             ).pipe(
               Effect.provide(selectedProvider(id)),
               Effect.provideService(AppConfig, settings),
+              Effect.provideService(SecretStore, store),
             ),
           ).pipe(Effect.catch((error) => connectionStatus.fallback(id, error))),
       };
     }),
-  ).pipe(Layer.provide(config));
+  ).pipe(Layer.provide([config, secrets]));
 
   const resolver = Layer.effect(
     ModelResolver,
     Effect.gen(function* () {
       const settings = yield* AppConfig;
+      const store = yield* SecretStore;
 
       return {
         resolve: (providerId, modelId) =>
@@ -126,17 +159,24 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
             );
 
             return yield* Context.get(context, Provider).resolve(modelId);
-          }).pipe(Effect.provideService(AppConfig, settings)),
+          }).pipe(
+            Effect.provideService(AppConfig, settings),
+            Effect.provideService(SecretStore, store),
+          ),
       };
     }),
-  ).pipe(Layer.provide(config));
+  ).pipe(Layer.provide([config, secrets]));
 
   const pages = PagesLive.pipe(Layer.provide([PageTransportLive, chatSettings]));
-  const apiKeys = ApiKeyStoreLive.pipe(Layer.provide(environment), Layer.provide(config));
+
+  const apiKeys = ApiKeyStoreLive.pipe(
+    Layer.provide(environment),
+    Layer.provide([config, secrets]),
+  );
+
   const chatTasks = ChatTasksLive.pipe(Layer.provide([tasks, store, skills, chatSettings]));
 
-  const mcpSignIns = MCPSignInsLive.pipe(Layer.provide(environment), Layer.provide(config));
-  const secrets = SecretStoreLive.pipe(Layer.provide([config, apiKeys]));
+  const mcpSignIns = MCPSignInsLive.pipe(Layer.provide(hostEnvironment), Layer.provide(config));
 
   const mcp = Layer.unwrap(
     ChatSettings.pipe(Effect.map(({ toolBytes }) => makeMCPLive(toolBytes))),

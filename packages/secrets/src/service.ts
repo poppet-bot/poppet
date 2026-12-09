@@ -27,6 +27,10 @@ interface SecretOperations {
   readonly names: ReadonlyArray<string>;
   /** Reads one allowed secret, reusing values read within `timeouts.secretsCacheSeconds`. */
   readonly read: (name: string) => Effect.Effect<Redacted.Redacted<string>, SecretError>;
+  /** Reads the secret `secrets.apiKeys` maps to a provider or `jev`, or null when none is. */
+  readonly readApiKey: (
+    owner: string,
+  ) => Effect.Effect<Redacted.Redacted<string> | null, SecretError>;
 }
 
 export class SecretStore extends Context.Service<SecretStore, SecretOperations>()(
@@ -49,6 +53,7 @@ export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyAr
         return {
           names: [],
           read: () => Effect.fail(notConfigured),
+          readApiKey: () => Effect.succeed(null),
         } satisfies SecretOperations;
       }
 
@@ -82,28 +87,35 @@ export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyAr
 
       const values = cached.pipe(Effect.tapError(() => invalidate));
 
+      const read = (name: string) =>
+        Effect.gen(function* () {
+          if (!settings.names.includes(name)) {
+            return yield* Effect.fail(
+              new SecretError({ message: `${name} is not listed in secrets.names.` }),
+            );
+          }
+
+          const value = (yield* values).get(name);
+
+          if (value === undefined) {
+            return yield* Effect.fail(
+              new SecretError({
+                message: `${name} is missing or empty in the 1Password Environment.`,
+              }),
+            );
+          }
+
+          return value;
+        });
+
       return {
         names: settings.names,
-        read: (name) =>
-          Effect.gen(function* () {
-            if (!settings.names.includes(name)) {
-              return yield* Effect.fail(
-                new SecretError({ message: `${name} is not listed in secrets.names.` }),
-              );
-            }
+        read,
+        readApiKey: (owner) => {
+          const name = settings.apiKeys?.[owner];
 
-            const value = (yield* values).get(name);
-
-            if (value === undefined) {
-              return yield* Effect.fail(
-                new SecretError({
-                  message: `${name} is missing or empty in the 1Password Environment.`,
-                }),
-              );
-            }
-
-            return value;
-          }),
+          return name === undefined ? Effect.succeed(null) : read(name);
+        },
       } satisfies SecretOperations;
     }),
   );

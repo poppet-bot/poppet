@@ -239,7 +239,8 @@ only `POPPET_DATA_DIR`, so overrides apply to foreground processes only.
 masks input and needs a terminal. It never reads keys from the environment,
 arguments, or a pipe. Status reports the key's source without the key. Logout
 removes that provider's file, leaves other providers alone, and neither revokes
-the remote key nor unsets an override.
+the remote key nor unsets an override. A key mapped in `secrets.apiKeys` comes
+before the saved file. See [secrets](secrets.md#api-keys).
 
 ## Reasoning and timing logs
 

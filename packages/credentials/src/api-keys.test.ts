@@ -13,16 +13,22 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ProviderError } from "@poppet/provider";
 import {
   CredentialInput,
+  ProviderError,
   Provider,
   ProviderConnection,
   ProviderEnvironment,
 } from "@poppet/provider";
 import { ConfigProvider, Effect, Layer, Redacted } from "effect";
 
-import { ApiKeyStore, ApiKeyStoreLive, apiKeyProvider, loadApiKey } from "#src/api-keys";
+import {
+  ApiKeyStore,
+  ApiKeyStoreLive,
+  apiKeyProvider,
+  findApiKey,
+  loadApiKey,
+} from "#src/api-keys";
 import { acquireOwnerLock } from "#src/lock";
 
 import { makeFIFO } from "../../../tools/testing/fifo";
@@ -78,6 +84,61 @@ describe("ApiKeyStore", () => {
       );
       await expect(load({ TEST_PROVIDER_KEY: "" })).rejects.toMatchObject({
         reason: "authentication",
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("when the host maps a key to a secret, prefers environment keys, then the secret, then the saved key", async () => {
+    const store = await harness();
+
+    try {
+      await store.run((keys) => keys.write("test-provider", Redacted.make("saved-key")));
+
+      const find = (
+        secret: Effect.Effect<Redacted.Redacted<string> | null, ProviderError>,
+        environment: Record<string, string> = {},
+      ) =>
+        Effect.runPromise(
+          findApiKey("test-provider", "TEST_PROVIDER_KEY").pipe(
+            Effect.provide(ApiKeyStoreLive),
+            Effect.provideService(ProviderEnvironment, {
+              applicationName: "Test",
+              dataDirectory: store.directory,
+              readSecret: () => secret,
+            }),
+            Effect.provideService(
+              ConfigProvider.ConfigProvider,
+              ConfigProvider.fromEnv({ env: environment }),
+            ),
+            Effect.map(({ key, source }) => ({
+              key: key === null ? null : Redacted.value(key),
+              source,
+            })),
+          ),
+        );
+
+      const secret = Effect.succeed(Redacted.make("secret-key"));
+
+      expect(await find(secret, { TEST_PROVIDER_KEY: "environment-key" })).toEqual({
+        key: "environment-key",
+        source: "environment",
+      });
+      expect(await find(secret)).toEqual({ key: "secret-key", source: "secret" });
+      expect(await find(Effect.succeed(null))).toEqual({ key: "saved-key", source: "stored" });
+      await expect(
+        find(
+          Effect.fail(
+            new ProviderError({
+              provider: "test-provider",
+              reason: "authentication",
+              message: "OPENROUTER_API_KEY is missing or empty in the 1Password Environment.",
+            }),
+          ),
+        ),
+      ).rejects.toMatchObject({
+        message: "OPENROUTER_API_KEY is missing or empty in the 1Password Environment.",
       });
     } finally {
       await store.close();

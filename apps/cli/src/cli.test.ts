@@ -556,6 +556,36 @@ describe.concurrent("makeCLI", () => {
     }
   });
 
+  test.each([
+    ["openrouter", ["provider", "status", "openrouter", "--json"], "POPPET_OPENROUTER_API_KEY"],
+    ["jev", ["review", "jev", "status", "--json"], "POPPET_JEV_API_KEY"],
+  ])(
+    "when the %s key is mapped to a 1Password secret, status reads 1Password unless the environment overrides it",
+    async (owner, args, variable) => {
+      const directory = await mkdtemp(join(tmpdir(), "poppet-secret-keys-"));
+
+      const environment = await configure(directory, {
+        secrets: {
+          onePassword: { environment: "6ijsqfxvdxlwjcpsx7yrzs3tka" },
+          names: ["API_KEY"],
+          apiKeys: { [owner]: "API_KEY" },
+        },
+      });
+
+      try {
+        const missing = await invoke(args, environment);
+        expect(missing.exitCode).toBe(1);
+        expect(missing.stderr).toContain("No 1Password service account token.");
+
+        const overridden = await invoke(args, { ...environment, [variable]: "environment-key" });
+        expect(overridden.exitCode).toBe(0);
+        expect(JSON.parse(overridden.stdout)).toMatchObject({ source: "environment" });
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
   test("when the owner's timezone is configured, schedules cron tasks in it without --tz", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-tasks-zone-"));
 

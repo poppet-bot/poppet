@@ -148,7 +148,7 @@ export const providerCommand = (context: CLIContext) => {
         json: input.json ?? false,
         forget: input.forget ?? false,
       });
-    }).pipe(Effect.provide(runtime.config));
+    }).pipe(Effect.provide([runtime.config, runtime.secrets]));
 
   const providerCommands = [
     Command.make(

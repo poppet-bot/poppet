@@ -185,6 +185,7 @@ const layer = (
         },
         write: () => Effect.die("Unexpected credential write"),
         remove: () => Effect.die("Unexpected credential deletion"),
+        readSecret: () => Effect.succeed(null),
       }),
       ConfigProvider.layer(ConfigProvider.fromUnknown({ mcpServers: JSON.stringify([server]) })),
     ]),

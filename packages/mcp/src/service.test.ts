@@ -52,6 +52,7 @@ const fixture = async (
         read: () => Effect.succeed(Redacted.make("saved-mcp-secret")),
         write: () => Effect.die("Unexpected credential write"),
         remove: () => Effect.die("Unexpected credential deletion"),
+        readSecret: () => Effect.succeed(null),
       }),
       ConfigProvider.layer(ConfigProvider.fromUnknown({ mcpServers: JSON.stringify(servers) })),
     ]),
@@ -606,6 +607,7 @@ describe("MCP", () => {
           },
           write: () => Effect.die("Unexpected write"),
           remove: () => Effect.die("Unexpected delete"),
+          readSecret: () => Effect.succeed(null),
         }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({

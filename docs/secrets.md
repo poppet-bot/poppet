@@ -6,9 +6,10 @@ Poppet can read named secrets from one 1Password Environment through a service
 account. Values never enter `config.json`, the store, logs, prompts, or command
 output. MCP servers use them through `{ "secret": "NAME" }` references in stdio
 environments, HTTP headers, and OAuth client secrets. See
-[MCP](mcp.md#configuration). Later phases of
-[#316](https://github.com/poppet-bot/poppet/issues/316) cover provider, gateway,
-and reviewer keys, and Bash injection.
+[MCP](mcp.md#configuration). Provider and Jev API keys use them through
+`secrets.apiKeys`. Later phases of
+[#316](https://github.com/poppet-bot/poppet/issues/316) cover gateway tokens and
+Bash injection.
 
 | Module                                  | Owns                                                       |
 | --------------------------------------- | ---------------------------------------------------------- |
@@ -23,7 +24,8 @@ and reviewer keys, and Bash injection.
 ```json
 "secrets": {
   "onePassword": { "environment": "6ijsqfxvdxlwjcpsx7yrzs3tka", "executable": "/opt/homebrew/bin/op" },
-  "names": ["GITHUB_TOKEN"]
+  "names": ["GITHUB_TOKEN", "OPENROUTER_API_KEY"],
+  "apiKeys": { "openrouter": "OPENROUTER_API_KEY" }
 }
 ```
 
@@ -36,6 +38,24 @@ and reviewer keys, and Bash injection.
 - `names` lists up to 64 unique environment variable names. Poppet reads only
   these, even when the Environment holds more. Loading `config.json` fails when
   an MCP secret reference names anything else.
+- `apiKeys` maps a provider ID, or `jev`, to one of `names`. `onepassword` cannot
+  be mapped, because the service account token must exist before Poppet can
+  read the Environment.
+
+## API keys
+
+`findApiKey` takes the first key it finds:
+
+1. the provider's `POPPET_*` environment variable;
+2. the secret `secrets.apiKeys` maps to the provider;
+3. the saved `auth/<provider>.json` file.
+
+A mapped secret that cannot be read fails the request. It does not fall back to
+the saved key. Status reports the source as `secret`. The host passes the lookup
+to providers as `ProviderEnvironment.readSecret`, so provider packages never see
+configuration. The `SecretStore` that serves it reads the service account token
+through a key store without that lookup. Doctor reports a mapped key without
+contacting 1Password.
 
 ## Service account token
 
