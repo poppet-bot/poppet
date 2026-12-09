@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { CallToolResult } from "@modelcontextprotocol/client";
-import { fitPrefix, longestFit } from "@poppet/io";
+import { fitPrefix, longestFit, secretRedactor } from "@poppet/io";
 import type { Tool } from "@poppet/provider";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
@@ -240,28 +240,14 @@ export const toolResult = (
 ) => {
   let redacted = false;
 
-  const selected = [...new Set(secrets)]
-    .filter((secret) => secret.length > 0)
-    .toSorted((a, b) => b.length - a.length);
+  const redactSecrets = secretRedactor(secrets);
 
-  const pattern =
-    selected.length === 0
-      ? null
-      : new RegExp(
-          selected
-            .map((secret) => secret.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
-            .join("|"),
-          "gu",
-        );
+  const redactText = (value: string) => {
+    const text = redactSecrets(value);
+    redacted ||= text !== value;
 
-  const redactText = (value: string) =>
-    pattern === null
-      ? value
-      : value.replace(pattern, () => {
-          redacted = true;
-
-          return "[REDACTED]";
-        });
+    return text;
+  };
 
   const redact = (value: Schema.Json): Schema.Json => {
     if (Schema.is(Schema.String)(value)) {

@@ -146,7 +146,9 @@ export const deriveMCPRule = (
 
 export const deriveApprovalRule = (approval: ActionApproval): ApprovalRuleMatcher | null => {
   if (approval.kind === "bash") {
-    return deriveBashRule(approval.command, approval.cwd);
+    return (approval.secrets ?? []).length > 0
+      ? null
+      : deriveBashRule(approval.command, approval.cwd);
   }
 
   try {

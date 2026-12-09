@@ -22,8 +22,9 @@ configured reviewer inspects every invocation before it runs. The
 
 ## Arguments
 
-The tool takes a command, an absolute working directory, and a timeout of 1 to
-300 seconds.
+The tool takes a command, an absolute working directory, a timeout of 1 to
+300 seconds, and optionally up to 16 secret names. See
+[secrets in Bash](secrets.md#bash).
 
 ## Review
 
@@ -40,7 +41,8 @@ Before each invocation, Poppet reviews the command through the configured
   fail-closed rules.
 
 Both reviewers get only the owner's current message, or the saved prompt in a
-scheduled run, plus the command, working directory, and timeout. They have no
+scheduled run, plus the command, working directory, timeout, and requested
+secret names, never their values. They have no
 tools, history, or continuation, and must return a valid decision within
 `timeouts.actionReviewSeconds`, 30 seconds by default:
 
@@ -72,7 +74,8 @@ before dispatch. A fatal review failure also saves its reason in the transcript.
 
 `apps/cli/src/bash.ts` starts `/bin/bash --noprofile --norc` with `pipefail` and
 closed stdin. The child inherits only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`,
-`TERM`, `TMPDIR`, `LANG`, `LC_ALL`, and `LC_CTYPE`.
+`TERM`, `TMPDIR`, `LANG`, `LC_ALL`, and `LC_CTYPE`, plus any secrets the call
+requested.
 
 Each invocation gets its own process group. The runner kills the group on exit,
 timeout, or cancellation, and closes its output pipes even when a detached

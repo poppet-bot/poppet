@@ -41,7 +41,7 @@ describe("executeBash", () => {
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
-  test("when the host environment includes secrets and Bash controls, passes only allowed values", async () => {
+  test("when the host environment includes secrets and Bash controls, passes only allowed values and requested secrets", async () => {
     const { POPPET_TEST_KEY, CDPATH } = process.env;
     process.env.POPPET_TEST_KEY = "test-secret";
     process.env.CDPATH = "/private";
@@ -54,6 +54,15 @@ describe("executeBash", () => {
       );
 
       expect(result.stdout).toBe("||present");
+
+      const injected = await executeBash(
+        { command: bashFixtures.environment, cwd: tmpdir(), timeoutSeconds: 5 },
+        4096,
+        signal(),
+        { POPPET_TEST_KEY: "requested" },
+      );
+
+      expect(injected.stdout).toBe("requested||present");
     } finally {
       if (POPPET_TEST_KEY === undefined) {
         delete process.env.POPPET_TEST_KEY;
@@ -145,7 +154,7 @@ describe("Bash execution", () => {
           const runner = yield* Bash;
 
           const fiber = yield* runner
-            .run({ command: bashFixtures.cancellation, cwd, timeoutSeconds: 60 }, 1024)
+            .run({ command: bashFixtures.cancellation, cwd, timeoutSeconds: 60 }, 1024, {})
             .pipe(Effect.forkChild);
 
           yield* Effect.gen(function* () {
