@@ -185,6 +185,7 @@
         "@poppet/credentials": "workspace:*",
         "@poppet/io": "workspace:*",
         "@poppet/provider": "workspace:*",
+        "@poppet/secrets": "workspace:*",
         "@poppet/sign-in": "workspace:*",
         "ajv": "8.20.0",
         "ajv-formats": "3.0.1",

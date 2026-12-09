@@ -4,9 +4,11 @@
 
 Poppet can read named secrets from one 1Password Environment through a service
 account. Values never enter `config.json`, the store, logs, prompts, or command
-output. Nothing uses them in runs yet. Later phases of
-[#316](https://github.com/poppet-bot/poppet/issues/316) add `{ "secret": "NAME" }`
-references and Bash injection.
+output. MCP servers use them through `{ "secret": "NAME" }` references in stdio
+environments, HTTP headers, and OAuth client secrets. See
+[MCP](mcp.md#configuration). Later phases of
+[#316](https://github.com/poppet-bot/poppet/issues/316) cover provider, gateway,
+and reviewer keys, and Bash injection.
 
 | Module                                  | Owns                                                       |
 | --------------------------------------- | ---------------------------------------------------------- |
@@ -32,7 +34,8 @@ references and Bash injection.
   `POPPET_DATA_DIR`, so a worker started by launchd or systemd usually needs the
   absolute path.
 - `names` lists up to 64 unique environment variable names. Poppet reads only
-  these, even when the Environment holds more.
+  these, even when the Environment holds more. Loading `config.json` fails when
+  an MCP secret reference names anything else.
 
 ## Service account token
 

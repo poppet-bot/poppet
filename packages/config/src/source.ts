@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { acquireOwnerLock, OwnerLockError } from "@poppet/credentials/lock";
 import { LimitSettings, readProtectedFile, TimeoutSettings, writeFileAtomic } from "@poppet/io";
-import { MCPServers, mcpFileValue } from "@poppet/mcp/config";
+import { MCPServers, mcpFileValue, mcpSecretNames } from "@poppet/mcp/config";
 import { SecretsConfiguration } from "@poppet/secrets/config";
 import { Config, ConfigProvider, Context, Effect, Layer, Schedule, Schema } from "effect";
 
@@ -86,6 +86,11 @@ const FileSettings = Schema.Struct({
       file.tasks.quietHours.timeZone !== undefined ||
       file.timeZone !== undefined ||
       "Set tasks.quietHours.timeZone or the top-level timeZone.",
+  ),
+  Schema.makeFilter(
+    (file) =>
+      mcpSecretNames(file.mcpServers ?? []).every((name) => file.secrets?.names.includes(name)) ||
+      "Every MCP secret reference must name an entry in secrets.names.",
   ),
 );
 

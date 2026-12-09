@@ -1,1 +1,1 @@
-export { MCPServers, mcpFileValue, mcpServers } from "#src/config";
+export { MCPServers, mcpFileValue, mcpSecretNames, mcpServers } from "#src/config";

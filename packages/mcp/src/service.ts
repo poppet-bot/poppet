@@ -2,6 +2,7 @@ import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import type { FetchLike } from "@modelcontextprotocol/client";
 import { ApiKeyStore } from "@poppet/credentials";
 import { timeout, timeoutAfter } from "@poppet/io";
+import { SecretStore } from "@poppet/secrets";
 import { Clock, Context, Effect, Layer, Ref, Semaphore } from "effect";
 
 import { containsSecret } from "#src/catalog";
@@ -77,7 +78,7 @@ export const makeMCPLive = (toolBytes: number) =>
     MCP,
     Effect.gen(function* () {
       const servers = yield* mcpServers;
-      const credentials = yield* ApiKeyStore;
+      const stores = { credentials: yield* ApiKeyStore, secrets: yield* SecretStore };
       const signIns = yield* MCPSignIns;
       const locks = new Map(servers.map((config) => [config.id, Semaphore.makeUnsafe(1)]));
       const clock = yield* Clock.Clock;
@@ -161,7 +162,7 @@ export const makeMCPLive = (toolBytes: number) =>
             const current = yield* hydrateConnection(
               config,
               resources,
-              credentials,
+              stores,
               signIns,
               now,
               () => {
@@ -365,7 +366,7 @@ export const makeMCPLive = (toolBytes: number) =>
 
 export const probeServer = (config: MCPServer) =>
   Effect.gen(function* () {
-    const credentials = yield* ApiKeyStore;
+    const stores = { credentials: yield* ApiKeyStore, secrets: yield* SecretStore };
     const signIns = yield* MCPSignIns;
     const clock = yield* Clock.Clock;
     const oauth = isHTTPServer(config) && isOAuthServer(config) ? config : null;
@@ -385,7 +386,7 @@ export const probeServer = (config: MCPServer) =>
     };
 
     const resources = openConnectionResources(config, observe);
-    yield* hydrateConnection(config, resources, credentials, signIns, () =>
+    yield* hydrateConnection(config, resources, stores, signIns, () =>
       clock.currentTimeMillisUnsafe(),
     );
 

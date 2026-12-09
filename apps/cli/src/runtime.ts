@@ -20,6 +20,7 @@ import {
   invalidRequest,
 } from "@poppet/provider";
 import type { ProviderRegistration, ProviderError } from "@poppet/provider";
+import { SecretStoreLive } from "@poppet/secrets";
 import { StoreLive } from "@poppet/store";
 import { ChatTasksLive, TaskRepositoryLive, WorkerConnections } from "@poppet/tasks";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -135,10 +136,11 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
   const chatTasks = ChatTasksLive.pipe(Layer.provide([tasks, store, skills, chatSettings]));
 
   const mcpSignIns = MCPSignInsLive.pipe(Layer.provide(environment), Layer.provide(config));
+  const secrets = SecretStoreLive.pipe(Layer.provide([config, apiKeys]));
 
   const mcp = Layer.unwrap(
     ChatSettings.pipe(Effect.map(({ toolBytes }) => makeMCPLive(toolBytes))),
-  ).pipe(Layer.provide([config, chatSettings, apiKeys, mcpSignIns]));
+  ).pipe(Layer.provide([config, chatSettings, apiKeys, mcpSignIns, secrets]));
 
   const externalTools = ExternalAgentToolsLive.pipe(
     Layer.provideMerge(mcp),
@@ -176,6 +178,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
     connections,
     apiKeys,
     mcpSignIns,
+    secrets,
     mcp,
     messagingStatus: GatewayRepositoryLive.pipe(
       Layer.provideMerge(store),
