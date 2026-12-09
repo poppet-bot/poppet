@@ -14,6 +14,8 @@ A personal AI agent built with TypeScript, Bun, and Effect. Bun workspaces: `app
 - Prefer removing code over adding code when simplifying or fixing.
 - Follow the test naming and layout rules in `docs/development.md`.
 - Append store migrations and raise the schema `version`. Never edit an applied migration.
+- Update `packages/tasks/specs/Occurrences.tla` when occurrence or run transitions change, and run
+  `bun run specs`. See `docs/tasks.md`.
 - Update the matching page in `docs/` when behaviour changes. Phase plans live in
   GitHub issues.
 - Commit subjects are plain imperative sentences that describe the behaviour, such as

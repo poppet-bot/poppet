@@ -26,6 +26,7 @@ so your own data stays untouched. `bun unlink` removes the command.
 | `bun run format`                                  | Formats files with Oxfmt                                       |
 | `bun run lint:fix`                                | Applies safe Oxlint fixes                                      |
 | `bun run test <path>`                             | Runs focused tests                                             |
+| `bun run specs`                                   | Model-checks the TLA+ specifications in `packages/*/specs/`    |
 | `bun run --filter '@poppet/config' typecheck`     | Type-checks one workspace                                      |
 | `bun run --filter '@poppet/provider-openai' test` | Tests one workspace                                            |
 

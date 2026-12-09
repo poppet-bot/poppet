@@ -101,6 +101,33 @@ agent or scheduler work starts. Recovery marks an occurrence whose run failed as
 failed with the run's reason, and completes one whose run completed. The
 repository's command lock serializes worker commands and occurrence claims.
 
+## Model checking
+
+`packages/tasks/specs/Occurrences.tla` is a TLA+ model of the occurrence
+lifecycle: queueing, claims, runs that park for approval and resume, cancel,
+retry, worker stop, crash, and recovery by the next owner. Steps that hold the
+command lock are atomic in the model, and `executeOccurrence` steps interleave
+with them. `bun run specs` checks every reachable state of each `.cfg` beside
+it with [everystate](https://github.com/mattzcarey/everystate), at two slots,
+three runs, and two stops, or two runs and one stop for the liveness checks.
+CI runs it on every push; local checks and hooks do not. The first line of each
+`.cfg` states its expected result:
+
+- `Occurrences.cfg` must pass. It checks that no step hits the one-active-occurrence
+  index, a completed occurrence points at its completed run, and only the active
+  fiber drives a running run.
+- `OccurrencesRetryUnguarded.cfg` removes retry's active-occurrence check and
+  must fail, which shows the checker catches a broken guard.
+- `OccurrencesApprovals.cfg` checks, under fairness, that a run waiting for
+  approval, or approved but not yet resumed, always ends.
+- `OccurrencesNoSweep.cfg` removes the sweep of abandoned runs described under
+  [Scheduler](#scheduler) and must fail that property.
+
+When a change alters how an occurrence or its run moves between states, update
+the model in the same change and run `bun run specs`. Run
+`bun node_modules/everystate/bin/everystate.mjs -config <cfg> <tla>` to see a
+counterexample trace.
+
 ## Scheduled run policy
 
 `executeOccurrence` calls `Agent.send` with `origin: "scheduled"`. The run:
