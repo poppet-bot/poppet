@@ -36,17 +36,18 @@ export const TaskApprovalPolicy = Schema.Literals(["fail", "wait"]);
 
 export type TaskApprovalPolicy = typeof TaskApprovalPolicy.Type;
 
-export const CommandReviewProvider = Schema.Literals(["model", "jev"]);
+export const CommandReviewProvider = Schema.Literals(["model", "jev", "gemini"]);
 
 export type CommandReviewProvider = typeof CommandReviewProvider.Type;
 
-const JevCommandReview = Schema.Struct({
+const ModelCommandReview = Schema.Struct({
   model: Schema.optionalKey(ConfigText),
 });
 
 const CommandReviewConfiguration = Schema.Struct({
   provider: Schema.optionalKey(CommandReviewProvider),
-  jev: Schema.optionalKey(JevCommandReview),
+  jev: Schema.optionalKey(ModelCommandReview),
+  gemini: Schema.optionalKey(ModelCommandReview),
 });
 
 const FileSettings = Schema.Struct({
@@ -155,6 +156,7 @@ export const loadConfigSource = Effect.gen(function* () {
     homeGateway: file.homeGateway,
     commandReviewProvider: file.commandReview?.provider,
     commandReviewJevModel: file.commandReview?.jev?.model,
+    commandReviewGeminiModel: file.commandReview?.gemini?.model,
     catchUpMinutes: file.tasks?.catchUpMinutes,
     taskApprovals: file.tasks?.approvals,
     quietHours:

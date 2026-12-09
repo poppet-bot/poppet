@@ -16,6 +16,7 @@ export { QuietHours, quietHours, quietHoursEnd } from "#src/quiet-hours";
 export {
   AppConfig,
   commandReview,
+  defaultGeminiDecisionModel,
   defaultJevModel,
   gatewayPackages,
   homeGateway,
