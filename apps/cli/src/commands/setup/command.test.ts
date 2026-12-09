@@ -377,7 +377,7 @@ describe("setup", () => {
 
     await writeFile(f.path, JSON.stringify(saved));
     expect(
-      await f.run([down(3), answer(), answer(), answer(), answer(), answer(), answer(), answer()]),
+      await f.run([down(4), answer(), answer(), answer(), answer(), answer(), answer(), answer()]),
     ).toBeNull();
     const output = f.output.join("\n");
     expect(output).toContain("  Provider  saved-provider, model saved-model");
@@ -392,9 +392,10 @@ describe("setup", () => {
 
   test.each([
     ["only the provider and model", 0, [answer(), answer(), answer(), answer(), answer()], []],
-    ["only the gateways", 1, [answer(), answer()], []],
-    ["only the worker", 2, [answer("y")], ["status", "restart"]],
-    ["nothing", 4, [], []],
+    ["only the model", 1, [answer(), answer(), answer()], []],
+    ["only the gateways", 2, [answer(), answer()], []],
+    ["only the worker", 3, [answer("y")], ["status", "restart"]],
+    ["nothing", 5, [], []],
   ] as const)(
     "when a rerun selects %s, keeps the saved provider by default",
     async (_label, downs, rest, actions) => {
@@ -467,6 +468,56 @@ describe("setup", () => {
       model: "first-model",
     });
     expect(f.actions).toEqual([]);
+  });
+
+  test("when setup targets the model, switches the configured provider's model without prompting for provider or login", async () => {
+    const f = await fixture();
+
+    await writeFile(
+      f.path,
+      JSON.stringify({
+        provider: "saved-provider",
+        model: "saved-model",
+        tasks: { catchUpMinutes: 15 },
+      }),
+    );
+
+    expect(await f.run([answer("first"), answer(), answer()], "model")).toBeNull();
+    expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual({
+      provider: "saved-provider",
+      model: "first-model",
+      tasks: { catchUpMinutes: 15 },
+    });
+    expect(f.state.logins).toBe(0);
+    expect(f.state.verifies).toEqual(["first-model"]);
+    expect(f.actions).toEqual([]);
+    expect(f.output.join("\n")).toContain("Saved model first-model for saved-provider");
+  });
+
+  test("when setup targets the model before a provider is configured, explains to run provider setup first", async () => {
+    const f = await fixture();
+    expect(await f.run([], "model")).toContain(
+      "No provider is configured yet. Run poppet setup provider first.",
+    );
+    expect(f.state.logins).toBe(0);
+    expect(await Bun.file(f.path).exists()).toBe(false);
+  });
+
+  test("when model changes are pending review, allows choosing another model before saving", async () => {
+    const f = await fixture();
+    await writeFile(f.path, JSON.stringify({ provider: "saved-provider", model: "saved-model" }));
+    expect(
+      await f.run(
+        [answer("first"), answer("n"), down(1), answer("saved"), answer("n"), answer()],
+        "model",
+      ),
+    ).toBeNull();
+    expect(JSON.parse(await readFile(f.path, "utf8"))).toEqual({
+      provider: "saved-provider",
+      model: "saved-model",
+    });
+    expect(f.state.logins).toBe(0);
+    expect(f.output.join("\n")).toContain("Change the model");
   });
 
   test("when saved gateway settings are unreadable, other steps still run and the gateway step replaces them", async () => {
@@ -966,7 +1017,7 @@ describe("setup", () => {
   test("when setup saves a provider other than the default, the final check uses the saved provider", async () => {
     const f = await fixture([]);
     await writeFile(f.path, JSON.stringify({ provider: "first-provider", model: "first-model" }));
-    expect(await f.run([down(2), down(1), answer(), answer(), answer(), answer()])).toBeNull();
+    expect(await f.run([down(3), down(1), answer(), answer(), answer(), answer()])).toBeNull();
     expect(JSON.parse(await readFile(f.path, "utf8")).provider).toBe("saved-provider");
     const check = f.output.findIndex((line) => line.includes("Setup check"));
     expect(check).toBeGreaterThanOrEqual(0);

@@ -6,31 +6,16 @@ import { Prompt } from "effect/cli";
 import type { CLIContext } from "#src/commands/context";
 import { findProvider } from "#src/runtime";
 
-const chooseModel = (
-  entry: ProviderRegistration,
-  saved: { readonly provider: ProviderId; readonly model: string | null },
-) =>
+const pickModel = (entry: ProviderRegistration, preferredModel: string | null) =>
   Effect.gen(function* () {
     const connection = yield* ProviderConnection;
-    const status = yield* connection.status;
-
-    if (
-      status.connected !== true ||
-      status.source === "environment" ||
-      status.planUsage === false ||
-      (yield* Prompt.Confirm({ message: `Reconnect ${entry.name}?`, initial: false }))
-    ) {
-      yield* Console.log(yield* connection.login({ openBrowser: true, callbackPort: null }));
-      yield* Console.log(`${entry.name} authentication saved.`);
-    }
-
     const models = yield* (yield* Provider).models;
 
     if (models.length === 0) {
       return yield* Effect.fail(invalidRequest(entry.id, "The provider returned no models."));
     }
 
-    let preferred = entry.id === saved.provider ? saved.model : null;
+    let preferred = preferredModel;
 
     for (;;) {
       const model = yield* Prompt.AutoComplete({
@@ -80,6 +65,41 @@ const chooseModel = (
 
       preferred = model;
     }
+  });
+
+const chooseModel = (
+  entry: ProviderRegistration,
+  saved: { readonly provider: ProviderId; readonly model: string | null },
+) =>
+  Effect.gen(function* () {
+    const connection = yield* ProviderConnection;
+    const status = yield* connection.status;
+
+    if (
+      status.connected !== true ||
+      status.source === "environment" ||
+      status.planUsage === false ||
+      (yield* Prompt.Confirm({ message: `Reconnect ${entry.name}?`, initial: false }))
+    ) {
+      yield* Console.log(yield* connection.login({ openBrowser: true, callbackPort: null }));
+      yield* Console.log(`${entry.name} authentication saved.`);
+    }
+
+    return yield* pickModel(entry, entry.id === saved.provider ? saved.model : null);
+  });
+
+export const promptModel = (
+  context: CLIContext,
+  saved: { readonly provider: ProviderId; readonly model: string | null },
+) =>
+  Effect.gen(function* () {
+    const entry = yield* findProvider(saved.provider, context.registered);
+
+    const model = yield* pickModel(entry, saved.model).pipe(
+      Effect.provide(context.runtime.selectedProvider(saved.provider)),
+    );
+
+    return { provider: saved.provider, model };
   });
 
 export const promptProvider = (

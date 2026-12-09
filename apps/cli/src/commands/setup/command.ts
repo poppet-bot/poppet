@@ -13,24 +13,45 @@ import { inspectService } from "#src/commands/doctor/local";
 import { checkLabels } from "#src/commands/doctor/report";
 import { UsageError } from "#src/commands/errors";
 import { describeGateways, gatewayStates, promptGateways } from "#src/commands/setup/gateways";
-import { promptProvider } from "#src/commands/setup/provider";
+import { promptModel, promptProvider } from "#src/commands/setup/provider";
 import { describeWorker, setupWorker, workerState } from "#src/commands/setup/worker";
 
 const heading = (text: string) => Console.log(`\n${styleText("bold", text)}`);
 
-export type SetupSection = "provider" | "gateways" | "worker";
+export type SetupSection = "provider" | "model" | "gateways" | "worker";
 
 const sectionTitles = {
   provider: "Provider and model",
+  model: "Model",
   gateways: "Messaging gateways",
   worker: "Background worker",
 } satisfies Record<SetupSection, string>;
 
-const chooseSections = (only: SetupSection | null, rerun: boolean, hasGateways: boolean) =>
+const subcommandDescriptions = {
+  provider: "Set up only the provider and model",
+  model: "Choose a model for the configured provider",
+  gateways: "Set up only the messaging gateways",
+  worker: "Set up only the background worker",
+} satisfies Record<SetupSection, string>;
+
+const chooseSections = (
+  only: SetupSection | null,
+  rerun: boolean,
+  hasProvider: boolean,
+  hasGateways: boolean,
+) =>
   Effect.gen(function* () {
     const everything: ReadonlyArray<SetupSection> = hasGateways
       ? ["provider", "gateways", "worker"]
       : ["provider", "worker"];
+
+    if (only === "model" && !hasProvider) {
+      return yield* Effect.fail(
+        new UsageError({
+          message: "No provider is configured yet. Run poppet setup provider first.",
+        }),
+      );
+    }
 
     if (only === "gateways" && !hasGateways) {
       return yield* Effect.fail(
@@ -50,6 +71,7 @@ const chooseSections = (only: SetupSection | null, rerun: boolean, hasGateways: 
       message: "What do you want to set up?",
       choices: [
         { title: "Provider and model", value: ["provider"] },
+        ...(hasProvider ? [{ title: "Model", value: ["model"] as const }] : []),
         ...(hasGateways ? [{ title: "Messaging gateways", value: ["gateways"] as const }] : []),
         { title: "Background worker", value: ["worker"] },
         { title: "Everything", value: everything },
@@ -142,7 +164,12 @@ export const runSetup = (
       ].join("\n"),
     );
 
-    const sections = yield* chooseSections(only, file.model !== undefined, hasGateways);
+    const sections = yield* chooseSections(
+      only,
+      file.model !== undefined,
+      file.provider !== undefined,
+      hasGateways,
+    );
 
     if (sections.length === 0) {
       yield* Console.log("Setup left everything unchanged.");
@@ -163,9 +190,20 @@ export const runSetup = (
       return yield* promptGateways(gateways, file.homeGateway);
     }).pipe(Effect.provideService(GatewayEnvironment, environment));
 
+    const modelOnly = sections.includes("model");
+
     let chosen = sections.includes("provider")
       ? yield* step("provider").pipe(Effect.andThen(promptProvider(context, config)))
-      : null;
+      : modelOnly && file.provider !== undefined
+        ? yield* step("model").pipe(
+            Effect.andThen(
+              promptModel(context, {
+                provider: file.provider,
+                model: file.model ?? null,
+              }),
+            ),
+          )
+        : null;
 
     let drafts = sections.includes("gateways")
       ? yield* step("gateways").pipe(Effect.andThen(promptDrafts))
@@ -201,7 +239,12 @@ export const runSetup = (
           { title: "Save", value: "save" as const },
           ...(chosen === null
             ? []
-            : [{ title: "Change the provider and model", value: "provider" as const }]),
+            : [
+                {
+                  title: modelOnly ? "Change the model" : "Change the provider and model",
+                  value: "provider" as const,
+                },
+              ]),
           ...(sections.includes("gateways")
             ? [{ title: "Change the gateways", value: "gateways" as const }]
             : []),
@@ -220,7 +263,9 @@ export const runSetup = (
       }
 
       if (next === "provider" && chosen !== null) {
-        chosen = yield* promptProvider(context, chosen);
+        chosen = modelOnly
+          ? yield* promptModel(context, chosen)
+          : yield* promptProvider(context, chosen);
       } else {
         drafts = yield* promptDrafts;
       }
@@ -229,7 +274,11 @@ export const runSetup = (
     if (chosen !== null) {
       const { provider, model } = chosen;
       yield* updateConfigFile(config.dataDirectory, (current) => ({ ...current, provider, model }));
-      yield* Console.log(`Saved provider ${provider} and model ${model} to ${path}.`);
+      yield* Console.log(
+        modelOnly
+          ? `Saved model ${model} for ${provider} to ${path}.`
+          : `Saved provider ${provider} and model ${model} to ${path}.`,
+      );
     }
 
     for (const { name, draft, saved } of drafts) {
@@ -274,9 +323,9 @@ export const setupCommand = (context: CLIContext) =>
   Command.make("setup", {}, () => interactive(context, null)).pipe(
     Command.withDescription("Set up Poppet for terminal chat"),
     Command.withSubcommands(
-      (["provider", "gateways", "worker"] as const).map((section) =>
+      (["provider", "model", "gateways", "worker"] as const).map((section) =>
         Command.make(section, {}, () => interactive(context, section)).pipe(
-          Command.withDescription(`Set up only the ${sectionTitles[section].toLowerCase()}`),
+          Command.withDescription(subcommandDescriptions[section]),
         ),
       ),
     ),
