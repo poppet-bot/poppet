@@ -377,6 +377,8 @@ describe("MCP OAuth", () => {
 
   test("when another refresh takes over an expired lease mid-exchange, waits for its token", async () => {
     let stolen = false;
+    let finishSteal: Promise<unknown> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const steal = (change: (saved: NonNullable<SignInRecord>) => NonNullable<SignInRecord>) =>
       state.run(
@@ -399,8 +401,8 @@ describe("MCP OAuth", () => {
           ...saved,
           refreshLease: { id: "other", expiresAt: Date.now() + 5000 },
         }));
-        setTimeout(() => {
-          void steal(({ refreshLease: _lease, ...saved }) => ({
+        timer = setTimeout(() => {
+          finishSteal = steal(({ refreshLease: _lease, ...saved }) => ({
             ...saved,
             tokens: { ...saved.tokens, access_token: "access-other" },
           }));
@@ -417,6 +419,8 @@ describe("MCP OAuth", () => {
 
       expect(authorization.token()).toBe("access-other");
     } finally {
+      clearTimeout(timer);
+      await finishSteal?.catch(() => undefined);
       await state.close();
     }
   });
