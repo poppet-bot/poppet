@@ -40,4 +40,4 @@ export {
   TimeoutSettings,
 } from "#src/settings";
 
-export { textPrefix, escapeDisplayText } from "#src/text";
+export { textPrefix, escapeDisplayText, secretRedactor } from "#src/text";

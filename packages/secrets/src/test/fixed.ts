@@ -7,6 +7,7 @@ import { SecretStore } from "#src/service";
 export const fixedSecrets = (values: Readonly<Record<string, string>> = {}) =>
   Layer.succeed(SecretStore, {
     names: Object.keys(values),
+    bash: [],
     read: (name) => {
       const value = values[name];
 

@@ -209,6 +209,7 @@ export const formatApprovalPrompt = ({
           command: approval.command,
           cwd: approval.cwd,
           timeoutSeconds: approval.timeoutSeconds,
+          secrets: approval.secrets,
         },
         null,
         2,
@@ -235,6 +236,15 @@ export const formatApprovalPrompt = ({
           value: formatApprovalDuration(approval.timeoutSeconds),
           inline: true,
         },
+        ...((approval.secrets ?? []).length === 0
+          ? []
+          : [
+              {
+                label: "Secrets",
+                value: escapeApprovalInline((approval.secrets ?? []).join(", ")),
+                code: true,
+              },
+            ]),
       ],
       expiresAt,
       expiresAfterSeconds,

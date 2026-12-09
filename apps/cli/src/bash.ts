@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 
-import { AgentError, Bash } from "@poppet/agent";
+import { AgentError, Bash, BashSecrets } from "@poppet/agent";
 import type { BashArguments, BashResult } from "@poppet/agent";
+import { SecretStore } from "@poppet/secrets";
 import { Effect, Layer } from "effect";
 
 export const executeBash = (
   request: BashArguments,
   maxBytes: number,
   signal: AbortSignal,
+  secrets: Readonly<Record<string, string>> = {},
 ): Promise<BashResult> =>
   new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -22,20 +24,23 @@ export const executeBash = (
       return;
     }
 
-    const environment = Object.fromEntries(
-      [
-        "HOME",
-        "PATH",
-        "USER",
-        "LOGNAME",
-        "SHELL",
-        "TERM",
-        "TMPDIR",
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-      ].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
-    );
+    const environment = {
+      ...Object.fromEntries(
+        [
+          "HOME",
+          "PATH",
+          "USER",
+          "LOGNAME",
+          "SHELL",
+          "TERM",
+          "TMPDIR",
+          "LANG",
+          "LC_ALL",
+          "LC_CTYPE",
+        ].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+      ),
+      ...secrets,
+    };
 
     const child = spawn(
       "/bin/bash",
@@ -156,12 +161,15 @@ export const executeBash = (
   });
 
 export const BashLive = Layer.succeed(Bash, {
-  run: (request, maxBytes) =>
+  run: (request, maxBytes, secrets) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
         const controller = new AbortController();
 
-        return { controller, execution: executeBash(request, maxBytes, controller.signal) };
+        return {
+          controller,
+          execution: executeBash(request, maxBytes, controller.signal, secrets),
+        };
       }),
       ({ execution }) =>
         Effect.tryPromise({
@@ -182,3 +190,24 @@ export const BashLive = Layer.succeed(Bash, {
         }),
     ),
 });
+
+export const BashSecretsLive = Layer.effect(
+  BashSecrets,
+  Effect.gen(function* () {
+    const store = yield* SecretStore;
+
+    return {
+      available: store.bash,
+      read: (name) =>
+        store.read(name).pipe(
+          Effect.mapError(
+            (error) =>
+              new AgentError({
+                reason: "command-unavailable",
+                message: `${error.message} Nothing was executed.`,
+              }),
+          ),
+        ),
+    };
+  }),
+);

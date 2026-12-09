@@ -25,6 +25,8 @@ export const inspectSavedOnePasswordToken = (directory: string) =>
 interface SecretOperations {
   /** The names config.json allows, in order. Empty when secrets are off. */
   readonly names: ReadonlyArray<string>;
+  /** The names Bash may request, and whether scheduled runs may request them. */
+  readonly bash: ReadonlyArray<{ readonly name: string; readonly scheduled: boolean }>;
   /** Reads one allowed secret, reusing values read within `timeouts.secretsCacheSeconds`. */
   readonly read: (name: string) => Effect.Effect<Redacted.Redacted<string>, SecretError>;
   /** Reads the secret `secrets.apiKeys` maps to a provider or `jev`, or null when none is. */
@@ -56,6 +58,7 @@ export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyAr
       if (settings === null) {
         return {
           names: [],
+          bash: [],
           read: () => Effect.fail(notConfigured),
           readApiKey: () => Effect.succeed(null),
           readGatewayToken: () => Effect.succeed(null),
@@ -118,6 +121,10 @@ export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyAr
 
       return {
         names: settings.names,
+        bash: Object.entries(settings.bash ?? {}).map(([name, entry]) => ({
+          name,
+          scheduled: entry.scheduled ?? false,
+        })),
         read,
         readApiKey: (owner) => readMapped(settings.apiKeys?.[owner]),
         readGatewayToken: (token) => readMapped(settings.gatewayTokens?.[token]),

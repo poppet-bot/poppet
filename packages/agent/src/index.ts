@@ -36,6 +36,7 @@ export { TaskNoteArguments, taskNoteBytes, taskNoteDefinition } from "#src/tools
 
 export {
   Bash,
+  BashSecrets,
   CommandReviewer,
   type BashArguments,
   type BashResult,

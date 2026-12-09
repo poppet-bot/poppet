@@ -7,9 +7,8 @@ account. Values never enter `config.json`, the store, logs, prompts, or command
 output. MCP servers use them through `{ "secret": "NAME" }` references in stdio
 environments, HTTP headers, and OAuth client secrets. See
 [MCP](mcp.md#configuration). Provider and Jev API keys use them through
-`secrets.apiKeys`, and gateway tokens through `secrets.gatewayTokens`. A later
-phase of [#316](https://github.com/poppet-bot/poppet/issues/316) covers Bash
-injection.
+`secrets.apiKeys`, gateway tokens through `secrets.gatewayTokens`, and Bash
+commands through `secrets.bash`.
 
 | Module                                  | Owns                                                       |
 | --------------------------------------- | ---------------------------------------------------------- |
@@ -26,7 +25,8 @@ injection.
   "onePassword": { "environment": "6ijsqfxvdxlwjcpsx7yrzs3tka", "executable": "/opt/homebrew/bin/op" },
   "names": ["GITHUB_TOKEN", "OPENROUTER_API_KEY"],
   "apiKeys": { "openrouter": "OPENROUTER_API_KEY" },
-  "gatewayTokens": { "discord": "DISCORD_TOKEN" }
+  "gatewayTokens": { "discord": "DISCORD_TOKEN" },
+  "bash": { "GITHUB_TOKEN": { "scheduled": true } }
 }
 ```
 
@@ -44,6 +44,8 @@ injection.
   read the Environment.
 - `gatewayTokens` maps a gateway token ID to one of `names`. The IDs are
   `discord`, `slack`, `slack-app`, and `telegram`.
+- `bash` lists the names Bash may request. Only entries with `scheduled: true`
+  are available to scheduled runs.
 
 ## API keys
 
@@ -70,6 +72,29 @@ owner in the file, so the file stays required. A mapped token that cannot be rea
 fails that gateway only. Adapters see the lookup as
 `GatewayEnvironment.readSecret`. Setup still saves tokens to `channels/`, and
 `worker status` reads the Environment to report configured gateways.
+
+## Bash
+
+No tool returns a secret's value. Bash takes an optional `secrets` argument
+naming entries in `secrets.bash`, and sets them as environment variables for
+that one command. The tool description lists the available names.
+
+- A name outside `secrets.bash`, or not marked `scheduled` in a scheduled run,
+  fails the call before review.
+- The reviewer sees the requested names and treats them as credential access.
+- After untrusted content enters the run, a reviewer `allow` becomes
+  `needs_approval`, so only the owner can approve the command. Gateway
+  conversations and the `poppet chat` TUI park the run for approval. `chat send`,
+  web chat, and scheduled runs stop.
+- Saved approval rules never cover a command with secrets, and its approval
+  prompt lists the names without offering an "always allow" rule.
+- Values are read after approval, just before the command starts. Every exact
+  match in stdout and stderr becomes `[REDACTED]` before the result reaches the
+  model, the journal, or a reply. When output is truncated, a trailing fragment
+  of at least four characters that starts a secret is redacted too.
+
+Redaction misses encoded or transformed values, such as base64. The review is
+the guard against a command that sends a secret somewhere it should not go.
 
 ## Service account token
 

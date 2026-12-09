@@ -4,7 +4,7 @@ import { Memory } from "@poppet/memory";
 import { ProviderError } from "@poppet/provider";
 import type { Completion, ModelOperations, ModelRequest, Output } from "@poppet/provider";
 import { SessionReadResult, SessionSearchMatch, Store } from "@poppet/store";
-import { Effect, Fiber, Schema, Stream } from "effect";
+import { Effect, Fiber, Redacted, Schema, Stream } from "effect";
 
 import { AgentError } from "#src/errors";
 import { Pages, fetchPageDefinition } from "#src/pages/pages";
@@ -12,7 +12,7 @@ import { Agent } from "#src/service";
 import type { ChatPolicy } from "#src/settings";
 import { Skills } from "#src/skills/skills";
 import { agentHarness, optionalService, testModel } from "#src/test/harness";
-import { Bash, CommandReviewer, commandReviewInstructions } from "#src/tools/bash";
+import { Bash, BashSecrets, CommandReviewer, commandReviewInstructions } from "#src/tools/bash";
 import { ExternalTools } from "#src/tools/external-tools";
 import type { ExternalTool } from "#src/tools/external-tools";
 import { ChatTasks } from "#src/tools/task-tools";
@@ -72,6 +72,7 @@ const fixture = async (
     readonly externalTools?: ExternalTools["Service"];
     readonly skills?: Skills["Service"];
     readonly bash?: Bash["Service"];
+    readonly bashSecrets?: BashSecrets["Service"];
     readonly commandReviewer?: CommandReviewer["Service"];
   } = {},
 ) => {
@@ -86,6 +87,7 @@ const fixture = async (
     optionalService(ExternalTools, options.externalTools),
     optionalService(Skills, options.skills),
     optionalService(Bash, options.bash),
+    optionalService(BashSecrets, options.bashSecrets),
     optionalService(CommandReviewer, options.commandReviewer),
   );
 
@@ -307,6 +309,160 @@ describe.concurrent("conversation", () => {
           }),
         );
         expect(executions).toBe(0);
+      } finally {
+        await state.close();
+      }
+    },
+  );
+
+  test("when Bash names an allowed secret, sets it for that command only and redacts it from the result", async () => {
+    const value = "ghp_secretvalue123";
+    const environments: Array<Readonly<Record<string, string>>> = [];
+    const args = { command: "gh auth status", cwd: "/tmp", timeoutSeconds: 5 };
+    const reviewed: Array<string> = [];
+
+    const state = await fixture(
+      (request) => {
+        if (request.instructions === commandReviewInstructions) {
+          reviewed.push(request.messages[0]?.role === "user" ? request.messages[0].text : "");
+
+          return completed([
+            { type: "text", text: JSON.stringify({ decision: "allow", reason: "Requested" }) },
+          ]);
+        }
+
+        const first = request.messages.find((message) => message.role === "tool");
+
+        if (first?.role === "tool") {
+          expect(JSON.parse(first.output)).toMatchObject({
+            stdout: "token=[REDACTED] cut=[REDACTED]",
+            stderr: "",
+          });
+
+          return final();
+        }
+
+        expect(JSON.stringify(request.tools)).toContain("GITHUB_TOKEN");
+
+        return completed([
+          tool(
+            "bash",
+            JSON.stringify({ ...args, secrets: ["GITHUB_TOKEN"] }),
+            "bash-1",
+            "poppet_system",
+          ),
+          tool("bash", JSON.stringify(args), "bash-2", "poppet_system"),
+        ]);
+      },
+      {
+        bash: {
+          run: (_, __, environment) =>
+            Effect.sync(() => {
+              environments.push(environment);
+
+              return {
+                stdout: environments.length === 1 ? `token=${value} cut=${value.slice(0, 7)}` : "",
+                stderr: "",
+                exitCode: 0,
+                truncated: environments.length === 1,
+              };
+            }),
+        },
+        bashSecrets: {
+          available: [{ name: "GITHUB_TOKEN", scheduled: false }],
+          read: () => Effect.succeed(Redacted.make(value)),
+        },
+      },
+    );
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const store = yield* Store;
+          const session = yield* store.createSession("test-provider", "test-model");
+          yield* Stream.runDrain((yield* Agent).send(session.id, "Check my GitHub login"));
+          const run = (yield* store.runs(session.id))[0]!;
+          expect(run.status).toBe("completed");
+          expect(JSON.stringify(yield* store.messages(session.id))).not.toContain(value);
+        }),
+      );
+      expect(environments).toEqual([{ GITHUB_TOKEN: value }, {}]);
+      expect(reviewed.map((input) => JSON.parse(input).secrets)).toEqual([
+        ["GITHUB_TOKEN"],
+        undefined,
+      ]);
+      expect(reviewed.join()).not.toContain(value);
+    } finally {
+      await state.close();
+    }
+  });
+
+  test.each(["a scheduled run names an interactive-only secret", "untrusted content came first"])(
+    "when %s, Bash runs nothing with the secret",
+    async (mode) => {
+      const scheduled = mode.startsWith("a scheduled");
+      const environments: Array<Readonly<Record<string, string>>> = [];
+      const args = { command: "gh pr list", cwd: "/tmp", timeoutSeconds: 5 };
+      let turns = 0;
+
+      const state = await fixture(
+        (request) => {
+          if (request.instructions === commandReviewInstructions) {
+            return completed([
+              { type: "text", text: JSON.stringify({ decision: "allow", reason: "Requested" }) },
+            ]);
+          }
+
+          turns++;
+
+          if (!scheduled && turns === 1) {
+            return completed([tool("bash", JSON.stringify(args), "bash-1", "poppet_system")]);
+          }
+
+          return turns > 2
+            ? final()
+            : completed([
+                tool(
+                  "bash",
+                  JSON.stringify({ ...args, secrets: ["GITHUB_TOKEN"] }),
+                  "bash-2",
+                  "poppet_system",
+                ),
+              ]);
+        },
+        {
+          bash: {
+            run: (_, __, environment) =>
+              Effect.sync(() => {
+                environments.push(environment);
+
+                return { stdout: "", stderr: "", exitCode: 0, truncated: false };
+              }),
+          },
+          bashSecrets: {
+            available: [{ name: "GITHUB_TOKEN", scheduled: false }],
+            read: () => Effect.succeed(Redacted.make("ghp_value")),
+          },
+        },
+      );
+
+      try {
+        await state.run(
+          Effect.gen(function* () {
+            const store = yield* Store;
+            const session = yield* store.createSession("test-provider", "test-model");
+            yield* Stream.runDrain(
+              (yield* Agent).send(session.id, "List my pull requests", {
+                origin: scheduled ? "scheduled" : "interactive",
+              }),
+            ).pipe(Effect.result);
+            const run = (yield* store.runs(session.id))[0]!;
+            const calls = yield* store.toolCalls(run.id);
+            expect(calls.at(-1)).toMatchObject({ status: "failed", startedAt: null });
+            expect(calls.at(-1)!.review?.decision).toBe(scheduled ? "pending" : "needs_approval");
+          }),
+        );
+        expect(environments).toEqual(scheduled ? [] : [{}]);
       } finally {
         await state.close();
       }

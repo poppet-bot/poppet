@@ -26,7 +26,7 @@ import { StoreLive } from "@poppet/store";
 import { ChatTasksLive, TaskRepositoryLive, WorkerConnections } from "@poppet/tasks";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { BashLive } from "#src/bash";
+import { BashLive, BashSecretsLive } from "#src/bash";
 import { CommandReviewerLive } from "#src/command-review";
 import { ExternalAgentToolsLive } from "#src/commands/mcp/tools";
 import { createConnectionStatus } from "#src/connection-status";
@@ -201,6 +201,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
       chatTasks,
       externalTools,
       BashLive,
+      BashSecretsLive.pipe(Layer.provide(secrets)),
       commandReviewer,
     ]),
     Layer.provideMerge(config),

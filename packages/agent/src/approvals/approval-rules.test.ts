@@ -64,7 +64,7 @@ describe("deriveMCPRule", () => {
 });
 
 describe("deriveApprovalRule", () => {
-  test("when given a valid bash or MCP ActionApproval, derives and describes the rule", () => {
+  test("when given a valid bash or MCP ActionApproval, derives and describes the rule unless Bash uses secrets", () => {
     const bashRule = deriveApprovalRule({
       kind: "bash",
       command: "systemctl restart app",
@@ -79,6 +79,16 @@ describe("deriveApprovalRule", () => {
       cwd: "/",
     });
     expect(describeApprovalRule(bashRule!)).toBe('Exact command "systemctl restart app" in /');
+    expect(
+      deriveApprovalRule({
+        kind: "bash",
+        command: "systemctl restart app",
+        cwd: "/",
+        timeoutSeconds: 10,
+        secrets: ["GITHUB_TOKEN"],
+        reason: "Restarts app",
+      }),
+    ).toBeNull();
 
     const mcpRule = deriveApprovalRule({
       kind: "mcp",

@@ -173,6 +173,8 @@ action instead, and a new owner message can confirm it. Exceptions:
 - An MCP server with `availableAfterUntrusted` keeps its allowed tools, except
   reviewed ones.
 - Bash output withdraws reviewed MCP tools only.
+- Bash keeps secrets, but a command that requests one needs the owner's
+  approval. See [secrets in Bash](secrets.md#bash).
 - A scheduled task keeps its [note tool](tasks.md#task-notes).
 
 ## Built-in tools

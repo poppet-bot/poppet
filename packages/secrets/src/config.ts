@@ -33,14 +33,18 @@ export const SecretsConfiguration = Schema.Struct({
   ),
   apiKeys: Schema.optionalKey(Schema.Record(KeyOwner, SecretName)),
   gatewayTokens: Schema.optionalKey(Schema.Record(TokenId, SecretName)),
+  bash: Schema.optionalKey(
+    Schema.Record(SecretName, Schema.Struct({ scheduled: Schema.optionalKey(Schema.Boolean) })),
+  ),
 }).check(
   Schema.makeFilter(
     (settings) =>
       [
         ...Object.values(settings.apiKeys ?? {}),
         ...Object.values(settings.gatewayTokens ?? {}),
+        ...Object.keys(settings.bash ?? {}),
       ].every((name) => settings.names.includes(name)) ||
-      "Every secrets.apiKeys and secrets.gatewayTokens entry must name an entry in secrets.names.",
+      "Every secrets.apiKeys, secrets.gatewayTokens, and secrets.bash entry must name an entry in secrets.names.",
   ),
 );
 
@@ -63,7 +67,7 @@ export const secretsConfiguration = Config.String("secrets").pipe(
       new Config.ConfigError(
         new ConfigProvider.SourceError({
           message:
-            "Invalid secrets in config.json. Set onePassword.environment to a 1Password Environment ID, an optional absolute onePassword.executable, up to 64 unique environment variable names, apiKeys that map a provider or jev, and gatewayTokens that map a gateway token, to one of those names. See docs/secrets.md.",
+            "Invalid secrets in config.json. Set onePassword.environment to a 1Password Environment ID, an optional absolute onePassword.executable, up to 64 unique environment variable names, apiKeys that map a provider or jev, gatewayTokens that map a gateway token, to one of those names, and bash entries for names Bash may use. See docs/secrets.md.",
         }),
       ),
   ),

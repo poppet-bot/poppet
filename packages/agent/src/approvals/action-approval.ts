@@ -9,6 +9,7 @@ export const ActionApproval = Schema.Union([
     command: Schema.String,
     cwd: Schema.String,
     timeoutSeconds: Schema.Number,
+    secrets: Schema.optionalKey(Schema.Array(Schema.String)),
     reason: Schema.String,
   }),
   Schema.Struct({

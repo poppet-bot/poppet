@@ -26,3 +26,22 @@ export const escapeDisplayText = (text: string, format: "inline" | "block" | "js
         .replaceAll(FENCE_RUN, (run) => String.raw`\u0060`.repeat(run.length));
   }
 };
+
+/** Replaces every exact occurrence of a secret value with `[REDACTED]`, longest first. */
+export const secretRedactor = (secrets: ReadonlyArray<string>) => {
+  const selected = [...new Set(secrets)]
+    .filter((secret) => secret.length > 0)
+    .toSorted((a, b) => b.length - a.length);
+
+  const pattern =
+    selected.length === 0
+      ? null
+      : new RegExp(
+          selected
+            .map((secret) => secret.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
+            .join("|"),
+          "gu",
+        );
+
+  return (value: string) => (pattern === null ? value : value.replace(pattern, "[REDACTED]"));
+};

@@ -105,6 +105,17 @@ describe("makeSecretStoreLive", () => {
     ]);
   });
 
+  test("when secrets.bash lists names, only those marked scheduled are available to scheduled runs", async () => {
+    const { run } = await harness({
+      secrets: { ...secrets, bash: { GITHUB_TOKEN: { scheduled: true }, EMPTY: {} } },
+    });
+
+    expect(await run((store) => Effect.succeed(store.bash))).toEqual([
+      { name: "GITHUB_TOKEN", scheduled: true },
+      { name: "EMPTY", scheduled: false },
+    ]);
+  });
+
   test("when reads repeat within the cache time, op runs once", async () => {
     const { run, calls } = await harness({ secrets, scenario: { stdout: listed } });
 
@@ -209,6 +220,10 @@ describe("makeSecretStoreLive", () => {
     [
       "an API key mapped to an unlisted name",
       { onePassword: { environment }, names: ["A"], apiKeys: { openrouter: "B" } },
+    ],
+    [
+      "a Bash secret that is not in names",
+      { onePassword: { environment }, names: ["A"], bash: { B: { scheduled: true } } },
     ],
     [
       "a gateway token mapped to an unlisted name",
