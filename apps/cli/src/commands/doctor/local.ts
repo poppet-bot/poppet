@@ -9,7 +9,7 @@ import { inspectSavedOnePasswordToken, onePasswordTokenEnv } from "@poppet/secre
 import type { SecretsConfiguration } from "@poppet/secrets/config";
 import { Effect } from "effect";
 
-import { jevReviewer } from "#src/command-review";
+import { geminiReviewer, jevReviewer } from "#src/command-review";
 import { finding } from "#src/commands/doctor/report";
 import { manageWorker } from "#src/commands/worker/service";
 
@@ -89,7 +89,7 @@ export const inspectCommandReview = (
   secret: string | null = null,
 ) =>
   Effect.gen(function* () {
-    if (settings.provider !== "jev") {
+    if (settings.provider === "model") {
       return finding(
         "command-review",
         "skipped",
@@ -98,19 +98,38 @@ export const inspectCommandReview = (
       );
     }
 
+    const active =
+      settings.provider === "gemini"
+        ? {
+            label: "Gemini",
+            command: "gemini",
+            model: settings.gemini.model,
+            reviewer: geminiReviewer,
+          }
+        : {
+            label: "Jev",
+            command: "jev",
+            model: settings.jev.model,
+            reviewer: jevReviewer,
+          };
+
     if (secret !== null) {
-      return fromSecret("command-review", secret, `The Jev API key for ${settings.jev.model}`);
+      return fromSecret(
+        "command-review",
+        secret,
+        `The ${active.label} API key for ${active.model}`,
+      );
     }
 
-    const saved = yield* jevReviewer.inspectSaved(directory);
+    const saved = yield* active.reviewer.inspectSaved(directory);
 
     if (!saved.connected) {
       return finding(
         "command-review",
         "warning",
         saved.source,
-        `Bash command review is set to Jev (${settings.jev.model}), but no Jev API key was found.`,
-        `Run poppet review jev login or set ${jevReviewer.apiKeyEnv}.`,
+        `Bash command review is set to ${active.label} (${active.model}), but no ${active.label} API key was found.`,
+        `Run poppet review ${active.command} login or set ${active.reviewer.apiKeyEnv}.`,
       );
     }
 
@@ -119,8 +138,8 @@ export const inspectCommandReview = (
       "ok",
       saved.source,
       saved.source === "local"
-        ? `Jev (${settings.jev.model}) is enabled for Bash command review with an environment API key. Doctor has not tested it.`
-        : `Jev (${settings.jev.model}) is enabled for Bash command review with a saved API key. Doctor has not contacted Jev to test it.`,
+        ? `${active.label} (${active.model}) is enabled for Bash command review with an environment API key. Doctor has not tested it.`
+        : `${active.label} (${active.model}) is enabled for Bash command review with a saved API key. Doctor has not contacted ${active.label} to test it.`,
     );
   });
 
