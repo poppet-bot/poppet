@@ -273,7 +273,7 @@ describe("loadConfigSource", () => {
     }
   });
 
-  test("when commandReview is configured, validates provider and Jev model or falls back to defaults", async () => {
+  test("when commandReview is configured, validates provider and reviewer models or falls back to defaults", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-config-command-review-"));
 
     try {
@@ -281,11 +281,18 @@ describe("loadConfigSource", () => {
       expect(await Effect.runPromise(commandReview.pipe(Effect.provide(initial.context)))).toEqual({
         provider: "model",
         jev: { model: "jev-latest" },
+        gemini: { model: "gemini-decision-1" },
       });
 
       await writeFile(
         join(directory, "config.json"),
-        JSON.stringify({ commandReview: { provider: "jev", jev: { model: "jev-1.14.0" } } }),
+        JSON.stringify({
+          commandReview: {
+            provider: "jev",
+            jev: { model: "jev-1.14.0" },
+            gemini: { model: "gemini-decision-1-exp" },
+          },
+        }),
       );
       const configured = await Effect.runPromise(load({ POPPET_DATA_DIR: directory }));
       expect(
@@ -293,6 +300,20 @@ describe("loadConfigSource", () => {
       ).toEqual({
         provider: "jev",
         jev: { model: "jev-1.14.0" },
+        gemini: { model: "gemini-decision-1-exp" },
+      });
+
+      await writeFile(
+        join(directory, "config.json"),
+        JSON.stringify({ commandReview: { provider: "gemini" } }),
+      );
+      const configuredGemini = await Effect.runPromise(load({ POPPET_DATA_DIR: directory }));
+      expect(
+        await Effect.runPromise(commandReview.pipe(Effect.provide(configuredGemini.context))),
+      ).toEqual({
+        provider: "gemini",
+        jev: { model: "jev-latest" },
+        gemini: { model: "gemini-decision-1" },
       });
 
       await writeFile(

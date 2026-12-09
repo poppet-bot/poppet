@@ -49,10 +49,14 @@ export const taskApprovals = Config.schema(TaskApprovalPolicy, "taskApprovals").
 );
 
 export const defaultJevModel = "jev-latest";
+export const defaultGeminiDecisionModel = "gemini-decision-1";
 
 export type CommandReviewSettings = {
   readonly provider: CommandReviewProvider;
   readonly jev: {
+    readonly model: string;
+  };
+  readonly gemini: {
     readonly model: string;
   };
 };
@@ -64,10 +68,14 @@ export const commandReview = Config.all({
   jevModel: Config.schema(ConfigText, "commandReviewJevModel").pipe(
     Config.withDefault(defaultJevModel),
   ),
+  geminiModel: Config.schema(ConfigText, "commandReviewGeminiModel").pipe(
+    Config.withDefault(defaultGeminiDecisionModel),
+  ),
 }).pipe(
-  Config.map(({ provider, jevModel }): CommandReviewSettings => ({
+  Config.map(({ provider, jevModel, geminiModel }): CommandReviewSettings => ({
     provider,
     jev: { model: jevModel },
+    gemini: { model: geminiModel },
   })),
 );
 
