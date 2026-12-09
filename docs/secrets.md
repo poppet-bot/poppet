@@ -1,0 +1,66 @@
+# Secrets
+
+[Engineering notes](README.md)
+
+Poppet can read named secrets from one 1Password Environment through a service
+account. Values never enter `config.json`, the store, logs, prompts, or command
+output. Nothing uses them in runs yet. Later phases of
+[#316](https://github.com/poppet-bot/poppet/issues/316) add `{ "secret": "NAME" }`
+references and Bash injection.
+
+| Module                                  | Owns                                                       |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `packages/secrets/src/config.ts`        | The `secrets` section schema                               |
+| `packages/secrets/src/one-password.ts`  | Running `op environment secret list` and decoding it       |
+| `packages/secrets/src/service.ts`       | `SecretStore`, the allowlist, the cache, and token helpers |
+| `apps/cli/src/commands/secrets.ts`      | `poppet secrets` commands                                  |
+| `apps/cli/src/commands/doctor/local.ts` | The `secrets` doctor check                                 |
+
+## Configuration
+
+```json
+"secrets": {
+  "onePassword": { "environment": "6ijsqfxvdxlwjcpsx7yrzs3tka", "executable": "/opt/homebrew/bin/op" },
+  "names": ["GITHUB_TOKEN"]
+}
+```
+
+- `onePassword.environment` is the Environment's 26-character ID. Names are not
+  unique in 1Password, so they are rejected.
+- `onePassword.executable` is an optional absolute path to `op`. Without it,
+  Poppet runs `op` from `PATH`. The installed service saves only
+  `POPPET_DATA_DIR`, so a worker started by launchd or systemd usually needs the
+  absolute path.
+- `names` lists up to 64 unique environment variable names. Poppet reads only
+  these, even when the Environment holds more.
+
+## Service account token
+
+`poppet secrets login` saves the token with hidden input in
+`auth/onepassword.json`, like any [API key](configuration.md#api-keys).
+`POPPET_OP_SERVICE_ACCOUNT_TOKEN` overrides it for foreground processes.
+`logout` removes the saved file and does not revoke the token. Grant the
+service account read access to the one Environment Poppet uses.
+
+## Reading
+
+`SecretStore.read(name)` fails for a name outside `names`. Otherwise it runs
+`op environment secret list <id> --reveal --format json` (CLI 2.42 or later), with
+only `PATH`, `HOME`, and `OP_SERVICE_ACCOUNT_TOKEN` in the child environment.
+The token never appears in arguments. Output is limited to 1 MiB and the run to
+`timeouts.secretsReadSeconds`. An empty value counts as missing.
+
+The whole Environment is cached in memory for `timeouts.secretsCacheSeconds`,
+because service accounts have hourly and daily rate limits. A failed read is not
+cached. A failure message quotes the first line of `op`'s stderr, with the token
+replaced by `[redacted]`, and never includes values.
+
+## Commands
+
+| Command                  | Does                                                                    |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `secrets status`         | Shows the Environment ID, executable, token source, and names. Offline. |
+| `secrets login`/`logout` | Saves or removes the service account token                              |
+
+`status` takes `--json` and never prints values. Doctor checks only
+that `op` exists and a token is present. It does not contact 1Password.

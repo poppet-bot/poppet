@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { acquireOwnerLock, OwnerLockError } from "@poppet/credentials/lock";
 import { LimitSettings, readProtectedFile, TimeoutSettings, writeFileAtomic } from "@poppet/io";
 import { MCPServers, mcpFileValue } from "@poppet/mcp/config";
+import { SecretsConfiguration } from "@poppet/secrets/config";
 import { Config, ConfigProvider, Context, Effect, Layer, Schedule, Schema } from "effect";
 
 import { QuietHoursSetting, TimeZone } from "#src/quiet-hours";
@@ -56,6 +57,7 @@ const FileSettings = Schema.Struct({
   model: Schema.optionalKey(ConfigText),
   timeZone: Schema.optionalKey(TimeZone),
   mcpServers: Schema.optionalKey(MCPServers),
+  secrets: Schema.optionalKey(SecretsConfiguration),
   gatewayPackages: Schema.optionalKey(Schema.Array(ConfigText)),
   homeGateway: Schema.optionalKey(GatewayId),
   commandReview: Schema.optionalKey(CommandReviewConfiguration),
@@ -142,6 +144,7 @@ export const loadConfigSource = Effect.gen(function* () {
     model: file.model,
     timeZone: file.timeZone,
     mcpServers: mcpFileValue(file.mcpServers, directory),
+    secrets: file.secrets === undefined ? undefined : JSON.stringify(file.secrets),
     gatewayPackages:
       file.gatewayPackages === undefined ? undefined : JSON.stringify(file.gatewayPackages),
     homeGateway: file.homeGateway,

@@ -31,6 +31,10 @@ const failedChecks = new Map([
     "Doctor could not read your Jev API key. The file may be invalid or have unsafe permissions.",
   ],
   [
+    "secrets",
+    "Doctor could not read your 1Password service account token. The file may be invalid or have unsafe permissions.",
+  ],
+  [
     "worker.service",
     "Doctor could not read the background service status from the operating system.",
   ],
@@ -69,6 +73,7 @@ export const checkLabels = new Map([
   ["configuration", "Configuration"],
   ["authentication", "Provider sign-in"],
   ["command-review", "Command review"],
+  ["secrets", "Secrets"],
   ["worker.service", "Background service"],
   ["worker.socket", "Worker connection"],
   ["worker.identity", "Worker configuration"],

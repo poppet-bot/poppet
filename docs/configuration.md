@@ -25,7 +25,8 @@ web.json      web chat settings
 profile.md    owner profile
 soul.md       personality
 skills/       skill files
-auth/         provider keys, ChatGPT and MCP sign-ins, MCP credential references
+auth/         provider keys, ChatGPT and MCP sign-ins, MCP credential references,
+              and the 1Password service account token
 channels/     gateway tokens, and Telegram's settings
 gateways/     installed external gateway packages
 store/        poppet.sqlite, the owner lock, and the worker socket
@@ -56,6 +57,7 @@ logs/         worker.log and its archives
 | `discord`                    | Unset            | `ownerId`, `guildId`, `homeChannelId`. Removing it turns Discord off. |
 | `slack`                      | Unset            | `ownerId`, `teamId`, `homeChannelId`. Removing it turns Slack off.    |
 | `mcpServers`                 | `[]`             | See [MCP](mcp.md#configuration).                                      |
+| `secrets`                    | Unset            | See [secrets](secrets.md#configuration).                              |
 | `gatewayPackages`            | `[]`             | See [external adapters](gateways.md#external-adapters).               |
 | `homeGateway`                | Unset            | A gateway ID. See [home gateway](#home-gateway).                      |
 | `commandReview.provider`     | `model`          | `model` or `jev`. Selects how Bash commands are reviewed.             |
@@ -145,6 +147,8 @@ are in seconds, and `Bytes` fields count bytes.
 | `timeouts.updateRequestSeconds`      | 30      | 5 to 300    | GitHub release metadata lookup during `poppet update`                                  |
 | `timeouts.updateDownloadSeconds`     | 180     | 10 to 1800  | Release archive download during `poppet update`                                        |
 | `timeouts.updateVerifySeconds`       | 10      | 2 to 120    | Smoke-test execution of a downloaded binary before swapping                            |
+| `timeouts.secretsReadSeconds`        | 15      | 1 to 300    | Reading the 1Password Environment with `op`                                            |
+| `timeouts.secretsCacheSeconds`       | 300     | 0 to 86400  | How long read secrets are reused. 0 reads every time                                   |
 
 | Field                            | Default | Range             | Purpose                                                          |
 | -------------------------------- | ------- | ----------------- | ---------------------------------------------------------------- |
@@ -213,15 +217,16 @@ the first 01:30.
 
 ## Environment
 
-| Variable                     | Effect                            |
-| ---------------------------- | --------------------------------- |
-| `POPPET_DATA_DIR`            | The data directory                |
-| `POPPET_OPENROUTER_API_KEY`  | Overrides `auth/openrouter.json`  |
-| `POPPET_OPENCODE_API_KEY`    | Overrides `auth/opencode.json`    |
-| `POPPET_OPENCODE_GO_API_KEY` | Overrides `auth/opencode-go.json` |
-| `POPPET_GEMINI_API_KEY`      | Overrides `auth/gemini.json`      |
-| `POPPET_JEV_API_KEY`         | Overrides `auth/jev.json`         |
-| `NO_COLOR`                   | Turns off terminal styling        |
+| Variable                          | Effect                            |
+| --------------------------------- | --------------------------------- |
+| `POPPET_DATA_DIR`                 | The data directory                |
+| `POPPET_OPENROUTER_API_KEY`       | Overrides `auth/openrouter.json`  |
+| `POPPET_OPENCODE_API_KEY`         | Overrides `auth/opencode.json`    |
+| `POPPET_OPENCODE_GO_API_KEY`      | Overrides `auth/opencode-go.json` |
+| `POPPET_GEMINI_API_KEY`           | Overrides `auth/gemini.json`      |
+| `POPPET_JEV_API_KEY`              | Overrides `auth/jev.json`         |
+| `POPPET_OP_SERVICE_ACCOUNT_TOKEN` | Overrides `auth/onepassword.json` |
+| `NO_COLOR`                        | Turns off terminal styling        |
 
 An empty or invalid override fails instead of falling back to the saved key. MCP
 servers read only the variables their entries name. The installed service saves

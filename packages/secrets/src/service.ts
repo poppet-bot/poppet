@@ -1,0 +1,111 @@
+import { ApiKeyStore, findApiKey, inspectSavedApiKey, saveApiKey } from "@poppet/credentials";
+import { timeout } from "@poppet/io";
+import type { Redacted } from "effect";
+import { Context, Effect, Layer } from "effect";
+
+import { secretsConfiguration } from "#src/config";
+import { readEnvironment, SecretError } from "#src/one-password";
+
+export { SecretError };
+
+export const onePasswordCredentialId = "onepassword";
+export const onePasswordTokenEnv = "POPPET_OP_SERVICE_ACCOUNT_TOKEN";
+
+export const findOnePasswordToken = findApiKey(onePasswordCredentialId, onePasswordTokenEnv);
+
+export const saveOnePasswordToken = saveApiKey(onePasswordCredentialId);
+
+export const removeOnePasswordToken = ApiKeyStore.use((store) =>
+  store.remove(onePasswordCredentialId),
+);
+
+export const inspectSavedOnePasswordToken = (directory: string) =>
+  inspectSavedApiKey(onePasswordCredentialId, onePasswordTokenEnv, directory);
+
+interface SecretOperations {
+  /** The names config.json allows, in order. Empty when secrets are off. */
+  readonly names: ReadonlyArray<string>;
+  /** Reads one allowed secret, reusing values read within `timeouts.secretsCacheSeconds`. */
+  readonly read: (name: string) => Effect.Effect<Redacted.Redacted<string>, SecretError>;
+}
+
+export class SecretStore extends Context.Service<SecretStore, SecretOperations>()(
+  "poppet/SecretStore",
+) {}
+
+const notConfigured = new SecretError({
+  message: "Secrets are not configured. Add a secrets section to config.json.",
+});
+
+/** `command` replaces the `op` executable, so tests can run a fixture. */
+export const makeSecretStoreLive = (command?: (executable: string) => ReadonlyArray<string>) =>
+  Layer.effect(
+    SecretStore,
+    Effect.gen(function* () {
+      const settings = yield* secretsConfiguration;
+      const keys = yield* ApiKeyStore;
+
+      if (settings === null) {
+        return {
+          names: [],
+          read: () => Effect.fail(notConfigured),
+        } satisfies SecretOperations;
+      }
+
+      const executable = settings.onePassword.executable ?? "op";
+
+      const fetch = Effect.gen(function* () {
+        const { key } = yield* findOnePasswordToken.pipe(
+          Effect.provideService(ApiKeyStore, keys),
+          Effect.mapError((error) => new SecretError({ message: error.message })),
+        );
+
+        if (key === null) {
+          return yield* Effect.fail(
+            new SecretError({
+              message: `No 1Password service account token. Run poppet secrets login or set ${onePasswordTokenEnv}.`,
+            }),
+          );
+        }
+
+        return yield* readEnvironment({
+          command: command?.(executable) ?? [executable],
+          environment: settings.onePassword.environment,
+          token: key,
+        });
+      });
+
+      const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
+        fetch,
+        yield* timeout("secretsCacheSeconds"),
+      );
+
+      const values = cached.pipe(Effect.tapError(() => invalidate));
+
+      return {
+        names: settings.names,
+        read: (name) =>
+          Effect.gen(function* () {
+            if (!settings.names.includes(name)) {
+              return yield* Effect.fail(
+                new SecretError({ message: `${name} is not listed in secrets.names.` }),
+              );
+            }
+
+            const value = (yield* values).get(name);
+
+            if (value === undefined) {
+              return yield* Effect.fail(
+                new SecretError({
+                  message: `${name} is missing or empty in the 1Password Environment.`,
+                }),
+              );
+            }
+
+            return value;
+          }),
+      } satisfies SecretOperations;
+    }),
+  );
+
+export const SecretStoreLive = makeSecretStoreLive();

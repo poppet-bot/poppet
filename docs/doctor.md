@@ -39,6 +39,7 @@ suggests a restart.
 | `configuration`      | Validated settings and defaults, including chat limits and tool policies                                                                |
 | `authentication`     | The selected provider's saved credential metadata or environment key, without refresh. An expired access token is a warning.            |
 | `command-review`     | When `commandReview.provider` is `jev`, checks for `POPPET_JEV_API_KEY` or `auth/jev.json` without contacting Jev. Skipped for `model`. |
+| `secrets`            | When `secrets` is configured, checks that `op` exists and a service account token is present, without contacting 1Password              |
 | `worker.service`     | The service registration, which does not prove the worker answers                                                                       |
 | `worker.socket`      | Whether the protected socket answers and supports doctor inspection                                                                     |
 | `worker.identity`    | Present only when the worker's configuration differs from the CLI's, or the CLI's is invalid                                            |

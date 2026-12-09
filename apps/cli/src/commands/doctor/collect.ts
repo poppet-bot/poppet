@@ -13,6 +13,7 @@ import {
 } from "@poppet/config";
 import { doctorCheckDeadline, readBoundedText } from "@poppet/io";
 import { mcpServers } from "@poppet/mcp";
+import { secretsConfiguration } from "@poppet/secrets";
 import { requestWorker, workerSocketPath } from "@poppet/worker";
 import { Effect, Layer, Match, Result, Schema } from "effect";
 
@@ -21,6 +22,7 @@ import {
   inspectAuthentication,
   inspectCommandReview,
   inspectContext,
+  inspectSecrets,
   inspectService,
   fileInfo,
 } from "#src/commands/doctor/local";
@@ -269,6 +271,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
         source,
         review: yield* commandReview,
         servers: yield* mcpServers,
+        secrets: yield* secretsConfiguration,
         identity: yield* ConfigIdentity,
       };
     }).pipe(
@@ -318,7 +321,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
     ];
 
     if (Result.isSuccess(configuration)) {
-      const { config, source, review, servers } = configuration.success;
+      const { config, source, review, servers, secrets } = configuration.success;
       checks.push(
         finding(
           "configuration",
@@ -347,6 +350,11 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
           "command-review",
           "Check auth/jev.json permissions and POPPET_JEV_API_KEY, or run poppet review jev status.",
           inspectCommandReview(directory, review),
+        ),
+        inspectCheck(
+          "secrets",
+          "Check auth/onepassword.json permissions and POPPET_OP_SERVICE_ACCOUNT_TOKEN, or run poppet secrets status.",
+          inspectSecrets(directory, secrets),
         ),
         inspectCheck(
           "mcp",
@@ -386,7 +394,7 @@ export const collectDoctor = (context: CLIContext, service = inspectService) =>
           "Check config.json against docs/configuration.md.",
           true,
         ),
-        ...["authentication", "command-review", "mcp"].map((id) =>
+        ...["authentication", "command-review", "secrets", "mcp"].map((id) =>
           finding(
             id,
             "skipped",

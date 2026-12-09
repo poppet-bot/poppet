@@ -49,6 +49,8 @@ const timeoutSettings = {
   updateRequestSeconds: setting(30, 5, 300),
   updateDownloadSeconds: setting(180, 10, 1800),
   updateVerifySeconds: setting(10, 2, 120),
+  secretsReadSeconds: setting(15, 1, 300),
+  secretsCacheSeconds: setting(300, 0, 86_400),
 } as const;
 
 export const limitSettings = {
