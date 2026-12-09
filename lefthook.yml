@@ -1,6 +1,11 @@
 # Agent harnesses refuse hook bypasses through tools/hooks/hook-bypass.ts.
-# `bun install` installs this hook through the prepare script.
+# `bun install` installs these hooks through the prepare script.
 pre-commit:
+  jobs:
+    - name: static
+      run: bun run check:static
+
+pre-push:
   jobs:
     - name: check
       run: bun run check

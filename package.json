@@ -19,6 +19,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "bun run build:web && bun --no-env-file tools/testing/run.ts --shards --max-concurrency=3",
+    "check:static": "bun tools/checks/run.ts static",
     "check": "bun tools/checks/run.ts check",
     "build:web": "bun run --cwd apps/web build",
     "build:binary": "bun run build:web && bun --no-env-file tools/build-binary.ts",

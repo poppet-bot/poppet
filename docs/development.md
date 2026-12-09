@@ -74,11 +74,14 @@ with matching archive filenames. `POPPET_VERSION` is injected at build time so
 `poppet --version` and `poppet update` report the tagged version. Update the
 website installer alongside any change to these names.
 
-## Commit hook and agent guard
+## Git hooks and agent guard
 
 `bun install` runs `lefthook install` in a Git checkout, unless `CI` is set or
-`.git` is missing. The pre-commit hook in `lefthook.yml` runs `bun run check`,
-and a failing check blocks the commit.
+`.git` is missing. In `lefthook.yml`, `pre-commit` runs the fast static checks
+(`bun run check:static`: formatting, lint, and typecheck) so logical
+multi-commit branches stay quick, and `pre-push` runs the full `bun run check`
+(including `build:web` and the sharded test suite). A failing hook blocks the
+commit or push.
 
 `tools/hooks/hook-bypass.ts` refuses shell commands that skip or disable the hook:
 

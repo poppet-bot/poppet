@@ -91,22 +91,28 @@ const typecheckTasks: ReadonlyArray<Task> = typecheckConfigs.map(({ name, config
   command: ["effect-tsgo", "tsc", "-p", config],
 }));
 
+const staticTasks: ReadonlyArray<Task> = [
+  { name: "format:check", command: ["oxfmt", "--check", "."] },
+  ...lintTasks,
+  ...typecheckTasks,
+];
+
 const mode = Bun.argv[2];
 
 if (mode === "lint") {
   process.exitCode = report(await Promise.all(lintTasks.map(runTask)));
 } else if (mode === "typecheck") {
   process.exitCode = report(await Promise.all(typecheckTasks.map(runTask)));
+} else if (mode === "static") {
+  const startedAt = performance.now();
+  const exitCode = report(await Promise.all(staticTasks.map(runTask)));
+  const totalSeconds = ((performance.now() - startedAt) / 1000).toFixed(2);
+  process.stdout.write(`static check finished in ${totalSeconds}s\n`);
+  process.exitCode = exitCode;
 } else if (mode === "check") {
   const startedAt = performance.now();
 
-  const staticRuns = Promise.all(
-    [
-      { name: "format:check", command: ["oxfmt", "--check", "."] },
-      ...lintTasks,
-      ...typecheckTasks,
-    ].map(runTask),
-  );
+  const staticRuns = Promise.all(staticTasks.map(runTask));
 
   const webBuildAndTests = (async (): Promise<ReadonlyArray<TaskResult>> => {
     const webBuild = await runTask({
@@ -145,7 +151,7 @@ if (mode === "lint") {
   process.stdout.write(`check finished in ${totalSeconds}s\n`);
   process.exitCode = exitCode;
 } else {
-  process.stderr.write("Usage: bun tools/checks/run.ts <lint|typecheck|check>\n");
+  process.stderr.write("Usage: bun tools/checks/run.ts <lint|typecheck|static|check>\n");
   process.exitCode = 1;
 }
 
