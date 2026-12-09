@@ -6,14 +6,16 @@ A command reviewer evaluates proposed `poppet_system.bash` invocations before
 execution. The agent never imports a concrete reviewer package. It depends on
 the optional `CommandReviewer` service in `@poppet/agent`, which the CLI runtime
 supplies from `commandReview` in `config.json`. Adapter notes are in
-[Jev](reviewers/jev.md). See [host commands](commands.md#review) for how
+[Jev](reviewers/jev.md) and [Gemini](reviewers/gemini.md). See
+[host commands](commands.md#review) for how
 decisions interact with owner approvals, saved rules, and scheduled runs.
 
-| Workspace              | Owns                                                                |
-| ---------------------- | ------------------------------------------------------------------- |
-| `@poppet/agent`        | `CommandReviewer` contract and default chat-model `reviewCommand`   |
-| `@poppet/reviewer-jev` | Jev System One HTTP client, `noul` risk probes, and Jev credentials |
-| `@poppet/cli`          | Reviewer selection, `poppet review` commands, and doctor inspection |
+| Workspace                 | Owns                                                                     |
+| ------------------------- | ------------------------------------------------------------------------ |
+| `@poppet/agent`           | `CommandReviewer` contract and default chat-model `reviewCommand`        |
+| `@poppet/reviewer-gemini` | Gemini Decisions HTTP client, `noul` risk probes, and Gemini credentials |
+| `@poppet/reviewer-jev`    | Jev System One HTTP client, `noul` risk probes, and Jev credentials      |
+| `@poppet/cli`             | Reviewer selection, `poppet review` commands, and doctor inspection      |
 
 ## Contract
 
@@ -63,10 +65,11 @@ saves it on `ToolReview` and `chat show` / `tasks show` print it under
 ## Configuration and CLI
 
 `commandReview` in `config.json` selects the reviewer (`provider: "model" |
-"jev"`, defaulting to `"model"`). Credentials live apart from `config.json` in
-`auth/` via `@poppet/credentials` with `POPPET_*_API_KEY` environment overrides.
-`poppet review status`, `poppet review use <model|jev>`, and provider-specific
-auth subcommands manage configuration and keys without contacting the worker.
+"jev" | "gemini"`, defaulting to `"model"`). Credentials live apart from
+`config.json` in `auth/` via `@poppet/credentials` with `POPPET_*_API_KEY`
+environment overrides. `poppet review status`,
+`poppet review use <model|jev|gemini>`, and provider-specific auth subcommands
+manage configuration and keys without contacting the worker.
 Changing `commandReview` with `poppet review use` takes effect after
 `poppet worker restart`; `poppet review jev login` and `logout` apply on the
 next command review because the key is loaded per invocation.

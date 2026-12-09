@@ -33,22 +33,22 @@ suggests a restart.
 
 ## Checks
 
-| Check                | Observes                                                                                                                                |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `installation`       | Whether the data directory exists                                                                                                       |
-| `configuration`      | Validated settings and defaults, including chat limits and tool policies                                                                |
-| `authentication`     | The selected provider's saved credential metadata or environment key, without refresh. An expired access token is a warning.            |
-| `command-review`     | When `commandReview.provider` is `jev`, checks for `POPPET_JEV_API_KEY` or `auth/jev.json` without contacting Jev. Skipped for `model`. |
-| `secrets`            | When `secrets` is configured, checks that `op` exists and a service account token is present, without contacting 1Password              |
-| `worker.service`     | The service registration, which does not prove the worker answers                                                                       |
-| `worker.socket`      | Whether the protected socket answers and supports doctor inspection                                                                     |
-| `worker.identity`    | Present only when the worker's configuration differs from the CLI's, or the CLI's is invalid                                            |
-| `tasks`              | Failures and interruptions in the last 24 hours, up to five IDs with an omitted count, the running count, and the next due time         |
-| `provider-holds`     | Up to 20 providers with hold reasons and retry times, with an omitted count                                                             |
-| `delivery`           | Pending, failed, and uncertain sends                                                                                                    |
-| `gateway.connection` | Local gateway observations and configuration failures, without a remote probe                                                           |
-| `mcp`                | Enabled configuration, executable availability, and scheduled allowlist consistency                                                     |
-| `context`            | `soul.md` and `profile.md` against their UTF-8 and 8 KiB limits                                                                         |
+| Check                | Observes                                                                                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `installation`       | Whether the data directory exists                                                                                                                                                |
+| `configuration`      | Validated settings and defaults, including chat limits and tool policies                                                                                                         |
+| `authentication`     | The selected provider's saved credential metadata or environment key, without refresh. An expired access token is a warning.                                                     |
+| `command-review`     | When `commandReview.provider` is `jev` or `gemini`, checks for the reviewer's API key (`POPPET_*_API_KEY` or `auth/*.json`) without contacting the service. Skipped for `model`. |
+| `secrets`            | When `secrets` is configured, checks that `op` exists and a service account token is present, without contacting 1Password                                                       |
+| `worker.service`     | The service registration, which does not prove the worker answers                                                                                                                |
+| `worker.socket`      | Whether the protected socket answers and supports doctor inspection                                                                                                              |
+| `worker.identity`    | Present only when the worker's configuration differs from the CLI's, or the CLI's is invalid                                                                                     |
+| `tasks`              | Failures and interruptions in the last 24 hours, up to five IDs with an omitted count, the running count, and the next due time                                                  |
+| `provider-holds`     | Up to 20 providers with hold reasons and retry times, with an omitted count                                                                                                      |
+| `delivery`           | Pending, failed, and uncertain sends                                                                                                                                             |
+| `gateway.connection` | Local gateway observations and configuration failures, without a remote probe                                                                                                    |
+| `mcp`                | Enabled configuration, executable availability, and scheduled allowlist consistency                                                                                              |
+| `context`            | `soul.md` and `profile.md` against their UTF-8 and 8 KiB limits                                                                                                                  |
 
 Disabled capabilities are skipped. An uninstalled service is skipped, because
 foreground operation is supported. An unreachable worker is a warning. Running
