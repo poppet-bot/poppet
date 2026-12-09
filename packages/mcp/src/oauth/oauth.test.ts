@@ -56,6 +56,7 @@ const harness = async (options: OAuthFixtureOptions = {}, duplicateIssuer = fals
       read: () => Effect.die("Unexpected credential read"),
       write: () => Effect.die("Unexpected credential write"),
       remove: () => Effect.die("Unexpected credential deletion"),
+      readSecret: () => Effect.succeed(null),
     }),
   );
 
@@ -592,6 +593,7 @@ describe("MCP OAuth", () => {
               read: () => Effect.succeed(Redacted.make("oauth-secret-value")),
               write: () => Effect.die("Unexpected write"),
               remove: () => Effect.die("Unexpected remove"),
+              readSecret: () => Effect.succeed(null),
             }),
           ),
         );

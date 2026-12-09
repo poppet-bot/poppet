@@ -95,8 +95,9 @@ text, and a layer that supplies `Provider` and `ProviderConnection`.
 optional operation to forget a saved registration. Login returns guidance, and
 verification returns the verified model ID. `verifyModel` in
 `provider/src/verification.ts` is the shared tool round-trip check. The layer may
-require `ProviderEnvironment`, which holds the application name and data
-directory, and can ask for terminal input through `CredentialInput`.
+require `ProviderEnvironment`, which holds the application name, the data
+directory, and an optional `readSecret` for keys the owner keeps in 1Password,
+and can ask for terminal input through `CredentialInput`.
 
 Provider IDs are bounded, path-safe strings, not an enumeration. The first entry
 in `apps/cli/src/providers.ts` is the default. Unknown IDs fail before any

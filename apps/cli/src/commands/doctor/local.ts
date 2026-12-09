@@ -22,8 +22,24 @@ export const fileInfo = (path: string) =>
     throw cause;
   });
 
-export const inspectAuthentication = (directory: string, provider: ProviderRegistration) =>
+const fromSecret = (id: string, name: string, subject: string) =>
+  finding(
+    id,
+    "ok",
+    "local",
+    `${subject} comes from the 1Password secret ${name}. Doctor has not contacted 1Password. An environment key still overrides it.`,
+  );
+
+export const inspectAuthentication = (
+  directory: string,
+  provider: ProviderRegistration,
+  secret: string | null = null,
+) =>
   Effect.gen(function* () {
+    if (secret !== null) {
+      return fromSecret("authentication", secret, `The ${provider.name} API key`);
+    }
+
     if (provider.inspectSaved === undefined) {
       return finding(
         "authentication",
@@ -67,7 +83,11 @@ export const inspectAuthentication = (directory: string, provider: ProviderRegis
     );
   });
 
-export const inspectCommandReview = (directory: string, settings: CommandReviewSettings) =>
+export const inspectCommandReview = (
+  directory: string,
+  settings: CommandReviewSettings,
+  secret: string | null = null,
+) =>
   Effect.gen(function* () {
     if (settings.provider !== "jev") {
       return finding(
@@ -76,6 +96,10 @@ export const inspectCommandReview = (directory: string, settings: CommandReviewS
         "local",
         "Bash commands are reviewed by the active chat model.",
       );
+    }
+
+    if (secret !== null) {
+      return fromSecret("command-review", secret, `The Jev API key for ${settings.jev.model}`);
     }
 
     const saved = yield* jevReviewer.inspectSaved(directory);

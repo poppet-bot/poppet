@@ -12,4 +12,5 @@ export const fixedSecrets = (values: Readonly<Record<string, string>> = {}) =>
         ? Effect.fail(new SecretError({ message: `${name} is not listed in secrets.names.` }))
         : Effect.succeed(Redacted.make(value));
     },
+    readApiKey: () => Effect.succeed(null),
   });

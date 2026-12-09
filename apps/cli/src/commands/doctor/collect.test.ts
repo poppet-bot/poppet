@@ -437,7 +437,7 @@ describe("doctor", () => {
   test("when secrets are configured, reports a missing op, a missing token, and a saved token without leaking it", async () => {
     const directory = await fixture();
 
-    const configureSecrets = (executable: string) =>
+    const configureSecrets = (executable: string, apiKeys?: Record<string, string>) =>
       writeFile(
         join(directory, "config.json"),
         JSON.stringify({
@@ -445,6 +445,7 @@ describe("doctor", () => {
           secrets: {
             onePassword: { environment: "6ijsqfxvdxlwjcpsx7yrzs3tka", executable },
             names: ["GITHUB_TOKEN"],
+            apiKeys,
           },
         }),
         { mode: 0o600 },
@@ -479,6 +480,14 @@ describe("doctor", () => {
       const present = await Effect.runPromise(collect(directory));
       expect(check(present, "secrets")).toMatchObject({ status: "ok", source: "saved" });
       expect(JSON.stringify(present) + renderDoctor(present)).not.toContain("ops_secret_doctor");
+      expect(check(present, "authentication")).toMatchObject({ status: "warning" });
+
+      await configureSecrets(process.execPath, { openrouter: "GITHUB_TOKEN" });
+      expect(check(await Effect.runPromise(collect(directory)), "authentication")).toMatchObject({
+        status: "ok",
+        message:
+          "The OpenRouter API key comes from the 1Password secret GITHUB_TOKEN. Doctor has not contacted 1Password. An environment key still overrides it.",
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

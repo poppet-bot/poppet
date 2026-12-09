@@ -20,7 +20,9 @@ See [reviewers](../reviewers.md) for the shared `CommandReviewer` contract and
     `"jev-latest"`.
 - Credentials:
   - `POPPET_JEV_API_KEY` overrides `auth/jev.json` (an empty or whitespace
-    value fails instead of falling back).
+    value fails instead of falling back). A `jev` entry in `secrets.apiKeys`
+    comes after the environment and before the saved file. See
+    [secrets](../secrets.md#api-keys).
   - `poppet review jev login` saves a redacted key to `auth/jev.json` (`0600` in
     `0700` `auth/`) using masked terminal input.
   - `poppet review jev status` reports connection state and source without

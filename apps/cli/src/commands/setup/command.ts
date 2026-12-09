@@ -304,7 +304,7 @@ export const runSetup = (
       Effect.fail(new UsageError({ message: "Setup cancelled." })),
     ),
     Effect.onError(() => Console.error("Setup stopped. Completed steps above remain saved.")),
-    Effect.provide(context.runtime.config),
+    Effect.provide([context.runtime.config, context.runtime.secrets]),
   );
 
 const interactive = (context: CLIContext, only: SetupSection | null) =>
