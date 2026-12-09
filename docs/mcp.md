@@ -35,6 +35,8 @@ validates it:
 - Secrets come only from references. `{ "env": "NAME" }` reads one environment
   variable. `{ "credential": "name" }` reads the protected file
   `auth/name.json`, which must be a `0600` regular file in a `0700` directory.
+  `{ "secret": "NAME" }` reads one entry from the 1Password Environment, and
+  `NAME` must be listed in `secrets.names`. See [secrets](secrets.md).
   A missing reference makes that server unavailable.
 
 Stdio servers start with an argument array and no shell. A relative `cwd`
@@ -43,7 +45,8 @@ The child gets the SDK's standard environment (`HOME`, `PATH`, `USER`, `LOGNAME`
 `SHELL`, and `TERM` on macOS) plus only the named references. The worker suppresses
 server stderr and does not log raw protocol failures, which may hold credentials.
 The macOS LaunchAgent saves only the data directory, so an installed worker can
-use credential references but not shell variables.
+use credential and secret references but not shell variables. Credential and
+secret values are redacted from results. Plain `env` values are not.
 
 HTTP URLs use `https:`. Plain `http:` is allowed only for `localhost`,
 `127.0.0.1`, and `[::1]`. URLs cannot hold userinfo or a fragment. Each header is
@@ -144,7 +147,7 @@ the browser with PKCE and a resource indicator. It uses the shared
 [`@poppet/sign-in`](providers/openai-chatgpt.md#sign-in) callback, so
 `--no-browser`, pasted callbacks, and SSH forwarding work as they do for ChatGPT.
 
-- `oauth` takes optional `clientId`, `clientSecret` as a credential reference,
+- `oauth` takes optional `clientId`, `clientSecret` as a credential or secret reference,
   `scopes`, `callbackPort` (1024 to 65535), and `resourceMetadataUrl`.
 - An OAuth entry cannot also set an `Authorization` header. Other headers go to
   the MCP endpoint only.

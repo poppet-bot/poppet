@@ -14,6 +14,7 @@ import { ApiKeyStore } from "@poppet/credentials";
 import { makeRecordStore, RecordStoreError } from "@poppet/credentials/records";
 import { timeoutSeconds } from "@poppet/io";
 import { ProviderEnvironment } from "@poppet/provider";
+import { SecretStore } from "@poppet/secrets";
 import { authorizeInBrowser, startCallback } from "@poppet/sign-in";
 import type { BrowserOptions, SignInError } from "@poppet/sign-in";
 import { Context, Data, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -264,6 +265,16 @@ const clientSecret = (config: MCPOAuthServer) =>
 
     if (reference === undefined) {
       return undefined;
+    }
+
+    if ("secret" in reference) {
+      const value = yield* SecretStore.use((store) => store.read(reference.secret)).pipe(
+        Effect.mapError(
+          (error) => new MCPSignInError({ message: `MCP ${config.id}: ${error.message}` }),
+        ),
+      );
+
+      return Redacted.value(value);
     }
 
     const key = yield* ApiKeyStore.use((store) => store.read(reference.credential)).pipe(

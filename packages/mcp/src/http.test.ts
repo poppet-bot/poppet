@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 
 import type { MCPHTTPServer } from "#src/config";
 import { MCP, makeMCPLive } from "#src/service";
+import { fixedSecrets } from "#src/test/secrets";
 import { NoSignInsLive } from "#src/test/sign-ins";
 
 const Request = Schema.Struct({
@@ -175,6 +176,7 @@ const layer = (
   return makeMCPLive(16_384).pipe(
     Layer.provide([
       NoSignInsLive,
+      fixedSecrets({ REMOTE_TOKEN: "vault-mcp-secret" }),
       Layer.succeed(ApiKeyStore, {
         read: (name) => {
           expect(name).toBe("remote");
@@ -201,9 +203,13 @@ const call = (name = "read") =>
   });
 
 describe("MCP over HTTP", () => {
-  test.each(["json", "sse"] as const)(
-    "when a server answers with %s, sends selected headers in its session, redacts them, and ends the session",
-    async (mode) => {
+  test.each([
+    ["json", "credential", { credential: "remote" }, "saved-mcp-secret"],
+    ["sse", "credential", { credential: "remote" }, "saved-mcp-secret"],
+    ["json", "secret", { secret: "REMOTE_TOKEN" }, "vault-mcp-secret"],
+  ] as const)(
+    "when a server answers with %s and the token is a %s reference, sends selected headers in its session, redacts them, and ends the session",
+    async (mode, _, reference, token) => {
       const previous = process.env.POPPET_MCP_SELECTED;
       process.env.POPPET_MCP_SELECTED = "selected-mcp-secret";
       const server = serve(mode);
@@ -229,7 +235,7 @@ describe("MCP over HTTP", () => {
           }).pipe(
             Effect.provide(
               layer(server.url, {
-                Authorization: { credential: "remote", prefix: "Bearer " },
+                Authorization: { ...reference, prefix: "Bearer " },
                 "X-Selected": { env: "POPPET_MCP_SELECTED" },
               }),
             ),
@@ -243,9 +249,7 @@ describe("MCP over HTTP", () => {
           "tools/list",
           "tools/call",
         ]);
-        expect(posts.every((event) => event.authorization === "Bearer saved-mcp-secret")).toBe(
-          true,
-        );
+        expect(posts.every((event) => event.authorization === `Bearer ${token}`)).toBe(true);
         expect(posts.slice(1).every((event) => event.session === "session-1")).toBe(true);
         expect(server.events.at(-1)).toMatchObject({ http: "DELETE", session: "session-1" });
       } finally {

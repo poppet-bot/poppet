@@ -307,4 +307,47 @@ describe("loadConfigSource", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  test.each([
+    ["listed", ["GITHUB_TOKEN"], true],
+    ["not listed", ["OTHER"], false],
+    ["used without a secrets section", null, false],
+  ] as const)(
+    "when an MCP secret reference is %s, loading succeeds only for listed names",
+    async (_, names, loads) => {
+      const directory = await mkdtemp(join(tmpdir(), "poppet-config-secret-references-"));
+
+      try {
+        await writeFile(
+          join(directory, "config.json"),
+          JSON.stringify({
+            mcpServers: [
+              {
+                id: "github",
+                enabled: true,
+                command: "github-mcp",
+                args: [],
+                tools: ["read"],
+                environment: { GITHUB_TOKEN: { secret: "GITHUB_TOKEN" } },
+              },
+            ],
+            secrets:
+              names === null
+                ? undefined
+                : { onePassword: { environment: "6ijsqfxvdxlwjcpsx7yrzs3tka" }, names },
+          }),
+        );
+        const loading = Effect.runPromise(load({ POPPET_DATA_DIR: directory }));
+
+        if (loads) {
+          await expect(loading).resolves.toBeDefined();
+        } else {
+          await expect(loading).rejects.toThrow(
+            "Every MCP secret reference must name an entry in secrets.names.",
+          );
+        }
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });

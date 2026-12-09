@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { ApiKeyStore } from "@poppet/credentials";
 import { ProviderEnvironment } from "@poppet/provider";
+import type { SecretStore } from "@poppet/secrets";
 import { ConfigProvider, Console, Effect, Layer, Redacted } from "effect";
 
 import type { MCPHTTPServer } from "#src/config";
@@ -20,6 +21,7 @@ import type { MCPOAuthServer } from "#src/oauth/oauth";
 import { MCP, makeMCPLive } from "#src/service";
 import { serveOAuth } from "#src/test/oauth-server";
 import type { OAuthFixtureOptions } from "#src/test/oauth-server";
+import { fixedSecrets } from "#src/test/secrets";
 
 const quiet = Effect.provideService(Console.Console, {
   ...console,
@@ -47,8 +49,9 @@ const harness = async (options: OAuthFixtureOptions = {}, duplicateIssuer = fals
     ),
   );
 
-  const services = Layer.merge(
+  const services = Layer.mergeAll(
     signIns,
+    fixedSecrets({ OAUTH_CLIENT_SECRET: "vault-oauth-secret" }),
     Layer.succeed(ApiKeyStore, {
       read: () => Effect.die("Unexpected credential read"),
       write: () => Effect.die("Unexpected credential write"),
@@ -91,7 +94,7 @@ const harness = async (options: OAuthFixtureOptions = {}, duplicateIssuer = fals
     config,
     opened,
     mcp,
-    run: <A, E>(program: Effect.Effect<A, E, MCPSignIns | ApiKeyStore>) =>
+    run: <A, E>(program: Effect.Effect<A, E, MCPSignIns | ApiKeyStore | SecretStore>) =>
       Effect.runPromise(program.pipe(Effect.provide(services), quiet)),
     signIn: login,
     login: (configured = config) =>
@@ -567,41 +570,47 @@ describe("MCP OAuth", () => {
     }
   });
 
-  test("when OAuth tokens rotate with a client secret, retains client_secret, refresh_token, and prior access tokens in secrets()", async () => {
-    const state = await harness({ tokenUses: 1 });
+  test.each([
+    ["credential", { credential: "oauth-client-secret" }, "oauth-secret-value"],
+    ["secret", { secret: "OAUTH_CLIENT_SECRET" }, "vault-oauth-secret"],
+  ] as const)(
+    "when OAuth tokens rotate with a client secret from a %s reference, retains client_secret, refresh_token, and prior access tokens in secrets()",
+    async (_, clientSecret, secretValue) => {
+      const state = await harness({ tokenUses: 1 });
 
-    try {
-      await state.login();
+      try {
+        await state.login();
 
-      const withSecret: MCPOAuthServer = {
-        ...state.config,
-        oauth: { clientSecret: { credential: "oauth-client-secret" } },
-      };
+        const withSecret: MCPOAuthServer = {
+          ...state.config,
+          oauth: { clientSecret },
+        };
 
-      const auth = await state.run(
-        runtimeAuthorization(withSecret, Date.now).pipe(
-          Effect.provideService(ApiKeyStore, {
-            read: () => Effect.succeed(Redacted.make("oauth-secret-value")),
-            write: () => Effect.die("Unexpected write"),
-            remove: () => Effect.die("Unexpected remove"),
-          }),
-        ),
-      );
+        const auth = await state.run(
+          runtimeAuthorization(withSecret, Date.now).pipe(
+            Effect.provideService(ApiKeyStore, {
+              read: () => Effect.succeed(Redacted.make("oauth-secret-value")),
+              write: () => Effect.die("Unexpected write"),
+              remove: () => Effect.die("Unexpected remove"),
+            }),
+          ),
+        );
 
-      const firstToken = auth.token();
-      expect(auth.secrets()).toContain("oauth-secret-value");
-      expect(auth.secrets()).toContain(firstToken);
-      expect(auth.secrets().some((value) => value.startsWith("refresh-"))).toBe(true);
+        const firstToken = auth.token();
+        expect(auth.secrets()).toContain(secretValue);
+        expect(auth.secrets()).toContain(firstToken);
+        expect(auth.secrets().some((value) => value.startsWith("refresh-"))).toBe(true);
 
-      await auth.refresh(firstToken, new Response(null, { status: 401 }));
+        await auth.refresh(firstToken, new Response(null, { status: 401 }));
 
-      const secondToken = auth.token();
-      expect(secondToken).not.toBe(firstToken);
-      expect(auth.secrets()).toContain("oauth-secret-value");
-      expect(auth.secrets()).toContain(firstToken);
-      expect(auth.secrets()).toContain(secondToken);
-    } finally {
-      await state.close();
-    }
-  });
+        const secondToken = auth.token();
+        expect(secondToken).not.toBe(firstToken);
+        expect(auth.secrets()).toContain(secretValue);
+        expect(auth.secrets()).toContain(firstToken);
+        expect(auth.secrets()).toContain(secondToken);
+      } finally {
+        await state.close();
+      }
+    },
+  );
 });

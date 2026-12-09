@@ -13,6 +13,7 @@ const Names = Schema.Array(Text).check(Schema.isMaxLength(128));
 const Reference = Schema.Union([
   Schema.Struct({ env: Variable }),
   Schema.Struct({ credential: Id }),
+  Schema.Struct({ secret: Variable }),
 ]);
 
 export type MCPReference = typeof Reference.Type;
@@ -39,6 +40,7 @@ const HeaderPrefix = Schema.String.check(Schema.isMaxLength(64), Schema.isPatter
 const HeaderReference = Schema.Union([
   Schema.Struct({ env: Variable, prefix: Schema.optionalKey(HeaderPrefix) }),
   Schema.Struct({ credential: Id, prefix: Schema.optionalKey(HeaderPrefix) }),
+  Schema.Struct({ secret: Variable, prefix: Schema.optionalKey(HeaderPrefix) }),
 ]);
 
 const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -87,7 +89,9 @@ const Scope = Schema.String.check(Schema.isPattern(/^[!#-[\]-~]{1,256}$/));
 const OAuth = Schema.Struct({
   resourceMetadataUrl: Schema.optionalKey(Endpoint),
   clientId: Schema.optionalKey(Text),
-  clientSecret: Schema.optionalKey(Schema.Struct({ credential: Id })),
+  clientSecret: Schema.optionalKey(
+    Schema.Union([Schema.Struct({ credential: Id }), Schema.Struct({ secret: Variable })]),
+  ),
   scopes: Schema.optionalKey(Schema.Array(Scope).check(Schema.isMaxLength(32))),
   callbackPort: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65_535 })),
@@ -112,6 +116,21 @@ export type MCPHTTPServer = typeof MCPHTTPServer.Type;
 export type MCPStdioServer = typeof MCPStdioServer.Type;
 
 export const isHTTPServer = (server: MCPServer): server is MCPHTTPServer => "url" in server;
+
+/** The `secrets.names` entries that MCP servers reference. */
+export const mcpSecretNames = (servers: ReadonlyArray<MCPServer>) =>
+  servers.flatMap((server) => {
+    const references: ReadonlyArray<
+      MCPReference | typeof HeaderReference.Type | NonNullable<MCPOAuth["clientSecret"]>
+    > = isHTTPServer(server)
+      ? [
+          ...Object.values(server.headers ?? {}),
+          ...(server.oauth?.clientSecret === undefined ? [] : [server.oauth.clientSecret]),
+        ]
+      : Object.values(server.environment ?? {});
+
+    return references.flatMap((reference) => ("secret" in reference ? [reference.secret] : []));
+  });
 
 export const MCPServers = Schema.Array(MCPServer).check(
   Schema.isMaxLength(8),
@@ -186,7 +205,7 @@ export const mcpServers = Config.String("mcpServers").pipe(
       new Config.ConfigError(
         new ConfigProvider.SourceError({
           message:
-            "Invalid mcpServers in config.json. Use unique enabled server entries with either a command or an https url, named environment/credential/header references, OAuth without an Authorization header, reviewedTools and read-only scheduledTools as disjoint subsets of tools, and scheduledReviewedTools contained in reviewedTools. See docs/mcp.md.",
+            "Invalid mcpServers in config.json. Use unique enabled server entries with either a command or an https url, named environment, credential, or secret references, OAuth without an Authorization header, reviewedTools and read-only scheduledTools as disjoint subsets of tools, and scheduledReviewedTools contained in reviewedTools. See docs/mcp.md.",
         }),
       ),
   ),

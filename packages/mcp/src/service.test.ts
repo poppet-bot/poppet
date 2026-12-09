@@ -11,6 +11,7 @@ import { TestClock } from "effect/testing";
 
 import type { MCPStdioServer } from "#src/config";
 import { MCP, makeMCPLive } from "#src/service";
+import { fixedSecrets } from "#src/test/secrets";
 import { NoSignInsLive } from "#src/test/sign-ins";
 
 const fixture = async (
@@ -46,6 +47,7 @@ const fixture = async (
   const layer = makeMCPLive(1024).pipe(
     Layer.provide([
       NoSignInsLive,
+      fixedSecrets({ VAULT_SECRET: "vault-mcp-secret" }),
       Layer.succeed(ApiKeyStore, {
         read: () => Effect.succeed(Redacted.make("saved-mcp-secret")),
         write: () => Effect.die("Unexpected credential write"),
@@ -595,6 +597,7 @@ describe("MCP", () => {
     const layer = makeMCPLive(16_384).pipe(
       Layer.provide([
         NoSignInsLive,
+        fixedSecrets({ VAULT_SECRET: "vault-mcp-secret" }),
         Layer.succeed(ApiKeyStore, {
           read: (name) => {
             expect(name).toBe("mcp-fixture");
@@ -656,6 +659,52 @@ describe("MCP", () => {
         }
       }
 
+      await state.close();
+    }
+  });
+
+  test("when an environment value is a secret reference, passes the secret's value and redacts it from results", async () => {
+    const state = await fixture("normal", ["read"], [], {
+      SAVED_SECRET: { secret: "VAULT_SECRET" },
+    });
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const tool = (yield* (yield* MCP).snapshot(false))[0]!;
+
+          const result = yield* tool
+            .prepare('{"input":"{}"}')
+            .pipe(Effect.flatMap((call) => call.execute));
+
+          expect(result).toContain("[REDACTED]");
+          expect(result).not.toContain("vault-mcp-secret");
+        }),
+      );
+
+      expect((await state.events())[0]!.environment).toMatchObject({
+        SAVED_SECRET: "vault-mcp-secret",
+      });
+    } finally {
+      await state.close();
+    }
+  });
+
+  test("when a secret reference cannot be read, marks the server unavailable with the secret error", async () => {
+    const state = await fixture("normal", ["read"], [], { SAVED_SECRET: { secret: "ABSENT" } });
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          expect(yield* (yield* MCP).snapshot(false)).toEqual([]);
+          expect((yield* (yield* MCP).status)[0]).toMatchObject({
+            state: "unavailable",
+            diagnostic:
+              "MCP fixture: ABSENT is not listed in secrets.names. Poppet retries on a later request.",
+          });
+        }),
+      );
+    } finally {
       await state.close();
     }
   });

@@ -7,6 +7,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { ApiKeyStore } from "@poppet/credentials";
 import { limit, readableSize, timeoutSeconds } from "@poppet/io";
+import { SecretStore } from "@poppet/secrets";
 import { Data, Effect, MutableRef, Redacted, Ref } from "effect";
 
 import { isHTTPServer } from "#src/config";
@@ -148,25 +149,35 @@ export const invalidateConnection = <ToolEntry>(
   return closeConnection(connection);
 };
 
+export interface ReferenceStores {
+  readonly credentials: ApiKeyStore["Service"];
+  readonly secrets: SecretStore["Service"];
+}
+
 const resolveReference = (
   config: MCPServer,
   reference: MCPReference,
-  credentials: ApiKeyStore["Service"],
+  stores: ReferenceStores,
   invalid: (value: string) => boolean,
 ) =>
   Effect.gen(function* () {
     const value =
       "env" in reference
         ? process.env[reference.env]
-        : yield* credentials.read(reference.credential).pipe(
-            Effect.map((key) => (key === null ? undefined : Redacted.value(key))),
-            Effect.mapError(() => failed(`MCP ${config.id}: cannot read selected credential.`)),
-          );
+        : "credential" in reference
+          ? yield* stores.credentials.read(reference.credential).pipe(
+              Effect.map((key) => (key === null ? undefined : Redacted.value(key))),
+              Effect.mapError(() => failed(`MCP ${config.id}: cannot read selected credential.`)),
+            )
+          : yield* stores.secrets.read(reference.secret).pipe(
+              Effect.map(Redacted.value),
+              Effect.mapError((error) => failed(`MCP ${config.id}: ${error.message}`)),
+            );
 
     if (value === undefined || value.length > 8192 || invalid(value)) {
       return yield* Effect.fail(
         failed(
-          `MCP ${config.id}: a selected environment, credential or header reference is missing or invalid.`,
+          `MCP ${config.id}: a selected environment, credential, secret or header reference is missing or invalid.`,
         ),
       );
     }
@@ -174,7 +185,7 @@ const resolveReference = (
     return value;
   });
 
-const resolveReferences = (config: MCPServer, credentials: ApiKeyStore["Service"]) =>
+const resolveReferences = (config: MCPServer, stores: ReferenceStores) =>
   Effect.gen(function* () {
     const values: Record<string, string> = {};
     const secrets: Array<string> = [];
@@ -184,7 +195,7 @@ const resolveReferences = (config: MCPServer, credentials: ApiKeyStore["Service"
         const value = yield* resolveReference(
           config,
           reference,
-          credentials,
+          stores,
           (text) => text.length === 0 || !/^[\u0020-\u007E]*$/.test(text),
         );
 
@@ -193,13 +204,13 @@ const resolveReferences = (config: MCPServer, credentials: ApiKeyStore["Service"
       }
     } else {
       for (const [name, reference] of Object.entries(config.environment ?? {})) {
-        const value = yield* resolveReference(config, reference, credentials, (text) =>
+        const value = yield* resolveReference(config, reference, stores, (text) =>
           text.includes("\0"),
         );
 
         values[name] = value;
 
-        if ("credential" in reference) {
+        if (!("env" in reference)) {
           secrets.push(value);
         }
       }
@@ -308,13 +319,13 @@ export const openConnectionResources = (
 export const hydrateConnection = (
   config: MCPServer,
   resources: ConnectionResources,
-  credentials: ApiKeyStore["Service"],
+  stores: ReferenceStores,
   signIns: MCPSignIns["Service"],
   now: () => number,
   onLoginRequired?: () => void,
 ) =>
   Effect.gen(function* () {
-    const { values, secrets } = yield* resolveReferences(config, credentials);
+    const { values, secrets } = yield* resolveReferences(config, stores);
     Object.assign(resources.references, values);
 
     const oauth = isHTTPServer(config) && isOAuthServer(config) ? config : null;
@@ -322,7 +333,8 @@ export const hydrateConnection = (
     if (oauth !== null) {
       resources.authorization.current = yield* runtimeAuthorization(oauth, now).pipe(
         Effect.provideService(MCPSignIns, signIns),
-        Effect.provideService(ApiKeyStore, credentials),
+        Effect.provideService(ApiKeyStore, stores.credentials),
+        Effect.provideService(SecretStore, stores.secrets),
         Effect.catchTag("MCPLoginRequired", (error) => {
           onLoginRequired?.();
 
