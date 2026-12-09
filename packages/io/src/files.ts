@@ -209,44 +209,52 @@ export const readProtectedFile = async (
     onTooLarge = () => new Error("Protected file is too large"),
   } = options;
 
-  const handle = await openNoFollow(path);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const handle = await openNoFollow(path);
 
-  if (handle === null) {
-    return null;
+    if (handle === null) {
+      return null;
+    }
+
+    try {
+      const info = await handle.stat();
+
+      if (info.isFile() && info.nlink === 0 && info.uid === process.getuid?.() && attempt < 4) {
+        continue;
+      }
+
+      if (!isOwnedProtectedFile(info, { ownerWriteOnly, privateOnly })) {
+        throw new Error("Expected a private regular file owned by the current user.");
+      }
+
+      if (info.size > maxBytes) {
+        throw onTooLarge();
+      }
+
+      if (makePrivate) {
+        await handle.chmod(0o600);
+      }
+
+      const bytes =
+        maxBytes === Infinity
+          ? await handle.readFile()
+          : await readFileBounded(handle, maxBytes, onTooLarge);
+
+      const text = strictUtf8
+        ? new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+        : bytes.toString("utf8");
+
+      if (disallowNul && text.includes("\0")) {
+        throw new Error("Protected file must be UTF-8 text.");
+      }
+
+      return text;
+    } finally {
+      await handle.close();
+    }
   }
 
-  try {
-    const info = await handle.stat();
-
-    if (!isOwnedProtectedFile(info, { ownerWriteOnly, privateOnly })) {
-      throw new Error("Expected a private regular file owned by the current user.");
-    }
-
-    if (info.size > maxBytes) {
-      throw onTooLarge();
-    }
-
-    if (makePrivate) {
-      await handle.chmod(0o600);
-    }
-
-    const bytes =
-      maxBytes === Infinity
-        ? await handle.readFile()
-        : await readFileBounded(handle, maxBytes, onTooLarge);
-
-    const text = strictUtf8
-      ? new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-      : bytes.toString("utf8");
-
-    if (disallowNul && text.includes("\0")) {
-      throw new Error("Protected file must be UTF-8 text.");
-    }
-
-    return text;
-  } finally {
-    await handle.close();
-  }
+  throw new Error("Expected a private regular file owned by the current user.");
 };
 
 export const writeFileAtomic = async (path: string, contents: string): Promise<void> => {

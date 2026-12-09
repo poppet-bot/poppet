@@ -208,6 +208,31 @@ describe("files.ts", () => {
     expect(await readdir(directory)).toEqual(["settings.json"]);
   });
 
+  test("when a protected file is atomically replaced during a read, retries instead of rejecting the unlinked inode", async () => {
+    const path = join(directory, "settings.json");
+    await writeFileAtomic(path, "v0");
+
+    let writing = true;
+
+    const writer = (async () => {
+      for (let index = 1; index <= 40; index++) {
+        await writeFileAtomic(path, `v${index}`);
+      }
+
+      writing = false;
+    })();
+
+    const reader = (async () => {
+      while (writing) {
+        const value = await readProtectedFile(path, { privateOnly: true });
+        expect(value).toMatch(/^v\d+$/);
+      }
+    })();
+
+    await Promise.all([writer, reader]);
+    expect(await readProtectedFile(path, { privateOnly: true })).toBe("v40");
+  });
+
   test("when the rename fails, removes the temporary file", async () => {
     const path = join(directory, "settings");
     await mkdir(join(path, "child"), { recursive: true });
