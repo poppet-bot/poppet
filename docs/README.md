@@ -63,5 +63,7 @@ when behaviour changes, and the website page when users would notice.
   configuration, and adding a reviewer.
 - [Jev](reviewers/jev.md): TypeSafe AI System One `noul` probes, probability
   thresholds, and protected Jev credentials.
+- [Gemini](reviewers/gemini.md): Gemini Decisions API `noul` probes, probability
+  thresholds, and protected Gemini credentials.
 
 Planned work is tracked in [GitHub issues](https://github.com/poppet-bot/poppet/issues).

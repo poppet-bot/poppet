@@ -306,6 +306,9 @@ packages/
       service.ts            Gemini catalog, capabilities, and key configuration
       protocol.ts           Native streaming, thought-signature continuation, and error rules
   provider-fake/            @poppet/provider-fake, test-only scripted Provider layer and request recorder
+  reviewer-gemini/          @poppet/reviewer-gemini
+    src/gemini-review.ts    Gemini Decisions Bash command reviewer, noul risk probes, thresholds, and live layer
+    src/credentials.ts      Protected Gemini API key helpers and doctor inspection
   reviewer-jev/             @poppet/reviewer-jev
     src/jev-review.ts       Jev System One Bash command reviewer, noul risk probes, thresholds, and live layer
     src/credentials.ts      Protected Jev API key helpers and doctor inspection
