@@ -450,6 +450,18 @@ export const makeTaskStore = (sql: SqlClient.SqlClient, catchUpMs = 0) => {
       }),
     );
 
+  // Scheduled runs parked on an approval whose occurrence no longer waits for them.
+  const abandonedRuns = () =>
+    sql<{ readonly runId: string }>`SELECT DISTINCT a.run_id FROM approvals AS a
+      JOIN runs AS r ON r.id = a.run_id
+      JOIN tool_calls AS c ON c.run_id = a.run_id AND c.call_id = a.call_id
+      WHERE r.status = 'running' AND json_extract(a.requester, '$.surface') = 'scheduled'
+        AND (a.state = 'pending' OR (a.state IN ('approved', 'denied') AND c.status = 'pending'))
+        AND NOT EXISTS (SELECT 1 FROM job_occurrences AS o
+          WHERE o.run_id = a.run_id AND o.status = 'running')`.pipe(
+      Effect.map((rows) => rows.map((row) => row.runId)),
+    );
+
   const link = (id: string, sessionId: string, runId: string | null) =>
     sql`UPDATE job_occurrences SET session_id = ${sessionId}, run_id = ${runId} WHERE id = ${id}`;
 
@@ -706,6 +718,7 @@ export const makeTaskStore = (sql: SqlClient.SqlClient, catchUpMs = 0) => {
     cancel: operation(cancel),
     retry: operation(retry),
     running: operation(running),
+    abandonedRuns: operation(abandonedRuns),
     claim: operation(claim),
     link: operation(link),
     finish: operation(finish),

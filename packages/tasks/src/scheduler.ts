@@ -201,7 +201,12 @@ export const executeOccurrence = (
       Effect.catchTags({ AgentError: saveFailure, ProviderError: saveFailure }),
       Effect.onExit((exit) =>
         Effect.gen(function* () {
-          if (Exit.isSuccess(exit) && modelFailure === null && parked !== null) {
+          // A parked run outlives the fiber, so its occurrence keeps waiting even on interruption.
+          if (
+            (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) &&
+            modelFailure === null &&
+            parked !== null
+          ) {
             yield* log("task occurrence waiting for approval", {
               ...occurrenceFields(item, job.name),
               approval: parked.id,
@@ -370,6 +375,8 @@ export const makeTaskWorker = Effect.gen(function* () {
           yield* repo.finish(item.id, "interrupted", run.failureReason ?? "owner-stopped", now);
         }
       }
+
+      yield* Effect.forEach(yield* repo.abandonedRuns(), endWaitingRun);
 
       return ready;
     });

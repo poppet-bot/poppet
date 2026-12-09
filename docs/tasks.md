@@ -89,6 +89,13 @@ completed occurrence for the provider clears its hold. A temporary or rate-limit
 failure holds it for 30 seconds, doubling up to five minutes. `worker status`
 shows the holds. Nothing retries a failed occurrence by itself.
 
+A run that parks for approval keeps its occurrence `running`, even when the
+worker stops before the run's fiber exits. Each worker tick ends a scheduled run
+that waits for approval, or was approved but not resumed, when no running
+occurrence points at it. This settles a run whose occurrence was cancelled by
+the CLI with no worker, or by a worker that stopped mid-cancel, so an approval
+given later never leaves it running.
+
 The task service recovers state when it is built under a new store owner, before
 agent or scheduler work starts. Recovery marks an occurrence whose run failed as
 failed with the run's reason, and completes one whose run completed. The
