@@ -103,7 +103,9 @@ executable needs uninstall and install. Each data directory gets its own service
 so they work when `config.json` is invalid. `worker restart` validates
 configuration before it stops the service. Control operations finish in an
 uninterruptible region, and each `launchctl` or `systemctl` call is killed after
-35 seconds. Any failed inspection keeps the installed configuration. Starting an
+35 seconds. Those commands receive a session allowlist from `childEnvironment`
+(`PATH`, `HOME`, the user-bus variables, and `LC_ALL=C` for `systemctl`) and do
+not inherit `POPPET_*` variables. Any failed inspection keeps the installed configuration. Starting an
 already loaded worker does not interrupt it.
 
 ### macOS
@@ -151,7 +153,8 @@ the old service definition. Saved data, credentials, and logs stay.
 ## Launcher and logs
 
 The launcher holds its own log ownership lock and starts `worker run` with
-piped stdout and stderr. A source install runs `worker-background.ts`, which
+piped stdout and stderr. The re-exec receives the session allowlist plus every
+`POPPET_*` variable, including `POPPET_DATA_DIR`, and no other parent variables. A source install runs `worker-background.ts`, which
 starts `main.ts`. A compiled install runs both processes from `poppet`. The launcher
 forwards SIGINT and SIGTERM, drains both streams, and exits with the child's
 code. It kills a child that has not exited after 25 seconds, inside the service

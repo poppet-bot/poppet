@@ -13,6 +13,7 @@ import {
 import { dirname, join } from "node:path";
 
 import {
+  childEnvironment,
   ensurePrivateDirectory,
   readProtectedFile,
   timeoutSeconds,
@@ -122,6 +123,7 @@ const defaultSmokeTest = (binaryPath: string): Effect.Effect<void, UpdateError> 
           stdin: "ignore",
           stdout: "ignore",
           stderr: "pipe",
+          env: childEnvironment([]),
           timeout: timeoutMs,
           killSignal: "SIGKILL",
         });

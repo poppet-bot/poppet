@@ -175,7 +175,10 @@ limits and timeouts, `poppet/require-fetch-redirect` requires an explicit
 `redirect` (`"error"` or `"manual"`) on outbound `fetch()` calls, and
 `poppet/no-effect-run-in-services` enforces the Effect process boundary.
 `poppet/use-shared-text` requires the shared helpers for surrogate-safe
-prefixes and approval text escaping. `poppet/require-test-condition` requires
+prefixes and approval text escaping. `poppet/require-explicit-spawn-env` requires
+`Bun.spawn`, `Bun.spawnSync`, and `child_process` `spawn` to pass `env` from
+`childEnvironment` in `@poppet/io` instead of inheriting or spreading
+`process.env`. `poppet/require-test-condition` requires
 test names to follow `when <condition>, <expected result>`.
 `poppet/no-fixed-test-wait` flags fixed sleeps in tests, including literal
 subprocess scripts passed to `--eval`. Await the fixture event. For state that

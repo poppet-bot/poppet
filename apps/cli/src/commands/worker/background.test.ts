@@ -10,6 +10,36 @@ import { workerLogBytes } from "#src/commands/worker/log";
 import { runLoggedWorker } from "#src/worker-background";
 
 describe("runLoggedWorker", () => {
+  test("when the parent environment holds other secrets, the child receives only POPPET variables", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-logged-env-"));
+    const previousPoppet = process.env.POPPET_BACKGROUND_PROBE;
+    const previousOther = process.env.NOT_POPPET_BACKGROUND_PROBE;
+
+    process.env.POPPET_BACKGROUND_PROBE = "keep-me";
+    process.env.NOT_POPPET_BACKGROUND_PROBE = "drop-me";
+
+    try {
+      const exitCode = await runLoggedWorker(
+        [
+          process.execPath,
+          "--eval",
+          'console.log(JSON.stringify({ poppet: process.env.POPPET_BACKGROUND_PROBE ?? "", other: process.env.NOT_POPPET_BACKGROUND_PROBE ?? "" }))',
+        ],
+        directory,
+      );
+
+      const content = await readFile(join(directory, "logs/worker.log"), "utf8");
+
+      expect(exitCode).toBe(0);
+      expect(content).toContain('"poppet":"keep-me"');
+      expect(content).not.toContain("drop-me");
+    } finally {
+      restore("POPPET_BACKGROUND_PROBE", previousPoppet);
+      restore("NOT_POPPET_BACKGROUND_PROBE", previousOther);
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test("when the child exits with a failure, drains both streams through rotation and returns its exit code", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-logged-child-"));
 
@@ -153,3 +183,11 @@ describe("runLoggedWorker", () => {
     }
   });
 });
+
+const restore = (name: string, value: string | undefined) => {
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
+};

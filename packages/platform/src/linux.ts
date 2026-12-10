@@ -1,7 +1,7 @@
 import { unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
-import { readProcessText } from "@poppet/io";
+import { childEnvironment, readProcessText } from "@poppet/io";
 import type { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
@@ -90,7 +90,18 @@ const runSystemctl: Systemctl = async (args, signal) => {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, LC_ALL: "C" },
+    env: childEnvironment(
+      [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_CONFIG_HOME",
+      ],
+      { LC_ALL: "C" },
+    ),
     timeout: 35_000,
     killSignal: "SIGKILL",
   });

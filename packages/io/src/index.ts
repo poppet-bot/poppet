@@ -40,4 +40,6 @@ export {
   TimeoutSettings,
 } from "#src/settings";
 
+export { childEnvironment, sessionEnvironmentNames } from "#src/environment";
+
 export { textPrefix, escapeDisplayText, secretRedactor } from "#src/text";

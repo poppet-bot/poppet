@@ -3,6 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import { AgentError, Bash, BashSecrets } from "@poppet/agent";
 import type { BashArguments, BashResult } from "@poppet/agent";
+import { childEnvironment, sessionEnvironmentNames } from "@poppet/io";
 import { SecretStore } from "@poppet/secrets";
 import { Effect, Layer } from "effect";
 
@@ -24,30 +25,12 @@ export const executeBash = (
       return;
     }
 
-    const environment = {
-      ...Object.fromEntries(
-        [
-          "HOME",
-          "PATH",
-          "USER",
-          "LOGNAME",
-          "SHELL",
-          "TERM",
-          "TMPDIR",
-          "LANG",
-          "LC_ALL",
-          "LC_CTYPE",
-        ].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
-      ),
-      ...secrets,
-    };
-
     const child = spawn(
       "/bin/bash",
       ["--noprofile", "--norc", "-o", "pipefail", "-c", request.command],
       {
         cwd: request.cwd,
-        env: environment,
+        env: childEnvironment(sessionEnvironmentNames, secrets),
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
       },
