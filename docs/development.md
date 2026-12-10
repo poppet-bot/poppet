@@ -188,6 +188,9 @@ that work is still queued, establish that it reached the queue.
 `poppet/use-test-app-config` requires tests to use `testAppConfig` in
 `tools/testing/app-config.ts` instead of hand-rolling
 `Layer.succeed(AppConfig, { ... })`.
+`poppet/use-quoted-process-detail` requires child-process stderr and stdout quoted
+in a message to go through `quotedProcessDetail` in `@poppet/io`, which redacts
+with `secretRedactor` and clips the first line with `textPrefix`.
 Vendored code and agent tooling are excluded from linting and formatting.
 
 ## Source layout

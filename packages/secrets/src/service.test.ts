@@ -180,7 +180,7 @@ describe("makeSecretStoreLive", () => {
 
     await expect(read).rejects.toMatchObject({
       message:
-        "The 1Password CLI could not read the Environment (exit 1): [ERROR] invalid token [redacted]",
+        "The 1Password CLI could not read the Environment (exit 1): [ERROR] invalid token [REDACTED]",
     });
     expect(await calls()).toHaveLength(2);
   });

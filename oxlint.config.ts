@@ -200,5 +200,10 @@ export default defineConfig({
         "poppet/no-effect-run-in-services": "off",
       },
     },
+    {
+      files: ["packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx"],
+      excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "packages/io/src/text.ts"],
+      rules: { "poppet/use-quoted-process-detail": "error" },
+    },
   ],
 });

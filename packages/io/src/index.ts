@@ -42,4 +42,4 @@ export {
 
 export { childEnvironment, sessionEnvironmentNames } from "#src/environment";
 
-export { textPrefix, escapeDisplayText, secretRedactor } from "#src/text";
+export { textPrefix, escapeDisplayText, secretRedactor, quotedProcessDetail } from "#src/text";
