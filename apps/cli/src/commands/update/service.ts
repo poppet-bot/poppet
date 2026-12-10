@@ -20,6 +20,7 @@ import {
   unlinkIfPresent,
   writeFileAtomic,
 } from "@poppet/io";
+import { quotedProcessDetail } from "@poppet/io";
 import { Effect, Schema } from "effect";
 
 import { UpdateError } from "#src/commands/update/errors";
@@ -132,9 +133,10 @@ const defaultSmokeTest = (binaryPath: string): Effect.Effect<void, UpdateError> 
 
         if (exitCode !== 0) {
           const stderr = await new Response(subprocess.stderr).text().catch(() => "");
+          const detail = quotedProcessDetail(stderr, []);
 
           throw new UpdateError({
-            message: `Downloaded binary failed verification (exit ${exitCode})${stderr.trim() ? `: ${stderr.trim()}` : "."}`,
+            message: `Downloaded binary failed verification (exit ${exitCode})${detail === "" ? "." : `: ${detail}`}`,
           });
         }
       },

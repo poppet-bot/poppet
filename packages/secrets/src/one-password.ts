@@ -1,4 +1,4 @@
-import { childEnvironment, readProcessText, timeout } from "@poppet/io";
+import { childEnvironment, quotedProcessDetail, readProcessText, timeout } from "@poppet/io";
 import { Data, Duration, Effect, Redacted, Schema } from "effect";
 
 export class SecretError extends Data.TaggedError("SecretError")<{
@@ -14,12 +14,6 @@ const EnvironmentSecrets = Schema.fromJsonString(
 const tooLarge = () => new Error("op output is too large");
 
 const failure = (message: string) => new SecretError({ message });
-
-const firstLine = (text: string, token: string) =>
-  (text.split("\n").find((line) => line.trim() !== "") ?? "")
-    .replaceAll(token, "[redacted]")
-    .trim()
-    .slice(0, 300);
 
 /**
  * Reads every secret in a 1Password Environment with `op environment secret list`.
@@ -87,7 +81,7 @@ export const readEnvironment = (options: {
     }
 
     if (run.code !== 0) {
-      const detail = firstLine(run.stderr, token);
+      const detail = quotedProcessDetail(run.stderr, [token]);
 
       return yield* Effect.fail(
         failure(

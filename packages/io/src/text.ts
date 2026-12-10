@@ -45,3 +45,14 @@ export const secretRedactor = (secrets: ReadonlyArray<string>) => {
 
   return (value: string) => (pattern === null ? value : value.replace(pattern, "[REDACTED]"));
 };
+
+const processDetailCharacters = 300;
+
+export const quotedProcessDetail = (text: string, secrets: ReadonlyArray<string>) => {
+  const line =
+    secretRedactor(secrets)(text)
+      .split("\n")
+      .find((entry) => entry.trim() !== "") ?? "";
+
+  return textPrefix(line.trim(), processDetailCharacters);
+};

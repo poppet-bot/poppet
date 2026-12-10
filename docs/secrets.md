@@ -114,8 +114,9 @@ The token never appears in arguments. Output is limited to 1 MiB and the run to
 
 The whole Environment is cached in memory for `timeouts.secretsCacheSeconds`,
 because service accounts have hourly and daily rate limits. A failed read is not
-cached. A failure message quotes the first line of `op`'s stderr, with the token
-replaced by `[redacted]`, and never includes values.
+cached. A failure message quotes the first line of `op`'s stderr through
+`quotedProcessDetail`, with secrets replaced by `[REDACTED]`, and never includes
+values.
 
 ## Commands
 
