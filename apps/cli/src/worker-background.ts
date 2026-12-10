@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { readConfigFile } from "@poppet/config";
 import { acquireOwnerLock } from "@poppet/credentials/lock";
+import { childEnvironment, sessionEnvironmentNames } from "@poppet/io";
 import { Effect } from "effect";
 
 import { openWorkerLog, prepareWorkerLogDirectory, workerLogBytes } from "#src/commands/worker/log";
@@ -59,6 +60,14 @@ export const runLoggedWorker = async (command: ReadonlyArray<string>, dataDirect
               stdin: "ignore",
               stdout: "pipe",
               stderr: "pipe",
+              env: childEnvironment([
+                ...sessionEnvironmentNames,
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+                "XDG_CACHE_HOME",
+                "XDG_RUNTIME_DIR",
+                ...Object.keys(process.env).filter((name) => name.startsWith("POPPET_")),
+              ]),
             });
 
             let writeError: unknown;

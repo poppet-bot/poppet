@@ -1,3 +1,4 @@
+import { childEnvironment } from "@poppet/io";
 import { Effect } from "effect";
 
 import { SignInError } from "#src/errors";
@@ -27,7 +28,26 @@ export const openBrowser = (url: string) =>
 
       const browser = yield* Effect.acquireRelease(
         Effect.try({
-          try: () => Bun.spawn(command, { stdout: "ignore", stderr: "ignore" }),
+          try: () =>
+            Bun.spawn(command, {
+              stdout: "ignore",
+              stderr: "ignore",
+              env: childEnvironment([
+                "PATH",
+                "HOME",
+                "USER",
+                "LOGNAME",
+                "DISPLAY",
+                "WAYLAND_DISPLAY",
+                "XDG_CURRENT_DESKTOP",
+                "XDG_SESSION_TYPE",
+                "DBUS_SESSION_BUS_ADDRESS",
+                "XDG_RUNTIME_DIR",
+                "LANG",
+                "LC_ALL",
+                "LC_CTYPE",
+              ]),
+            }),
           catch: browserError,
         }),
         (process) =>

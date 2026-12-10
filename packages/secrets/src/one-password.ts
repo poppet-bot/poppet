@@ -1,4 +1,4 @@
-import { readProcessText, timeout } from "@poppet/io";
+import { childEnvironment, readProcessText, timeout } from "@poppet/io";
 import { Data, Duration, Effect, Redacted, Schema } from "effect";
 
 export class SecretError extends Data.TaggedError("SecretError")<{
@@ -12,15 +12,6 @@ const EnvironmentSecrets = Schema.fromJsonString(
 );
 
 const tooLarge = () => new Error("op output is too large");
-
-const childEnvironment = (token: string) => ({
-  ...Object.fromEntries(
-    ["PATH", "HOME"].flatMap((name) =>
-      process.env[name] === undefined ? [] : [[name, process.env[name]]],
-    ),
-  ),
-  OP_SERVICE_ACCOUNT_TOKEN: token,
-});
 
 const failure = (message: string) => new SecretError({ message });
 
@@ -60,7 +51,7 @@ export const readEnvironment = (options: {
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",
-            env: childEnvironment(token),
+            env: childEnvironment(["PATH", "HOME"], { OP_SERVICE_ACCOUNT_TOKEN: token }),
             timeout: Duration.toMillis(deadline),
             killSignal: "SIGKILL",
           },

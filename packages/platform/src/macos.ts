@@ -1,6 +1,7 @@
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 
+import { childEnvironment } from "@poppet/io";
 import type { Effect } from "effect";
 
 import { WorkerError } from "#src/contract";
@@ -66,6 +67,7 @@ const runLaunchctl: Launchctl = async (args, signal) => {
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
+    env: childEnvironment(["PATH", "HOME", "USER", "LOGNAME", "TMPDIR"]),
     timeout: 35_000,
     killSignal: "SIGKILL",
     ...(signal && { signal }),
