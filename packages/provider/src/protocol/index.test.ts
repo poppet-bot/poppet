@@ -69,9 +69,14 @@ type Mode =
 
 const encode = (event: Schema.JsonObject) => `data: ${JSON.stringify(event)}\n\n`;
 
+const eventStream = (events: ReadonlyArray<Schema.JsonObject>) =>
+  new Response(events.map(encode).join("") + "data: [DONE]\n\n", {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+
 const fixture = (
   adapter: AdapterCase,
-  mode: Mode = "normal",
+  mode: Mode | Array<Schema.JsonObject> = "normal",
   httpStatus = 200,
   errorCode = "request_failed",
   images = false,
@@ -108,6 +113,10 @@ const fixture = (
         },
         { status: httpStatus, headers: { "x-request-id": "req_test" } },
       );
+    }
+
+    if (Array.isArray(mode)) {
+      return eventStream(mode);
     }
 
     const serialized = JSON.stringify(body);
@@ -328,9 +337,7 @@ const fixture = (
       return new Response(streamBody, { headers: { "Content-Type": "text/event-stream" } });
     }
 
-    return new Response(events.map(encode).join("") + "data: [DONE]\n\n", {
-      headers: { "Content-Type": "text/event-stream" },
-    });
+    return eventStream(events);
   };
 
   const description: ModelDescription = {
@@ -660,35 +667,7 @@ for (const adapter of cases) {
           },
         ];
 
-        const client = Effect.succeed(
-          new OpenAI({
-            apiKey: "test-secret",
-            baseURL: "https://provider.invalid/v1",
-            maxRetries: 0,
-            logLevel: "off",
-            fetch: async () =>
-              new Response(events.map(encode).join("") + "data: [DONE]\n\n", {
-                headers: { "Content-Type": "text/event-stream" },
-              }),
-          }),
-        );
-
-        const model = chatCompletionsModel(
-          {
-            provider: adapter.provider,
-            id: "test-model",
-            name: "Test model",
-            capabilities: {
-              tools: true,
-              images: false,
-              generationSettings: [],
-              contextWindow: null,
-              maxOutputTokens: null,
-            },
-          },
-          client,
-        );
-
+        const { model } = fixture(adapter, events);
         const completed = await Effect.runPromise(completeModel(model, toolRequest));
         expect(completed.finishReason).toBe("tool-calls");
         expect(completed.output).toEqual([
@@ -712,35 +691,7 @@ for (const adapter of cases) {
           { choices: [{ index: 0, finish_reason: "stop", delta: { refusal: "assist." } }] },
         ];
 
-        const client = Effect.succeed(
-          new OpenAI({
-            apiKey: "test-secret",
-            baseURL: "https://provider.invalid/v1",
-            maxRetries: 0,
-            logLevel: "off",
-            fetch: async () =>
-              new Response(events.map(encode).join("") + "data: [DONE]\n\n", {
-                headers: { "Content-Type": "text/event-stream" },
-              }),
-          }),
-        );
-
-        const model = chatCompletionsModel(
-          {
-            provider: adapter.provider,
-            id: "test-model",
-            name: "Test model",
-            capabilities: {
-              tools: true,
-              images: false,
-              generationSettings: [],
-              contextWindow: null,
-              maxOutputTokens: null,
-            },
-          },
-          client,
-        );
-
+        const { model } = fixture(adapter, events);
         const completed = await Effect.runPromise(completeModel(model, request));
         expect(completed.finishReason).toBe("refusal");
         expect(completed.output).toEqual([{ type: "text", text: "Cannot assist." }]);
