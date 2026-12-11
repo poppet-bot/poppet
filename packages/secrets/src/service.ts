@@ -8,7 +8,7 @@ import { readEnvironment, SecretError } from "#src/one-password";
 
 export { SecretError };
 
-export const onePasswordCredentialId = "onepassword";
+const onePasswordCredentialId = "onepassword";
 export const onePasswordTokenEnv = "POPPET_OP_SERVICE_ACCOUNT_TOKEN";
 
 export const findOnePasswordToken = findApiKey(onePasswordCredentialId, onePasswordTokenEnv);

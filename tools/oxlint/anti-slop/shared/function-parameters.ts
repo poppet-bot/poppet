@@ -1,6 +1,6 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
-export type FunctionParameter = ESTree.ParamPattern;
+type FunctionParameter = ESTree.ParamPattern;
 
 export function containsUnknownType(type: ESTree.TSType): boolean {
 	if (type.type === "TSUnknownKeyword") return true;
