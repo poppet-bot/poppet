@@ -156,101 +156,106 @@ describe("poppet update and rollback", () => {
     }
   });
 
-  test("when updating and rolling back without schema changes, restarts the worker and preserves live data", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "poppet-update-flow-"));
-
-    try {
-      const dataDir = join(dir, "data");
-      const binPath = join(dir, "poppet");
-      await writeFile(binPath, "bin-0.1.0");
-      await chmod(binPath, 0o755);
-      await createStore(dataDir, 9, "before-update");
-
-      const fetchImpl = await createReleaseServer([{ tag: "v0.2.0", binary: "bin-0.2.0" }]);
-
-      const actions: Array<WorkerAction> = [];
-      let active = true;
-
-      const worker = testWorker({
-        status: (directory) =>
-          Effect.sync(() => {
-            actions.push("status");
-
-            return {
-              installed: true,
-              active,
-              file: join(directory, "test.plist"),
-              log: join(directory, "worker.log"),
-            };
-          }),
-        manage: (action) =>
-          Effect.sync(() => {
-            actions.push(action);
-
-            if (action === "stop") {
-              active = false;
-            } else if (action === "start") {
-              active = true;
-            }
-
-            return action;
-          }),
-      });
-
-      const env: UpdateEnvironment = {
-        repository: "poppet-bot/poppet",
-        currentVersion: "0.1.0",
-        isStandalone: true,
-        executablePath: binPath,
-        target: Effect.succeed("darwin-arm64"),
-        fetch: fetchImpl,
-        smokeTest: () => Effect.void,
-        worker,
-      };
-
-      const updated = await Effect.runPromise(
-        performUpdate(dataDir, { pre: false, restart: true }, env),
-      );
-
-      expect(updated.status).toBe("updated");
-      expect(updated.previousVersion).toBe("0.1.0");
-      expect(updated.version).toBe("0.2.0");
-      expect(updated.workerRestarted).toBe(true);
-      expect(updated.storeBackedUp).toBe(true);
-      expect(await readFile(binPath, "utf8")).toBe("bin-0.2.0");
-      expect(actions).toEqual(["status", "stop", "start", "status"]);
-
-      // Simulate new post-update data without any schema migration.
-      const db = new Database(join(dataDir, "store", "poppet.sqlite"));
+  test.each([true, false])(
+    "when updating and rolling back with restart=%s, respects the restart setting and preserves live data",
+    async (restart) => {
+      const dir = await mkdtemp(join(tmpdir(), "poppet-update-flow-"));
 
       try {
-        db.run("INSERT INTO notes (body) VALUES (?)", ["after-update"]);
+        const dataDir = join(dir, "data");
+        const binPath = join(dir, "poppet");
+        await writeFile(binPath, "bin-0.1.0");
+        await chmod(binPath, 0o755);
+        await createStore(dataDir, 9, "before-update");
+
+        const fetchImpl = await createReleaseServer([{ tag: "v0.2.0", binary: "bin-0.2.0" }]);
+
+        const actions: Array<WorkerAction> = [];
+        let active = true;
+
+        const worker = testWorker({
+          status: (directory) =>
+            Effect.sync(() => {
+              actions.push("status");
+
+              return {
+                installed: true,
+                active,
+                file: join(directory, "test.plist"),
+                log: join(directory, "worker.log"),
+              };
+            }),
+          manage: (action) =>
+            Effect.sync(() => {
+              actions.push(action);
+
+              if (action === "stop") {
+                active = false;
+              } else if (action === "start") {
+                active = true;
+              }
+
+              return action;
+            }),
+        });
+
+        const env: UpdateEnvironment = {
+          repository: "poppet-bot/poppet",
+          currentVersion: "0.1.0",
+          isStandalone: true,
+          executablePath: binPath,
+          target: Effect.succeed("darwin-arm64"),
+          fetch: fetchImpl,
+          smokeTest: () => Effect.void,
+          worker,
+        };
+
+        const updated = await Effect.runPromise(
+          performUpdate(dataDir, { pre: false, restart }, env),
+        );
+
+        expect(updated.status).toBe("updated");
+        expect(updated.previousVersion).toBe("0.1.0");
+        expect(updated.version).toBe("0.2.0");
+        expect(updated.workerRestarted).toBe(restart);
+        expect(updated.storeBackedUp).toBe(true);
+        expect(await readFile(binPath, "utf8")).toBe("bin-0.2.0");
+        expect(actions).toEqual(restart ? ["status", "stop", "start", "status"] : ["status"]);
+        actions.length = 0;
+
+        // Simulate new post-update data without any schema migration.
+        const db = new Database(join(dataDir, "store", "poppet.sqlite"));
+
+        try {
+          db.run("INSERT INTO notes (body) VALUES (?)", ["after-update"]);
+        } finally {
+          db.close();
+        }
+
+        const rolledBack = await Effect.runPromise(
+          performRollback(
+            dataDir,
+            { restoreStore: false, restart },
+            { ...env, currentVersion: "0.2.0" },
+          ),
+        );
+
+        expect(rolledBack.restoredVersion).toBe("0.1.0");
+        expect(rolledBack.storeRestored).toBe(false);
+        expect(rolledBack.workerRestarted).toBe(restart);
+        expect(actions).toEqual(restart ? ["status", "stop", "start"] : ["status"]);
+        expect(await readFile(binPath, "utf8")).toBe("bin-0.1.0");
+        expect(readStoreNotes(dataDir)).toEqual(["before-update", "after-update"]);
+
+        // Second rollback should fail because only the 1 previous backup was kept and consumed.
+        await expect(
+          Effect.runPromise(performRollback(dataDir, { restoreStore: false, restart }, env)),
+        ).rejects.toThrow(/No previous Poppet version is saved/u);
       } finally {
-        db.close();
+        await rm(dir, { recursive: true, force: true });
       }
-
-      const rolledBack = await Effect.runPromise(
-        performRollback(
-          dataDir,
-          { restoreStore: false, restart: true },
-          { ...env, currentVersion: "0.2.0" },
-        ),
-      );
-
-      expect(rolledBack.restoredVersion).toBe("0.1.0");
-      expect(rolledBack.storeRestored).toBe(false);
-      expect(rolledBack.workerRestarted).toBe(true);
-      expect(await readFile(binPath, "utf8")).toBe("bin-0.1.0");
-      expect(readStoreNotes(dataDir)).toEqual(["before-update", "after-update"]);
-
-      // Second rollback should fail because only the 1 previous backup was kept and consumed.
-      await expect(
-        Effect.runPromise(performRollback(dataDir, { restoreStore: false, restart: true }, env)),
-      ).rejects.toThrow(/No previous Poppet version is saved/u);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   test("when rolling back across a forward SQLite migration, requires --restore-store and saves the current store aside", async () => {
     const dir = await mkdtemp(join(tmpdir(), "poppet-update-migration-"));
