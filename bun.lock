@@ -317,6 +317,7 @@
       "name": "@poppet/sign-in",
       "version": "0.0.0",
       "dependencies": {
+        "@poppet/io": "workspace:*",
         "effect": "4.2.1",
       },
     },
