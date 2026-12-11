@@ -284,6 +284,37 @@ const inspectWorkerActive = (
     ),
   );
 
+const cleanupStaged = (stagedPath: string) =>
+  Effect.tryPromise({
+    try: () => unlinkIfPresent(stagedPath),
+    catch: () => undefined,
+  }).pipe(Effect.ignore);
+
+const prepareReplacement = (
+  env: UpdateEnvironment,
+  stagedPath: string,
+  dataDirectory: string,
+  restart: boolean,
+) =>
+  Effect.gen(function* () {
+    yield* env.smokeTest(stagedPath);
+    const active = yield* inspectWorkerActive(env.worker, dataDirectory);
+
+    if (!active || !restart) {
+      return false;
+    }
+
+    yield* env
+      .worker("stop", dataDirectory)
+      .pipe(
+        Effect.mapError(
+          (error) => new UpdateError({ message: `Could not stop the worker: ${error.message}` }),
+        ),
+      );
+
+    return true;
+  });
+
 const shouldIncludePrereleases = (currentVersion: string, explicitPre: boolean) => {
   if (explicitPre) {
     return true;
@@ -412,28 +443,13 @@ export const performUpdate = (
     const newBinary = yield* extractPoppetBinary(archiveBytes);
     const stagedPath = yield* stageBinaryNextTo(executablePath, newBinary);
 
-    const cleanupStaged = Effect.tryPromise({
-      try: () => unlinkIfPresent(stagedPath),
-      catch: () => undefined,
-    }).pipe(Effect.ignore);
-
     return yield* Effect.gen(function* () {
-      yield* env.smokeTest(stagedPath);
-
-      const wasActive = yield* inspectWorkerActive(env.worker, dataDirectory);
-      let workerStopped = false;
-
-      if (wasActive && options.restart) {
-        yield* env
-          .worker("stop", dataDirectory)
-          .pipe(
-            Effect.mapError(
-              (error) =>
-                new UpdateError({ message: `Could not stop the worker: ${error.message}` }),
-            ),
-          );
-        workerStopped = true;
-      }
+      const workerStopped = yield* prepareReplacement(
+        env,
+        stagedPath,
+        dataDirectory,
+        options.restart,
+      );
 
       const previousBinaryPath = backupBinaryPath(dataDirectory);
       const previousStorePath = backupStorePath(dataDirectory);
@@ -525,7 +541,7 @@ export const performUpdate = (
         workerRestarted: workerStopped,
         storeBackedUp: storeBackup.backedUp,
       };
-    }).pipe(Effect.ensuring(cleanupStaged));
+    }).pipe(Effect.ensuring(cleanupStaged(stagedPath)));
   });
 
 export const performRollback = (
@@ -582,28 +598,13 @@ export const performRollback = (
 
     const stagedPath = yield* stageFileCopyNextTo(executablePath, previousBinaryPath);
 
-    const cleanupStaged = Effect.tryPromise({
-      try: () => unlinkIfPresent(stagedPath),
-      catch: () => undefined,
-    }).pipe(Effect.ignore);
-
     return yield* Effect.gen(function* () {
-      yield* env.smokeTest(stagedPath);
-
-      const wasActive = yield* inspectWorkerActive(env.worker, dataDirectory);
-      let workerStopped = false;
-
-      if (wasActive && options.restart) {
-        yield* env
-          .worker("stop", dataDirectory)
-          .pipe(
-            Effect.mapError(
-              (error) =>
-                new UpdateError({ message: `Could not stop the worker: ${error.message}` }),
-            ),
-          );
-        workerStopped = true;
-      }
+      const workerStopped = yield* prepareReplacement(
+        env,
+        stagedPath,
+        dataDirectory,
+        options.restart,
+      );
 
       let previousStoreCopy: string | null = null;
       let storeRestored = false;
@@ -645,5 +646,5 @@ export const performRollback = (
         storeRestored,
         previousStoreCopy,
       };
-    }).pipe(Effect.ensuring(cleanupStaged));
+    }).pipe(Effect.ensuring(cleanupStaged(stagedPath)));
   });
