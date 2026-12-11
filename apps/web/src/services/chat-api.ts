@@ -1,4 +1,4 @@
-import { Api, failureStatusOf, isApiFailure } from "@poppet/api/contract";
+import { Api, classifyApiFailure } from "@poppet/api/contract";
 import type { ApiFailure } from "@poppet/api/contract";
 import { ChatSnapshot } from "@poppet/api/protocol";
 import type {
@@ -75,8 +75,10 @@ const readResponseFailure = (response: {
   );
 
 const toWebApiError = (error: RawApiError): Effect.Effect<WebApiError> => {
-  if (isApiFailure(error)) {
-    return Effect.succeed(webError(failureStatusOf(error), error.code, error.message));
+  const failure = classifyApiFailure(error);
+
+  if (failure) {
+    return Effect.succeed(new WebApiError(failure));
   }
 
   if (HttpClientError.isHttpClientError(error)) {
