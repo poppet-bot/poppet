@@ -1,3 +1,7 @@
+<p align="center">
+    <img src="docs/poppet.png" alt="Poppet" width="600">
+</p>
+
 # Poppet
 
 A small personal AI agent for local use, built with TypeScript, Bun, and Effect.
