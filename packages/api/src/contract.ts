@@ -101,35 +101,35 @@ export class Internal extends Schema.Error<Internal>("Internal")(
   },
 ) {}
 
-export type ApiFailure =
-  | InvalidRequest
-  | Unauthorized
-  | Forbidden
-  | NotFound
-  | RequestTimeout
-  | Conflict
-  | Gone
-  | RequestTooLarge
-  | UnsupportedMediaType
-  | RateLimited
-  | Internal;
+const failures = [
+  InvalidRequest,
+  Unauthorized,
+  Forbidden,
+  NotFound,
+  RequestTimeout,
+  Conflict,
+  Gone,
+  RequestTooLarge,
+  UnsupportedMediaType,
+  RateLimited,
+  Internal,
+] as const;
 
-export const failureStatus = new Map<abstract new (...args: never) => ApiFailure, number>([
-  [InvalidRequest, 400],
-  [Unauthorized, 401],
-  [Forbidden, 403],
-  [NotFound, 404],
-  [RequestTimeout, 408],
-  [Conflict, 409],
-  [Gone, 410],
-  [RequestTooLarge, 413],
-  [UnsupportedMediaType, 415],
-  [RateLimited, 429],
-  [Internal, 500],
-]);
+export type ApiFailure = InstanceType<(typeof failures)[number]>;
 
-export const isApiFailure = (error: unknown): error is ApiFailure =>
-  [...failureStatus.keys()].some((failure) => error instanceof failure);
+export const classifyApiFailure = (cause: unknown) => {
+  for (const Failure of failures) {
+    if (cause instanceof Failure) {
+      return {
+        code: cause.code,
+        message: cause.message,
+        status: Schema.resolveAnnotations(Failure)?.httpApiStatus ?? 500,
+      };
+    }
+  }
+
+  return null;
+};
 
 // The listener can return these from any route before the route runs.
 const listenerErrors = [
@@ -277,6 +277,3 @@ export class ServedApi extends HttpApi.make("poppet")
   .add(ChatGroup)
   .annotate(HttpApi.ParseOptions, { onExcessProperty: "error" })
   .annotate(HttpApi.HeadersParseOptions, {}) {}
-
-export const failureStatusOf = (error: ApiFailure) =>
-  [...failureStatus].find(([failure]) => error instanceof failure)?.[1] ?? 500;

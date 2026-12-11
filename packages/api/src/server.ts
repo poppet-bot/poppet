@@ -18,7 +18,7 @@ import { HttpApiBuilder, OpenApi } from "effect/http-api";
 
 import { WebChatLive, WebChat, webCaller } from "#src/chat";
 import type { Caller } from "#src/chat";
-import { Api, failureStatusOf, Internal, isApiFailure, NotFound, ServedApi } from "#src/contract";
+import { Api, classifyApiFailure, Internal, NotFound, ServedApi } from "#src/contract";
 import type { ApiFailure } from "#src/contract";
 import { Login, SessionId } from "#src/protocol";
 import type { ErrorCode, Failure, StreamEvent } from "#src/protocol";
@@ -82,13 +82,9 @@ const runWith = (services: Context.Context<never>): Run => {
 
     const error = Option.getOrNull(Cause.findErrorOption(exit.cause));
 
-    throw isApiFailure(error)
-      ? new ListenerError({
-          status: failureStatusOf(error),
-          code: error.code,
-          message: error.message,
-        })
-      : new ListenerError({ status: 500, code: "internal", message: internalMessage });
+    throw new ListenerError(
+      classifyApiFailure(error) ?? { status: 500, code: "internal", message: internalMessage },
+    );
   };
 
   return run;
@@ -171,7 +167,8 @@ const decodeBody = <A>(text: string, schema: Schema.Codec<A, string | object>) =
   return value.value;
 };
 
-const isOwnFailure = <E>(error: E): error is Extract<E, ApiFailure> => isApiFailure(error);
+const isOwnFailure = <E>(error: E): error is Extract<E, ApiFailure> =>
+  classifyApiFailure(error) !== null;
 
 // Keeps the failures a route declares and reports anything else as an internal error.
 const contain = <A, E>(effect: Effect.Effect<A, E>) =>
