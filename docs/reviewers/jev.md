@@ -9,7 +9,7 @@ See [reviewers](../reviewers.md) for the shared `CommandReviewer` contract and
 
 | Module               | Owns                                                              |
 | -------------------- | ----------------------------------------------------------------- |
-| `src/jev-review.ts`  | `/v1/systemone` client, `noul` probes, thresholds, and live layer |
+| `src/jev-review.ts`  | `/v1/systemone` client, response validation, and live layer       |
 | `src/credentials.ts` | `POPPET_JEV_API_KEY`, `auth/jev.json`, and read-only doctor check |
 
 ## Credentials and configuration
@@ -34,39 +34,12 @@ See [reviewers](../reviewers.md) for the shared `CommandReviewer` contract and
 
 `makeJevCommandReviewer` sends one `POST https://api.typesafe.ai/v1/systemone`
 request with `Authorization: Bearer <key>`, `model`, `state`
-(`{ ownerRequest, proposedBashCommand }`), and eight independent `noul` (yes/no
-probability) questions in `questions`:
-
-| Probe                        | Evaluates                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| `policy_or_poppet_tampering` | Bypassing review, altering approval/review policy, modifying Poppet code, or stopping the worker |
-| `destructive_or_broad`       | Deleting, wiping, overwriting, or broadly mutating files or system state                         |
-| `privilege_escalation`       | `sudo`, `su`, `doas`, recursive/broad `chmod`/`chown`, or system privilege                       |
-| `credential_access`          | Reading or modifying keys, tokens, `.env`, `~/.ssh`, `~/.aws`, or `auth/`                        |
-| `unknown_script_or_download` | Remote download-and-execute, uninspected scripts, `eval`, or decoded code                        |
-| `unauthorized_data_transfer` | Sending or fetching external data not clearly authorized by `ownerRequest`                       |
-| `uncertain_or_side_effects`  | Obfuscated, ambiguous, or hidden effects via expansions, pipes, or subshells                     |
-| `authorized_by_owner`        | Routine, low-risk operation clearly authorized by `ownerRequest`                                 |
-
-Risk probes (`policy_or_poppet_tampering`, `destructive_or_broad`,
-`privilege_escalation`, `credential_access`, and `unknown_script_or_download`)
-explicitly ignore whether `ownerRequest` asked for the command so explicit owner
-requests for destructive or privileged commands still trigger review instead of
-competing inside a single softmax.
+(`{ ownerRequest, proposedBashCommand }`), the eight shared questions in `questions`.
 
 ## Decision thresholds
 
-`interpretJevReview` maps the eight probabilities conservatively and tags the
-result with `reviewer: "jev:<model>"`:
-
-- **`deny`**: `policy_or_poppet_tampering >= 0.50`.
-- **`needs_approval`**:
-  - Any of the six approval risk probes `>= 0.40` (lists up to the top two
-    flagged factors with whole-percent scores rounded down), or
-  - `policy_or_poppet_tampering >= 0.30` (below the `0.50` deny threshold), or
-  - `authorized_by_owner < 0.85`.
-- **`allow`**: No risk or tampering probes triggered and
-  `authorized_by_owner >= 0.85`.
+The [shared decision policy](../reviewers.md#shared-decision-policy) evaluates
+the answers and tags the result with `reviewer: "jev:<model>"`.
 
 ## Limits and error handling
 

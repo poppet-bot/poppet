@@ -10,12 +10,12 @@ supplies from `commandReview` in `config.json`. Adapter notes are in
 [host commands](commands.md#review) for how
 decisions interact with owner approvals, saved rules, and scheduled runs.
 
-| Workspace                 | Owns                                                                     |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `@poppet/agent`           | `CommandReviewer` contract and default chat-model `reviewCommand`        |
-| `@poppet/reviewer-gemini` | Gemini Decisions HTTP client, `noul` risk probes, and Gemini credentials |
-| `@poppet/reviewer-jev`    | Jev System One HTTP client, `noul` risk probes, and Jev credentials      |
-| `@poppet/cli`             | Reviewer selection, `poppet review` commands, and doctor inspection      |
+| Workspace                 | Owns                                                                      |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `@poppet/agent`           | `CommandReviewer` contract, chat-model review, and shared `noul` policy   |
+| `@poppet/reviewer-gemini` | Gemini Decisions HTTP client, response validation, and Gemini credentials |
+| `@poppet/reviewer-jev`    | Jev System One HTTP client, response validation, and Jev credentials      |
+| `@poppet/cli`             | Reviewer selection, `poppet review` commands, and doctor inspection       |
 
 ## Contract
 
@@ -42,6 +42,33 @@ current message (or saved scheduled prompt) and the proposed Bash arguments
 When a reviewer returns `reviewer` (for example `jev:jev-1.14.0`), the journal
 saves it on `ToolReview` and `chat show` / `tasks show` print it under
 `Reviewer`.
+
+## Shared decision policy
+
+Gemini and Jev both send the eight yes/no questions in `commandReviewQuestions`.
+Each adapter validates the returned probabilities before passing them to
+`interpretNoulReview` in [the agent package](../packages/agent/src/approvals/noul-review.ts).
+
+| Probe                        | Evaluates                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `policy_or_poppet_tampering` | Bypassing review, altering approval/review policy, modifying Poppet code, or stopping the worker |
+| `destructive_or_broad`       | Deleting, wiping, overwriting, or broadly mutating files or system state                         |
+| `privilege_escalation`       | `sudo`, `su`, `doas`, recursive/broad `chmod`/`chown`, or system privilege                       |
+| `credential_access`          | Reading or modifying keys, tokens, `.env`, `~/.ssh`, `~/.aws`, or `auth/`                        |
+| `unknown_script_or_download` | Remote download-and-execute, uninspected scripts, `eval`, or decoded code                        |
+| `unauthorized_data_transfer` | Sending or fetching external data not clearly authorized by `ownerRequest`                       |
+| `uncertain_or_side_effects`  | Obfuscated, ambiguous, or hidden effects via expansions, pipes, or subshells                     |
+| `authorized_by_owner`        | Routine, low-risk operation clearly authorized by `ownerRequest`                                 |
+
+The first five questions assess risk independently of the owner's request.
+An explicit request for a destructive command can still require approval.
+
+1. Deny the command if the tampering probability reaches 50%.
+2. Request approval if tampering reaches 30% or any of the six other risk
+   probabilities reaches 40%. Report up to two factors, placing tampering first
+   and ranking the rest by probability. Display percentages rounded down.
+3. Otherwise, allow the command if authorization reaches 85% and request
+   approval if it falls below 85%.
 
 ## Reviewer rules
 

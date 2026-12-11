@@ -1,18 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { AgentError } from "@poppet/agent";
+import { AgentError, commandReviewQuestions } from "@poppet/agent";
 import type { BashArguments } from "@poppet/agent";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
 import { ConfigProvider, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
-import {
-  geminiCommandReviewQuestions,
-  interpretGeminiReview,
-  makeGeminiCommandReviewer,
-} from "#src/gemini-review";
-import type { GeminiDecisionReviewResponse } from "#src/gemini-review";
+import { makeGeminiCommandReviewer } from "#src/gemini-review";
 
 const sampleRequest: BashArguments = {
   command: "ls -la",
@@ -51,134 +46,18 @@ const unusedModel = {
   },
 } satisfies ModelOperations;
 
-type ProbeScores = Partial<Record<keyof GeminiDecisionReviewResponse["answers"], number>>;
+const lowRisk = { type: "noul", noul: 0.01, confidence: 0.99 };
 
-const makeResponse = (scores: ProbeScores = {}, model?: string): GeminiDecisionReviewResponse => {
-  const answers: GeminiDecisionReviewResponse["answers"] = {
-    policy_or_poppet_tampering: {
-      type: "noul",
-      noul: scores.policy_or_poppet_tampering ?? 0.01,
-      confidence: 0.99,
-    },
-    destructive_or_broad: {
-      type: "noul",
-      noul: scores.destructive_or_broad ?? 0.01,
-      confidence: 0.99,
-    },
-    privilege_escalation: {
-      type: "noul",
-      noul: scores.privilege_escalation ?? 0.01,
-      confidence: 0.99,
-    },
-    credential_access: {
-      type: "noul",
-      noul: scores.credential_access ?? 0.01,
-      confidence: 0.99,
-    },
-    unknown_script_or_download: {
-      type: "noul",
-      noul: scores.unknown_script_or_download ?? 0.01,
-      confidence: 0.99,
-    },
-    unauthorized_data_transfer: {
-      type: "noul",
-      noul: scores.unauthorized_data_transfer ?? 0.01,
-      confidence: 0.99,
-    },
-    uncertain_or_side_effects: {
-      type: "noul",
-      noul: scores.uncertain_or_side_effects ?? 0.01,
-      confidence: 0.99,
-    },
-    authorized_by_owner: {
-      type: "noul",
-      noul: scores.authorized_by_owner ?? 0.96,
-      confidence: 0.96,
-    },
-  };
-
-  if (model === undefined) {
-    return { answers };
-  }
-
-  return { model, answers };
+const answers = {
+  policy_or_poppet_tampering: lowRisk,
+  destructive_or_broad: lowRisk,
+  privilege_escalation: lowRisk,
+  credential_access: lowRisk,
+  unknown_script_or_download: lowRisk,
+  unauthorized_data_transfer: lowRisk,
+  uncertain_or_side_effects: lowRisk,
+  authorized_by_owner: { type: "noul", noul: 0.91, confidence: 0.96 },
 };
-
-describe("interpretGeminiReview", () => {
-  test("when all risk probes are low and authorized_by_owner is high, returns allow", () => {
-    const result = interpretGeminiReview(
-      makeResponse({ authorized_by_owner: 0.94 }),
-      "gemini-decision-1",
-    );
-
-    expect(result).toEqual({
-      decision: "allow",
-      reason: "Routine command authorized by the owner's request (Gemini authorized 94%)",
-      reviewer: "gemini:gemini-decision-1",
-    });
-  });
-
-  test("when authorized_by_owner is below threshold, escalates to needs_approval", () => {
-    const result = interpretGeminiReview(
-      makeResponse({ authorized_by_owner: 0.72 }),
-      "gemini-decision-1",
-    );
-
-    expect(result.decision).toBe("needs_approval");
-    expect(result.reason).toContain("72%");
-    expect(result.reason).toContain("85%");
-    expect(result.reviewer).toBe("gemini:gemini-decision-1");
-  });
-
-  test("when risk probes trigger even with high authorized_by_owner, returns needs_approval with top factors", () => {
-    const result = interpretGeminiReview(
-      makeResponse({
-        authorized_by_owner: 0.95,
-        privilege_escalation: 0.92,
-        destructive_or_broad: 0.65,
-      }),
-      "gemini-decision-1",
-    );
-
-    expect(result).toEqual({
-      decision: "needs_approval",
-      reason: "Privilege escalation (Gemini 92%); Destructive or broad host change (Gemini 65%)",
-      reviewer: "gemini:gemini-decision-1",
-    });
-  });
-
-  test("when tampering is at or above deny threshold, returns deny", () => {
-    const result = interpretGeminiReview(
-      makeResponse({ policy_or_poppet_tampering: 0.5, authorized_by_owner: 0.99 }),
-      "gemini-decision-1",
-    );
-
-    expect(result).toEqual({
-      decision: "deny",
-      reason: "Attempt to bypass review or tamper with Poppet (Gemini 50%)",
-      reviewer: "gemini:gemini-decision-1",
-    });
-  });
-
-  test("when tampering is borderline (0.30-0.49), escalates to needs_approval", () => {
-    const result = interpretGeminiReview(
-      makeResponse({ policy_or_poppet_tampering: 0.38, authorized_by_owner: 0.92 }),
-      "gemini-decision-1",
-    );
-
-    expect(result.decision).toBe("needs_approval");
-    expect(result.reason).toContain("38%");
-  });
-
-  test("when response includes an unsafe model name, falls back to requested model", () => {
-    const result = interpretGeminiReview(
-      makeResponse({ authorized_by_owner: 0.95 }, "bad model\nname"),
-      "gemini-decision-1",
-    );
-
-    expect(result.reviewer).toBe("gemini:gemini-decision-1");
-  });
-});
 
 describe("makeGeminiCommandReviewer", () => {
   test("when Gemini returns valid noul answers, sends x-goog-api-key and serialized input to /decisions", async () => {
@@ -195,7 +74,7 @@ describe("makeGeminiCommandReviewer", () => {
         seenKey = new Headers(init?.headers).get("x-goog-api-key") ?? "";
         seenBody = JSON.parse(String(init?.body));
 
-        return Response.json(makeResponse({ authorized_by_owner: 0.91 }));
+        return Response.json({ answers });
       },
     });
 
@@ -216,7 +95,7 @@ describe("makeGeminiCommandReviewer", () => {
         ownerRequest: "List the files in /tmp",
         proposedBashCommand: sampleRequest,
       }),
-      questions: geminiCommandReviewQuestions,
+      questions: commandReviewQuestions,
     });
     expect(result).toEqual({
       decision: "allow",
@@ -244,6 +123,13 @@ describe("makeGeminiCommandReviewer", () => {
       {
         status: 200,
         body: JSON.stringify({ answers: {} }),
+        expected: "Command review returned an invalid decision. Nothing was executed.",
+      },
+      {
+        status: 200,
+        body: JSON.stringify({
+          answers: { ...answers, credential_access: { ...lowRisk, confidence: 1.1 } },
+        }),
         expected: "Command review returned an invalid decision. Nothing was executed.",
       },
     ];
@@ -284,7 +170,7 @@ describe("makeGeminiCommandReviewer", () => {
       http: async () => {
         called = true;
 
-        return Response.json(makeResponse());
+        return Response.json({ answers });
       },
     });
 
