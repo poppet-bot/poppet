@@ -49,7 +49,7 @@ const configReads = new Set([
 
 const valueOptions = new Set(["C", "F", "c", "m", "t"]);
 
-export const blockedMessage =
+const blockedMessage =
   "Blocked hook bypass: this command skips or disables the Git hooks. Fix the failing check instead.";
 
 const tokenize = (command: string) => {

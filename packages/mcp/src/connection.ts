@@ -149,7 +149,7 @@ export const invalidateConnection = <ToolEntry>(
   return closeConnection(connection);
 };
 
-export interface ReferenceStores {
+interface ReferenceStores {
   readonly credentials: ApiKeyStore["Service"];
   readonly secrets: SecretStore["Service"];
 }

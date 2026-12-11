@@ -14,7 +14,7 @@ import { providers as shippedProviders } from "#src/providers";
 
 export const FAKE_SCRIPT_ENV = "POPPET_FAKE_SCRIPT";
 
-export const loadFakeScriptFile = (scriptPath: string | undefined) =>
+const loadFakeScriptFile = (scriptPath: string | undefined) =>
   Effect.gen(function* () {
     if (!scriptPath || scriptPath.trim() === "") {
       return yield* Effect.fail(
@@ -33,7 +33,7 @@ export const loadFakeScriptFile = (scriptPath: string | undefined) =>
     return yield* parseFakeScript(raw, scriptPath, "fake");
   });
 
-export interface FakeLauncherOptions {
+interface FakeLauncherOptions {
   readonly scriptPath: string | undefined;
   readonly dataDirectory: string;
   readonly gateways?: ReadonlyArray<GatewayRegistration>;
