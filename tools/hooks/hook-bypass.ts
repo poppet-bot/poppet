@@ -1,5 +1,5 @@
 // Refuses shell commands that skip or disable the Git hooks. Agent harnesses run this
-// before each shell command; see docs/development.md#commit-hook-and-agent-guard.
+// before each shell command; see docs/development.md#git-hooks-and-agent-guard.
 
 const operators = new Set([";", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "$(", "`", "\n"]);
 
