@@ -28,6 +28,8 @@ when behaviour changes, and the website page when users would notice.
 - [Worker](worker.md): the worker host, socket transport, login services, and logs.
 - [Web chat](web-chat.md): the HTTP listener, submission receipts, event stream, and
   frontend state.
+- [HTTP API](http-api.md): consumer reference for `/api/v1` endpoints, API tokens,
+  uploads, approvals, SSE streams, and errors.
 - [Doctor](doctor.md): read-only checks, the JSON contract, and exit codes.
 - [Storage](storage.md): SQLite ownership, per-package schemas, deletion, and the
   search index.

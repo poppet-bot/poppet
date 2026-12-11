@@ -103,6 +103,8 @@ worker when it owns the store. See [routing](cli.md#routing).
 ## API
 
 Every route is versioned under `/api/v1`. A breaking change gets a new version.
+For a consumer-facing reference with request/response examples, see
+[HTTP API](http-api.md).
 
 | Route                                                      | Purpose                                                        |
 | ---------------------------------------------------------- | -------------------------------------------------------------- |
