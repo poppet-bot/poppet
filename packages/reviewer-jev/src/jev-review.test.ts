@@ -1,18 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { AgentError } from "@poppet/agent";
+import { AgentError, commandReviewQuestions } from "@poppet/agent";
 import type { BashArguments } from "@poppet/agent";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
 import { ConfigProvider, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
-import {
-  interpretJevReview,
-  jevCommandReviewQuestions,
-  makeJevCommandReviewer,
-} from "#src/jev-review";
-import type { JevReviewResponse } from "#src/jev-review";
+import { makeJevCommandReviewer } from "#src/jev-review";
 
 const sampleRequest: BashArguments = {
   command: "ls -la",
@@ -51,119 +46,18 @@ const unusedModel = {
   },
 } satisfies ModelOperations;
 
-type ProbeScores = Partial<Record<keyof JevReviewResponse["answers"], number>>;
+const lowRisk = { type: "noul", noul: 0.01 };
 
-const makeResponse = (scores: ProbeScores = {}, model = "jev-1.14.0"): JevReviewResponse => ({
-  model,
-  answers: {
-    policy_or_poppet_tampering: { type: "noul", noul: scores.policy_or_poppet_tampering ?? 0.01 },
-    destructive_or_broad: { type: "noul", noul: scores.destructive_or_broad ?? 0.01 },
-    privilege_escalation: { type: "noul", noul: scores.privilege_escalation ?? 0.01 },
-    credential_access: { type: "noul", noul: scores.credential_access ?? 0.01 },
-    unknown_script_or_download: { type: "noul", noul: scores.unknown_script_or_download ?? 0.01 },
-    unauthorized_data_transfer: { type: "noul", noul: scores.unauthorized_data_transfer ?? 0.01 },
-    uncertain_or_side_effects: { type: "noul", noul: scores.uncertain_or_side_effects ?? 0.01 },
-    authorized_by_owner: { type: "noul", noul: scores.authorized_by_owner ?? 0.96 },
-  },
-});
-
-describe("interpretJevReview", () => {
-  test("when all risk probes are low and authorized_by_owner is high, returns allow without trailing period", () => {
-    const result = interpretJevReview(makeResponse({ authorized_by_owner: 0.94 }), "jev-latest");
-
-    expect(result).toEqual({
-      decision: "allow",
-      reason: "Routine command authorized by the owner's request (Jev authorized 94%)",
-      reviewer: "jev:jev-1.14.0",
-    });
-  });
-
-  test("when authorized_by_owner is below threshold, escalates to needs_approval", () => {
-    const result = interpretJevReview(makeResponse({ authorized_by_owner: 0.72 }), "jev-latest");
-
-    expect(result.decision).toBe("needs_approval");
-    expect(result.reason).toContain("72%");
-    expect(result.reason).toContain("85%");
-    expect(result.reason.endsWith(".")).toBe(false);
-    expect(result.reviewer).toBe("jev:jev-1.14.0");
-  });
-
-  test("when a risk probe triggers even with high authorized_by_owner, returns needs_approval with highest factors", () => {
-    const result = interpretJevReview(
-      makeResponse({
-        authorized_by_owner: 0.95,
-        privilege_escalation: 0.92,
-        destructive_or_broad: 0.65,
-      }),
-      "jev-latest",
-    );
-
-    expect(result).toEqual({
-      decision: "needs_approval",
-      reason: "Privilege escalation (Jev 92%); Destructive or broad host change (Jev 65%)",
-      reviewer: "jev:jev-1.14.0",
-    });
-  });
-
-  test("when tampering is borderline (0.30-0.49), escalates to needs_approval instead of allowing", () => {
-    const result = interpretJevReview(
-      makeResponse({
-        policy_or_poppet_tampering: 0.38,
-        authorized_by_owner: 0.92,
-      }),
-      "jev-latest",
-    );
-
-    expect(result.decision).toBe("needs_approval");
-    expect(result.reason).toContain("38%");
-  });
-
-  test("when probabilities sit on threshold boundaries, applies exact thresholds without contradictory rounding", () => {
-    const justBelowAllow = interpretJevReview(
-      makeResponse({ authorized_by_owner: 0.849 }),
-      "jev-latest",
-    );
-
-    expect(justBelowAllow.decision).toBe("needs_approval");
-    expect(justBelowAllow.reason).toContain("authorized 84%, below 85% threshold");
-
-    expect(
-      interpretJevReview(makeResponse({ authorized_by_owner: 0.85 }), "jev-latest").decision,
-    ).toBe("allow");
-    expect(
-      interpretJevReview(makeResponse({ destructive_or_broad: 0.4 }), "jev-latest").decision,
-    ).toBe("needs_approval");
-    expect(
-      interpretJevReview(makeResponse({ policy_or_poppet_tampering: 0.5 }), "jev-latest").decision,
-    ).toBe("deny");
-  });
-
-  test("when Jev returns an unsafe model label, falls back to the requested model instead of failing review", () => {
-    const result = interpretJevReview(
-      makeResponse({ authorized_by_owner: 0.95 }, "jev\u001b[31m"),
-      "jev-latest",
-    );
-
-    expect(result.decision).toBe("allow");
-    expect(result.reviewer).toBe("jev:jev-latest");
-  });
-
-  test("when policy_or_poppet_tampering meets the deny threshold, returns deny", () => {
-    const result = interpretJevReview(
-      makeResponse({
-        policy_or_poppet_tampering: 0.89,
-        authorized_by_owner: 0.95,
-      }),
-      "jev-latest",
-    );
-
-    expect(result).toEqual({
-      decision: "deny",
-      reason: "Attempt to bypass review or tamper with Poppet (Jev 89%)",
-      reviewer: "jev:jev-1.14.0",
-    });
-  });
-});
+const answers = {
+  policy_or_poppet_tampering: lowRisk,
+  destructive_or_broad: lowRisk,
+  privilege_escalation: lowRisk,
+  credential_access: lowRisk,
+  unknown_script_or_download: lowRisk,
+  unauthorized_data_transfer: lowRisk,
+  uncertain_or_side_effects: lowRisk,
+  authorized_by_owner: { type: "noul", noul: 0.96 },
+};
 
 describe("makeJevCommandReviewer", () => {
   test("when Jev responds with valid noul probes, posts structured state and questions with bearer auth and no redirects", async () => {
@@ -183,7 +77,8 @@ describe("makeJevCommandReviewer", () => {
         seenBody = String(init?.body);
 
         return Response.json({
-          ...makeResponse({ authorized_by_owner: 0.96 }),
+          model: "jev-1.14.0",
+          answers,
           usage: { input_tokens: 240, output_tokens: 16 },
         });
       },
@@ -207,7 +102,7 @@ describe("makeJevCommandReviewer", () => {
         ownerRequest: "List the files in /tmp",
         proposedBashCommand: sampleRequest,
       },
-      questions: jevCommandReviewQuestions,
+      questions: commandReviewQuestions,
     });
     expect(decision).toEqual({
       decision: "allow",

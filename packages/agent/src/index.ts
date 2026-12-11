@@ -40,8 +40,9 @@ export {
   CommandReviewer,
   type BashArguments,
   type BashResult,
-  type CommandReviewResult,
 } from "#src/tools/bash";
+
+export { commandReviewQuestions, interpretNoulReview } from "#src/approvals/noul-review";
 
 export { ActionApproval, escapedApprovalJSON } from "#src/approvals/action-approval";
 

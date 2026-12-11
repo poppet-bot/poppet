@@ -235,6 +235,7 @@ packages/
     src/title.ts            Fallback and generated session titles
     src/no-reply.ts         NO_REPLY detection for conditional scheduled prompts
     src/approvals/          Reviewer requests and owner approval requests for Bash and MCP actions
+    src/approvals/noul-review.ts  Shared Bash review questions, risk thresholds, and decisions
     src/pages/              Supplied page reading tool, URL grants, and transport
     src/skills/             Owner skill-file access, bounded index, `$name` mentions, and view tool
     src/tools/              Tool dispatch, schemas, Bash, search, memory, task, and external tools
@@ -313,10 +314,10 @@ packages/
       protocol.ts           Native streaming, thought-signature continuation, and error rules
   provider-fake/            @poppet/provider-fake, test-only scripted Provider layer and request recorder
   reviewer-gemini/          @poppet/reviewer-gemini
-    src/gemini-review.ts    Gemini Decisions Bash command reviewer, noul risk probes, thresholds, and live layer
+    src/gemini-review.ts    Gemini Decisions Bash review requests, response validation, and live layer
     src/credentials.ts      Protected Gemini API key helpers and doctor inspection
   reviewer-jev/             @poppet/reviewer-jev
-    src/jev-review.ts       Jev System One Bash command reviewer, noul risk probes, thresholds, and live layer
+    src/jev-review.ts       Jev System One Bash review requests, response validation, and live layer
     src/credentials.ts      Protected Jev API key helpers and doctor inspection
   secrets/                  @poppet/secrets, 1Password Environment reads, allowlist, cache, and token
   sign-in/                  @poppet/sign-in

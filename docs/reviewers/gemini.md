@@ -10,7 +10,7 @@ approval flow.
 
 | Module                 | Owns                                                                    |
 | ---------------------- | ----------------------------------------------------------------------- |
-| `src/gemini-review.ts` | `/v1beta/decisions` client, `noul` probes, thresholds, and live layer   |
+| `src/gemini-review.ts` | `/v1beta/decisions` client, response validation, and live layer         |
 | `src/credentials.ts`   | `POPPET_GEMINI_API_KEY`, `auth/gemini.json`, and read-only doctor check |
 
 ## Credentials and configuration
@@ -37,22 +37,12 @@ approval flow.
 `makeGeminiCommandReviewer` sends one
 `POST https://generativelanguage.googleapis.com/v1beta/decisions` request with
 `x-goog-api-key`, `model`, serialized JSON `input`
-(`{ ownerRequest, proposedBashCommand }`), and eight independent `noul` (yes/no
-probability) questions matching the Jev probe set.
+(`{ ownerRequest, proposedBashCommand }`), the eight shared questions in `questions`.
 
 ## Decision thresholds
 
-`interpretGeminiReview` maps the eight probabilities conservatively and tags the
-result with `reviewer: "gemini:<model>"`:
-
-- **`deny`**: `policy_or_poppet_tampering >= 0.50`.
-- **`needs_approval`**:
-  - Any of the six approval risk probes `>= 0.40` (lists up to the top two
-    flagged factors with whole-percent scores rounded down), or
-  - `policy_or_poppet_tampering >= 0.30` (below the `0.50` deny threshold), or
-  - `authorized_by_owner < 0.85`.
-- **`allow`**: No risk or tampering probes triggered and
-  `authorized_by_owner >= 0.85`.
+The [shared decision policy](../reviewers.md#shared-decision-policy) evaluates
+the answers and tags the result with `reviewer: "gemini:<model>"`.
 
 ## Limits and error handling
 
