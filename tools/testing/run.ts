@@ -105,6 +105,10 @@ try {
     const { totalFiles, buckets } = discoverShards(shards);
     const env = testEnv(home);
 
+    if (process.env.CI) {
+      process.stderr.write(`Running ${totalFiles} test files in ${buckets.length} shards.\n`);
+    }
+
     const children = buckets.map((files) =>
       Bun.spawn(
         [
@@ -137,12 +141,27 @@ try {
     process.once("SIGTERM", () => forward("SIGTERM"));
 
     const results = await Promise.all(
-      children.map(async (child) => {
+      children.map(async (child, index) => {
+        const shard = `Test shard ${index + 1}/${children.length}`;
+
+        const timeout = process.env.CI
+          ? setTimeout(() => {
+              process.stderr.write(`${shard} timed out after 5 minutes.\n`);
+              child.kill("SIGKILL");
+            }, 5 * 60_000)
+          : undefined;
+
         const [stdout, stderr, exitCode] = await Promise.all([
           new Response(child.stdout).text(),
           new Response(child.stderr).text(),
           child.exited,
         ]);
+
+        clearTimeout(timeout);
+
+        if (process.env.CI) {
+          process.stderr.write(`${shard} exited with code ${exitCode}.\n`);
+        }
 
         return { stdout, stderr, exitCode };
       }),

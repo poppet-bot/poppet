@@ -111,6 +111,8 @@ and dotenv loading off. It blocks external HTTP requests and system commands, an
 passes the same guards to CLI subprocesses. Workspace test scripts use it too,
 and a direct `bun test` is rejected. The root command balances the full suite
 across up to eight sharded workers with at most three concurrent tests each.
+In CI the runner reports shard completion and kills any shard still running
+after five minutes. Failed shards print their captured output.
 
 - Name each test file after an existing source module.
 - Use `describe` for the exact source file, function, method, or type under test.
