@@ -792,7 +792,7 @@ describe("ChatTasks", () => {
             const { context } =
               index === 0 ? first : yield* recorded(action, `page-${index}`, first.run);
 
-            const output = yield* execute(action, context);
+            const output: string = yield* execute(action, context);
             expect(Buffer.byteLength(output)).toBeLessThanOrEqual(1024);
             const page = JSON.parse(output);
             ids.push(...page.tasks.map((task: { id: string }) => task.id));
