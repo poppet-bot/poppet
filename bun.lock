@@ -157,7 +157,7 @@
         "@poppet/gateway": "workspace:*",
         "@poppet/io": "workspace:*",
         "@slack/socket-mode": "3.2.0",
-        "@slack/web-api": "8.6.0",
+        "@slack/web-api": "8.9.0",
         "effect": "4.2.1",
       },
     },
@@ -660,9 +660,9 @@
 
     "@slack/socket-mode": ["@slack/socket-mode@3.2.0", "", { "dependencies": { "@slack/logger": "^5.0.0", "@slack/web-api": "^8.3.0", "@types/node": ">=20", "eventemitter3": "^5" }, "peerDependencies": { "undici": "^7.0.0 || ^8.0.0" } }, "sha512-G5cp8+C1tNmQy7f3RC+ZgXbUcGmSch4bKcwcv7bYVZF9JDLbQZH9mvBhSKIi2lnhFRF6WwMFubsMM8QwUyVATA=="],
 
-    "@slack/types": ["@slack/types@3.3.1", "", {}, "sha512-F4JJd1SY5Nro1O6O4izMrBv0/IOpr+a8GGewr23tnP8zO1t9mWFLBjpNPv6nxuxhhw4JVRM9CPltBnLkZj7Ucw=="],
+    "@slack/types": ["@slack/types@3.5.0", "", {}, "sha512-Lrv9kU0D32U6H786tZv1kEEQNHPmcuztPUM6KsFHKdfVT7mLsUIrLYZ2DPk5DuYRLJfWe93jVoCGWO8EyP6U9Q=="],
 
-    "@slack/web-api": ["@slack/web-api@8.6.0", "", { "dependencies": { "@slack/logger": "^5.0.0", "@slack/types": "^3.3.1", "@types/node": ">=20", "@types/retry": "0.12.5", "eventemitter3": "^5.0.1", "p-queue": "^6.6.2", "p-retry": "^4.6.2", "retry": "^0.13.1" } }, "sha512-D4s7vNgU2bT28+GM64cYkDIAWYxsArxQlZZVhQr38fuzVPBCFIc0XhjkH3qcakOnpj+fjtDKGcMMDoIUOIiNJQ=="],
+    "@slack/web-api": ["@slack/web-api@8.9.0", "", { "dependencies": { "@slack/logger": "^5.0.0", "@slack/types": "^3.5.0", "@types/node": ">=20", "@types/retry": "0.12.5", "eventemitter3": "^5.0.1", "p-queue": "^6.6.2", "p-retry": "^4.6.2", "retry": "^0.13.1" } }, "sha512-fBShGna1x1U1leMmMyI/OzBTvioqibimavOxiwZeW34UiMKHSVgxduI5XR96Y+kBIlLAf+gfLPfy5X9/W8p6IQ=="],
 
     "@tailwindcss/cli": ["@tailwindcss/cli@4.3.5", "", { "dependencies": { "@parcel/watcher": "2.6.0", "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "enhanced-resolve": "^5.24.5", "mri": "^1.2.0", "picocolors": "^1.1.1", "tailwindcss": "4.3.5" }, "bin": { "tailwindcss": "./dist/index.mjs" } }, "sha512-+evrrLZEgNPDXgdIxD6Zfc23WhSYZQeGwniO5u9M4zC92kbEtIjKd8l2QWeO7du8kl4gF8z7YArnUGHG4y2Jzg=="],
 
