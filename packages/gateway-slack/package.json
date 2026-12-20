@@ -20,7 +20,7 @@
     "@poppet/gateway": "workspace:*",
     "@poppet/io": "workspace:*",
     "@slack/socket-mode": "3.2.1",
-    "@slack/web-api": "8.9.0",
+    "@slack/web-api": "8.10.0",
     "effect": "4.2.1"
   }
 }
