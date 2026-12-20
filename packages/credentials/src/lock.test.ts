@@ -46,7 +46,7 @@ describe("acquireOwnerLock", () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       yield* acquireOwnerLock(${JSON.stringify(path)});
       console.log("owned");
-      yield* Effect.never;
+      yield* Effect.sleep("1 minute");
     })));`;
 
     const owner = Bun.spawn([process.execPath, "--eval", script], {
