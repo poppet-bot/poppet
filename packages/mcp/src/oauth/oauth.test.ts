@@ -10,15 +10,9 @@ import { fixedSecrets } from "@poppet/secrets/test";
 import { ConfigProvider, Console, Effect, Layer, Redacted } from "effect";
 
 import type { MCPHTTPServer } from "#src/config";
-import {
-  MCPLoginRequired,
-  MCPSignIns,
-  MCPSignInsLive,
-  runtimeAuthorization,
-  signIn,
-  signOut,
-} from "#src/oauth/oauth";
-import type { MCPOAuthServer } from "#src/oauth/oauth";
+import { MCPLoginRequired, runtimeAuthorization, signIn, signOut } from "#src/oauth/oauth";
+import { MCPSignIns, MCPSignInsLive } from "#src/oauth/record";
+import type { MCPOAuthServer } from "#src/oauth/record";
 import { MCP, makeMCPLive } from "#src/service";
 import { serveOAuth } from "#src/test/oauth-server";
 import type { OAuthFixtureOptions } from "#src/test/oauth-server";

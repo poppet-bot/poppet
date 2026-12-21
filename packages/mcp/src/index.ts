@@ -2,14 +2,9 @@ export { MCP, makeMCPLive, probeServer } from "#src/service";
 
 export { MCPError } from "#src/errors";
 
-export {
-  forgetSignIn,
-  isOAuthServer,
-  MCPSignInsLive,
-  signIn,
-  signOut,
-  type MCPOAuthServer,
-} from "#src/oauth/oauth";
+export { forgetSignIn, signIn, signOut } from "#src/oauth/oauth";
+
+export { isOAuthServer, MCPSignInsLive, type MCPOAuthServer } from "#src/oauth/record";
 
 export { isHTTPServer, MCPHTTPServer, MCPServer, MCPServers, mcpServers } from "#src/config";
 
