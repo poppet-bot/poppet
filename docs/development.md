@@ -246,7 +246,8 @@ packages/
     src/skills/             Owner skill-file access, bounded index, `$name` mentions, and view tool
     src/tools/              Tool dispatch, schemas, Bash, search, memory, task, and external tools
   api/                      @poppet/api
-    src/server.ts           Web settings, listener, authentication, and API routes
+    src/server.ts           Web settings, listener, origin checks, and API routes
+    src/web-auth.ts         Browser sign-in, API token checks, and attempt limits
     src/event-stream.ts     Server-sent events for a conversation, as snapshots or changes
     src/web-request.ts      Bounded request bodies and documented failure responses
     src/web-assets.ts       Built web assets, compressed copies, and cache headers
