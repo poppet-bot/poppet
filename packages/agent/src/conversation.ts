@@ -248,7 +248,7 @@ export const conversation = Effect.gen(function* () {
               tool.definition.name === call.name && tool.definition.namespace === call.namespace,
           );
 
-        const prepareTool = (call: ToolCall) =>
+        const allowedTool = (call: ToolCall) =>
           Effect.gen(function* () {
             const tool = findTool(call);
 
@@ -264,6 +264,13 @@ export const conversation = Effect.gen(function* () {
             if (untrusted && tool.withdrawnWhenUntrusted) {
               return yield* Effect.fail(withdrawnError(tool));
             }
+
+            return tool;
+          });
+
+        const prepareTool = (call: ToolCall) =>
+          Effect.gen(function* () {
+            const tool = yield* allowedTool(call);
 
             return {
               callId: call.callId,
@@ -757,21 +764,7 @@ export const conversation = Effect.gen(function* () {
                   (findTool(entry)?.untrustedResult ?? true),
               );
 
-              const tool = findTool(part);
-
-              if (tool === undefined) {
-                return yield* Effect.fail(
-                  new AgentError({
-                    reason: "tool-permission",
-                    message: "The requested tool is not allowed in this run.",
-                  }),
-                );
-              }
-
-              if (untrusted && tool.withdrawnWhenUntrusted) {
-                return yield* Effect.fail(withdrawnError(tool));
-              }
-
+              const tool = yield* allowedTool(part);
               const prepared = yield* tool.prepare(part, context);
 
               if (!("authorize" in prepared)) {
