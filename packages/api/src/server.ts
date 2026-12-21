@@ -1,4 +1,3 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { join } from "node:path";
 
@@ -14,19 +13,17 @@ import { Context, Data, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder, OpenApi } from "effect/http-api";
 
-import { webCaller } from "#src/caller";
 import type { Caller } from "#src/caller";
 import { WebChatLive, WebChat } from "#src/chat";
 import { Api, classifyApiFailure, Internal, NotFound, ServedApi } from "#src/contract";
 import type { ApiFailure } from "#src/contract";
 import { eventStreams } from "#src/event-stream";
-import { Login } from "#src/protocol";
 import type { ErrorCode } from "#src/protocol";
 import { ApiTokens, ApiTokensLive } from "#src/tokens";
 import { assetResponse, loadWebAssets } from "#src/web-assets";
 import type { WebAsset } from "#src/web-assets";
+import { webAuth } from "#src/web-auth";
 import {
-  decodeBody,
   failure,
   internalMessage,
   ListenerError,
@@ -149,8 +146,6 @@ const describeFailure = (response: Response) => {
 
 export const openApiDocument = OpenApi.fromApi(Api);
 
-const throttled = () => failure(429, "rate_limited", "Too many sign-in attempts. Wait a minute.");
-
 export const webHandler = (
   settings: WebSettings,
   chat: WebChat["Service"],
@@ -161,13 +156,9 @@ export const webHandler = (
 ) => {
   const limits = { ...defaultWebLimits, ...overrides };
   const run = runWith(services);
-  const logins = new Map<string, number>();
-  const attempts = new Map<string, { count: number; windowStarted: number }>();
-  let globalAttempts = { count: 0, windowStarted: 0 };
+  const auth = webAuth(settings, tokens, run, limits);
   const streamEvents = eventStreams(chat, run, limits.streams);
-  const secure = settings.origin.startsWith("https:");
   const expectedHost = new URL(settings.origin).host.toLowerCase();
-  const cookieName = secure ? "__Host-poppet" : "poppet";
   const callers = new WeakMap<object, Caller>();
 
   const api = HttpRouter.toWebHandler(
@@ -177,33 +168,6 @@ export const webHandler = (
     ),
     { disableLogger: true },
   );
-
-  const overLimit = (client: string, now: number) => {
-    if (now - globalAttempts.windowStarted >= 60_000) {
-      globalAttempts = { count: 0, windowStarted: now };
-    }
-
-    for (const [address, entry] of attempts) {
-      if (now - entry.windowStarted >= 60_000) {
-        attempts.delete(address);
-      }
-    }
-
-    return (
-      globalAttempts.count >= limits.totalAttempts ||
-      (attempts.get(client)?.count ?? 0) >= limits.clientAttempts
-    );
-  };
-
-  const recordAttempt = (client: string, now: number) => {
-    globalAttempts.count++;
-    const entry = attempts.get(client) ?? { count: 0, windowStarted: now };
-    entry.count++;
-    attempts.set(client, entry);
-  };
-
-  const cookie = (value: string, maxAge: number) =>
-    `${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 
   const route = async (request: Request, client: string) => {
     const url = new URL(request.url);
@@ -247,82 +211,22 @@ export const webHandler = (
         : new Response("Not found", { status: 404 });
     }
 
-    const now = Date.now();
-
-    for (const [key, expiry] of logins) {
-      if (expiry <= now) {
-        logins.delete(key);
-      }
-    }
-
-    const token = request.headers
-      .get("cookie")
-      ?.split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${cookieName}=`))
-      ?.slice(cookieName.length + 1);
-
-    const authenticated = () => token !== undefined && (logins.get(token) ?? 0) > Date.now();
+    const session = auth.session(request);
 
     if (request.method === "POST" && url.pathname === "/api/v1/login") {
-      if (overLimit(client, now)) {
-        return throttled();
-      }
-
-      recordAttempt(client, now);
-      const input = decodeBody(await readBody(request, limits), Login);
-      const digest = createHash("sha256").update(input.key).digest();
-
-      if (!timingSafeEqual(digest, Buffer.from(settings.accessKeyHash, "hex"))) {
-        return failure(401, "incorrect_access_key", "Incorrect access key.");
-      }
-
-      if (logins.size >= limits.sessions) {
-        const oldest = logins.keys().next().value;
-
-        if (oldest !== undefined) {
-          logins.delete(oldest);
-        }
-      }
-
-      const key = randomBytes(32).toString("hex");
-      logins.set(key, now + limits.sessionSeconds * 1000);
-
-      return Response.json(ok, { headers: { "set-cookie": cookie(key, limits.sessionSeconds) } });
+      return auth.login(request, client);
     }
 
-    let caller: Caller | null = authenticated() ? webCaller : null;
+    const access = await auth.authorize(client, session, bearer);
 
-    if (bearer !== undefined) {
-      if (overLimit(client, now)) {
-        return throttled();
-      }
-
-      const name = await run(tokens.verify(bearer));
-
-      if (name === null) {
-        recordAttempt(client, now);
-
-        return failure(401, "unauthorized", "Unknown or revoked API token.");
-      }
-
-      caller = { adapter: "api", senderId: name };
+    if (access instanceof Response) {
+      return access;
     }
 
-    if (caller === null) {
-      return failure(401, "unauthorized", "Sign in to Poppet.");
-    }
-
-    // An open event stream checks this again, so a revoked token or ended sign-in closes it.
-    const stillAuthorized = async () =>
-      bearer === undefined ? authenticated() : (await run(tokens.verify(bearer))) !== null;
+    const { caller, stillAuthorized } = access;
 
     if (request.method === "POST" && url.pathname === "/api/v1/logout") {
-      if (token) {
-        logins.delete(token);
-      }
-
-      return Response.json(ok, { headers: { "set-cookie": cookie("", 0) } });
+      return auth.logout(session);
     }
 
     if (request.method === "POST" && url.pathname === "/api/v1/uploads") {

@@ -10,7 +10,8 @@ reverse proxy.
 
 | Path                                   | Owns                                                                       |
 | -------------------------------------- | -------------------------------------------------------------------------- |
-| `packages/api/src/server.ts`           | The listener, authentication, sign-in, and route handlers                  |
+| `packages/api/src/server.ts`           | The listener, host and origin checks, and route handlers                   |
+| `packages/api/src/web-auth.ts`         | Browser sign-in, API token checks, and attempt limits                      |
 | `packages/api/src/event-stream.ts`     | Server-sent events for a conversation, as snapshots or changes             |
 | `packages/api/src/web-request.ts`      | Bounded request bodies and documented failure responses                    |
 | `packages/api/src/web-assets.ts`       | Built web assets, their compressed copies, and cache headers               |
