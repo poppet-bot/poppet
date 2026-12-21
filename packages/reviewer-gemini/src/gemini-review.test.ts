@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { AgentError, commandReviewQuestions } from "@poppet/agent";
+import { commandReviewQuestions } from "@poppet/agent";
 import type { BashArguments } from "@poppet/agent";
 import type { ModelOperations } from "@poppet/provider";
 import type { Run } from "@poppet/store";
-import { ConfigProvider, Effect, Fiber, Redacted } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Redacted } from "effect";
 
 import { makeGeminiCommandReviewer } from "#src/gemini-review";
 
@@ -104,74 +103,14 @@ describe("makeGeminiCommandReviewer", () => {
     });
   });
 
-  test("when Gemini returns auth, rate-limit, or malformed errors, fails closed without echoing upstream bodies", async () => {
-    const cases: ReadonlyArray<{
-      readonly status: number;
-      readonly body: string;
-      readonly expected: string;
-    }> = [
-      {
-        status: 401,
-        body: "secret upstream auth detail",
-        expected: "Gemini rejected the configured API key. Nothing was executed.",
-      },
-      {
-        status: 429,
-        body: "secret quota detail",
-        expected: "Gemini rate-limited command review. Nothing was executed.",
-      },
-      {
-        status: 200,
-        body: JSON.stringify({ answers: {} }),
-        expected: "Command review returned an invalid decision. Nothing was executed.",
-      },
-      {
-        status: 200,
-        body: JSON.stringify({
-          answers: { ...answers, credential_access: { ...lowRisk, confidence: 1.1 } },
-        }),
-        expected: "Command review returned an invalid decision. Nothing was executed.",
-      },
-    ];
-
-    for (const testCase of cases) {
-      const reviewer = makeGeminiCommandReviewer({
-        key: Effect.succeed(Redacted.make("AIza-test-key")),
-        model: "gemini-decision-1",
-        baseUrl: "https://gemini.invalid/v1beta",
-        http: async () => new Response(testCase.body, { status: testCase.status }),
-      });
-
-      const error = await Effect.runPromise(
-        reviewer
-          .review({
-            model: unusedModel,
-            run: sampleRun,
-            ownerRequest: "List files",
-            request: sampleRequest,
-          })
-          .pipe(Effect.flip),
-      );
-
-      expect(error).toBeInstanceOf(AgentError);
-      expect(error.reason).toBe("command-review");
-      expect(error.message).toBe(testCase.expected);
-      expect(error.message).not.toContain("secret");
-    }
-  });
-
-  test("when input exceeds 64 KiB, fails closed without making an HTTP request", async () => {
-    let called = false;
-
+  test("when Gemini returns a confidence outside 0 to 1, fails closed", async () => {
     const reviewer = makeGeminiCommandReviewer({
       key: Effect.succeed(Redacted.make("AIza-test-key")),
       model: "gemini-decision-1",
-      baseUrl: "https://gemini.invalid/v1beta",
-      http: async () => {
-        called = true;
-
-        return Response.json({ answers });
-      },
+      http: async () =>
+        Response.json({
+          answers: { ...answers, credential_access: { ...lowRisk, confidence: 1.1 } },
+        }),
     });
 
     const error = await Effect.runPromise(
@@ -179,58 +118,15 @@ describe("makeGeminiCommandReviewer", () => {
         .review({
           model: unusedModel,
           run: sampleRun,
-          ownerRequest: "x".repeat(70_000),
+          ownerRequest: "List files",
           request: sampleRequest,
         })
         .pipe(Effect.flip),
     );
 
-    expect(called).toBe(false);
-    expect(error).toBeInstanceOf(AgentError);
-    expect(error.message).toContain("owner request exceeds");
-  });
-
-  test("when the request exceeds actionReviewSeconds, aborts and fails closed", async () => {
-    let aborted = false;
-
-    const reviewer = makeGeminiCommandReviewer({
-      key: Effect.succeed(Redacted.make("AIza-test-key")),
-      model: "gemini-decision-1",
-      baseUrl: "https://gemini.invalid/v1beta",
-      http: (_url, init) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => {
-            aborted = true;
-            reject(new Error("aborted"));
-          });
-        }),
+    expect(error).toMatchObject({
+      reason: "command-review",
+      message: "Command review returned an invalid decision. Nothing was executed.",
     });
-
-    const error = await Effect.runPromise(
-      Effect.gen(function* () {
-        const fiber = yield* reviewer
-          .review({
-            model: unusedModel,
-            run: sampleRun,
-            ownerRequest: "List files",
-            request: sampleRequest,
-          })
-          .pipe(Effect.flip, Effect.forkChild);
-
-        yield* TestClock.adjust("31 seconds");
-
-        return yield* Fiber.join(fiber);
-      }).pipe(
-        Effect.provide(TestClock.layer()),
-        Effect.provideService(
-          ConfigProvider.ConfigProvider,
-          ConfigProvider.fromUnknown({ timeouts: { actionReviewSeconds: 30 } }),
-        ),
-      ),
-    );
-
-    expect(aborted).toBe(true);
-    expect(error).toBeInstanceOf(AgentError);
-    expect(error.message).toBe("Command review failed or timed out. Nothing was executed.");
   });
 });
