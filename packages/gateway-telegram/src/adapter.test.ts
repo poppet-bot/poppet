@@ -124,6 +124,12 @@ describe("telegramAdapterLayer", () => {
     const api = fakeApi([
       ownerMessage(1, {
         text: "@PoppetBot summarise this",
+        reply_to_message: {
+          message_id: 91,
+          chat: forum,
+          from: { id: 100, is_bot: true },
+          text: "Reminder",
+        },
         entities: [{ type: "mention", offset: 0, length: 10 }],
       }),
       { update_id: 2, message: { unexpected: true } },
@@ -154,7 +160,7 @@ describe("telegramAdapterLayer", () => {
     );
 
     expect(received).toEqual([
-      { ...source, messageId: "1", text: "summarise this" },
+      { ...source, messageId: "1", replyTo: "91", text: "summarise this" },
       { ...source, messageId: "3", conversationId: "-100500:7", text: "/status" },
       {
         ...source,

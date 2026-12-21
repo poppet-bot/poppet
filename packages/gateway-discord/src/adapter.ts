@@ -167,6 +167,8 @@ export const discordAdapterLayer = (
         if (
           !Queue.offerUnsafe(messages, {
             messageId: message.id,
+            ...(message.type === MessageType.Reply &&
+              message.reference?.messageId && { replyTo: message.reference.messageId }),
             scopeId: message.guildId,
             parentId,
             conversationId: thread ? message.channelId : null,

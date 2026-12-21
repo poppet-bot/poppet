@@ -201,6 +201,27 @@ requests:
 - A `NO_REPLY` answer gets an entry with no chunks, so it is reconciled once and
   sends nothing.
 
+The delivery loop also picks up overdue [reminders](lists.md#reminders)
+without running a model or consuming a scheduled task slot. Claiming the
+reminder and queuing the title commit together. A unique delivery key links
+the queue to the reminder. Snoozing or rescheduling replaces that key and
+withdraws pending chunks, including those held for quiet hours. A send must
+still claim its pending chunk after the access check. The queue records
+success, failure and uncertainty against the matching key.
+
+Discord and Telegram replies identify the original message. Slack identifies
+the thread root, so a reply can target a reminder posted as a top-level
+message. A reminder inside an existing Slack thread has no unique reply
+target. Use the named item in chat instead.
+
+The gateway matches the sent message ID to its delivery key, checks the bot
+account, owner, scope, parent, conversation and current access, then handles
+[reminder replies](lists.md#follow-ups) without inference. The incoming message
+ID, item change and acknowledgement commit together. An edit, newer delivery
+for the same item or reschedule makes an earlier reply target stale. The
+gateway ignores mismatched targets and asks for clarification on unclear
+replies.
+
 Quiet hours are checked when a chunk is about to send, so nothing about the
 window is stored. `quietHoursEnd` in `@poppet/config` returns the end of the
 window that contains an instant, or null. While it returns a time, scheduled

@@ -5,6 +5,7 @@ import { GatewayError, IncomingMessage } from "#src/adapter";
 import type { ActionApprovals } from "#src/approvals/approvals";
 import { authorized, finish, mark, wake } from "#src/pipeline/context";
 import type { GatewayContext, RunningRequest } from "#src/pipeline/context";
+import { chunks } from "#src/pipeline/replies";
 import { isApprovalManagement, isApprovalReply, isControl } from "#src/pipeline/request";
 import type { Inbox } from "#src/repository";
 
@@ -134,6 +135,44 @@ export const accept = (context: GatewayContext, controls: Controls, input: Incom
     }
 
     const conversation = message.conversationId;
+
+    if (message.replyTo && !isControl(message.text)) {
+      const matches = yield* repo.reminderTargets(adapter.id, account, message);
+
+      if (matches.length) {
+        const [target] = matches;
+
+        const source =
+          adapter.id === "slack" && conversation === `${message.parentId}:${message.replyTo}`
+            ? message.parentId
+            : (conversation ?? message.parentId);
+
+        if (
+          !target ||
+          matches.length !== 1 ||
+          target.scopeId !== message.scopeId ||
+          target.senderId !== message.senderId ||
+          target.parentId !== message.parentId ||
+          target.conversationId !== source
+        ) {
+          return;
+        }
+
+        const destination = conversation ?? source;
+        yield* adapter.checkAccess(message, destination);
+        yield* repo.replyToReminder(
+          adapter.id,
+          account,
+          message,
+          destination,
+          target.runId,
+          (text) => chunks(text, adapter.textLimit),
+        );
+        yield* wake(context.wakes.delivery);
+
+        return;
+      }
+    }
 
     const session =
       conversation === null

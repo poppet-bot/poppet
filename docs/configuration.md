@@ -53,6 +53,8 @@ logs/         worker.log and its archives
 | `provider`                   | `openai-chatgpt` | A registered provider ID. The first registration is the default.      |
 | `model`                      | Unset            | Required for new chats, tasks, and verification.                      |
 | `applicationName`            | `Poppet`         | Name sent at first ChatGPT registration.                              |
+| `lists.suggestFollowUps`     | `true`           | Let chat offer to track unresolved commitments.                       |
+| `lists.defaultReminderTime`  | `09:00`          | Local HH:MM time for [date-only reminders](lists.md#reminders).       |
 | `timeZone`                   | Unset            | An IANA zone. UTC offsets are rejected.                               |
 | `discord`                    | Unset            | `ownerId`, `guildId`, `homeChannelId`. Removing it turns Discord off. |
 | `slack`                      | Unset            | `ownerId`, `teamId`, `homeChannelId`. Removing it turns Slack off.    |
@@ -95,7 +97,7 @@ go to each task's saved destination.
 `timeZone` gives scheduling chats the local date and time, and the agent uses it
 for task times given without an offset or zone. `tasks add` and `tasks edit` use
 it for `--cron` without `--tz`, and quiet hours use it when they have no zone of
-their own. One-off `--at` times still need an offset.
+their own. One-off scheduled task `--at` times still need an offset.
 
 ## Timeouts and limits
 
@@ -205,7 +207,7 @@ with 24-hour wall-clock times. `timeZone` falls back to the top-level
 `timeZone`, and one of them is required. A window can cross midnight. `start` and
 `end` must differ.
 
-Scheduled results and failure notices that become ready inside the window wait
+Reminders, scheduled results and failure notices that become ready inside the window wait
 until it ends, then send in their usual order. Tasks still run on time. Replies,
 approval prompts, and tasks without a messaging destination are never held. See
 [delivery](gateways.md#delivery) for how the loop applies the window.

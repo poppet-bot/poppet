@@ -1,5 +1,6 @@
 import { isNoReply } from "@poppet/agent";
 import { quietHoursEnd } from "@poppet/config";
+import type { DeliveryDestination } from "@poppet/store";
 import { Effect } from "effect";
 
 import { authorized, wake } from "#src/pipeline/context";
@@ -7,11 +8,37 @@ import type { GatewayContext } from "#src/pipeline/context";
 import { gatewayRetryDelay } from "#src/pipeline/failure";
 import { answer, chunks } from "#src/pipeline/replies";
 
+const canDeliver = (context: GatewayContext, account: string, destination: DeliveryDestination) =>
+  destination.account === account &&
+  destination.ownerId === context.adapter.policy.ownerId &&
+  destination.scopeId === context.adapter.policy.scopeId;
+
 const scheduleResults = (context: GatewayContext) =>
   Effect.gen(function* () {
     const { adapter, repo, store } = context;
     const account = yield* adapter.accountId;
     yield* repo.rejectScheduledDeliveries(adapter.id, account);
+
+    for (const reminder of yield* repo.dueReminders(
+      adapter.id,
+      context.clock.currentTimeMillisUnsafe(),
+    )) {
+      const { destination, deliveryKey, title, waitingFor } = reminder;
+
+      const text =
+        reminder.status === "waiting"
+          ? `Any update${waitingFor ? " from " + waitingFor : ""} about “${title}”? Reply Done, Tomorrow or a weekday.`
+          : `Reminder: ${title}`;
+
+      yield* repo.scheduleResult(
+        deliveryKey,
+        deliveryKey,
+        destination,
+        chunks(text, adapter.textLimit),
+        canDeliver(context, account, destination),
+        reminder.version,
+      );
+    }
 
     for (const item of yield* repo.scheduled(adapter.id)) {
       const run = yield* store.run(item.runId);
@@ -22,11 +49,6 @@ const scheduleResults = (context: GatewayContext) =>
 
       const destination = item.destination;
 
-      const enabled =
-        destination.account === account &&
-        destination.ownerId === adapter.policy.ownerId &&
-        destination.scopeId === adapter.policy.scopeId;
-
       const text = answer(run);
 
       yield* repo.scheduleResult(
@@ -34,7 +56,7 @@ const scheduleResults = (context: GatewayContext) =>
         item.runId,
         destination,
         isNoReply(text) ? [] : chunks(text, adapter.textLimit),
-        enabled,
+        canDeliver(context, account, destination),
       );
     }
   });
@@ -50,11 +72,6 @@ const scheduleFailureNotices = (context: GatewayContext) =>
     for (const item of yield* repo.failedScheduled(adapter.id, since)) {
       const destination = item.destination;
 
-      const enabled =
-        destination.account === account &&
-        destination.ownerId === adapter.policy.ownerId &&
-        destination.scopeId === adapter.policy.scopeId;
-
       const text = `Scheduled task "${item.name}" failed (${item.reason}). Inspect it with: poppet tasks show ${item.jobId}`;
 
       yield* repo.scheduleResult(
@@ -62,7 +79,7 @@ const scheduleFailureNotices = (context: GatewayContext) =>
         item.noticeId,
         destination,
         item.repeated ? [] : chunks(text, adapter.textLimit),
-        enabled,
+        canDeliver(context, account, destination),
       );
     }
   });
@@ -108,7 +125,10 @@ export const deliverNext = (context: GatewayContext) => {
 
     yield* Effect.gen(function* () {
       yield* adapter.checkAccess(entry.message, destination);
-      yield* repo.delivering(delivery);
+
+      if (!(yield* repo.delivering(delivery))) {
+        return;
+      }
 
       yield* Effect.uninterruptibleMask((restore) =>
         restore(adapter.send(destination, delivery.text, `${entry.id}-${delivery.position}`)).pipe(

@@ -42,7 +42,7 @@ const knownZone = (timeZone: string) => {
   }
 };
 
-const ClockTime = Schema.String.check(
+export const ClockTime = Schema.String.check(
   Schema.makeFilter(
     (time) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time) || "Use a 24-hour HH:MM time, such as 07:30.",
   ),

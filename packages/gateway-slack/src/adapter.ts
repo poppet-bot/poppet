@@ -95,6 +95,7 @@ export const incomingMessage = (
 
   return {
     messageId: `${event.channel}:${event.ts}`,
+    ...(event.thread_ts && { replyTo: event.thread_ts }),
     scopeId: team_id,
     parentId: event.channel,
     conversationId: event.thread_ts ? `${event.channel}:${event.thread_ts}` : null,

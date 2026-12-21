@@ -51,6 +51,7 @@ migrator records IDs only, so it cannot detect an edited migration.
 | Package           | Defined in                      | Tables                                                                                                                         |
 | ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `@poppet/store`   | `store/src/migrations/`         | `sessions`, `runs`, `messages`, `tool_calls`, `attachments`, `approvals`, `session_search`, and the `searchable_messages` view |
+| `@poppet/lists`   | `lists/src/migrations.ts`       | `lists`, `list_items` and `list_reminders`                                                                                     |
 | `@poppet/memory`  | `memory/src/migrations.ts`      | `memory_revisions` and the `memories` view                                                                                     |
 | `@poppet/tasks`   | `tasks/src/store/migrations.ts` | `jobs`, `job_occurrences`, `job_skips`, `job_provider_pauses`, `job_notes`                                                     |
 | `@poppet/gateway` | `gateway/src/migrations.ts`     | `gateway_bindings`, `gateway_inbox`, `gateway_deliveries`, `gateway_approvals`                                                 |
@@ -58,7 +59,9 @@ migrator records IDs only, so it cannot detect an edited migration.
 
 The store migrates its own tables first. Each other package migrates when its
 layer starts. The gateway migrates the task schema first, because it reads
-occurrences. The store refuses a ledger newer than the build, a database from
+occurrences. After both gateway and list tables exist, the gateway installs
+reminder delivery triggers with the `reminder_delivery_migrations` ledger.
+The store refuses a ledger newer than the build, a database from
 another application, and a development database from before the baseline. Those
 need a fresh data directory. Nothing resets a database by itself.
 
