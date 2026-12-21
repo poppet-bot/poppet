@@ -16,8 +16,9 @@ import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effec
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder, OpenApi } from "effect/http-api";
 
-import { WebChatLive, WebChat, webCaller } from "#src/chat";
-import type { Caller } from "#src/chat";
+import { webCaller } from "#src/caller";
+import type { Caller } from "#src/caller";
+import { WebChatLive, WebChat } from "#src/chat";
 import { Api, classifyApiFailure, Internal, NotFound, ServedApi } from "#src/contract";
 import type { ApiFailure } from "#src/contract";
 import { Login, SessionId } from "#src/protocol";

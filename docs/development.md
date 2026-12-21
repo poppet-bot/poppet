@@ -248,6 +248,8 @@ packages/
   api/                      @poppet/api
     src/server.ts           Web settings, listener, authentication, assets, and API routes
     src/chat.ts             Submission receipts, runs, snapshots, approvals, stop, and delete
+    src/uploads.ts          Uploaded files: checks, expiry, and use by a submission
+    src/migrations.ts       Web chat, API token, and upload tables
     src/contract.ts         HttpApi definition, typed errors, and OpenAPI metadata
     src/protocol.ts         Request and response schemas shared with clients
     src/client.ts           Typed fetch client used by web chat and other TypeScript clients
