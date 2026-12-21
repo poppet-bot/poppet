@@ -337,23 +337,30 @@ const makeWebChat = Effect.gen(function* () {
     });
   };
 
+  const sessionReceipts = (id: string) =>
+    sql`SELECT * FROM web_chat_submissions WHERE session_id = ${id} ORDER BY rowid`.pipe(
+      decodeRows(ReceiptRow),
+      Effect.map((rows) => rows.map(toReceipt)),
+    );
+
+  const activeReply = (id: string): ActiveReply => {
+    const running = active.get(id);
+
+    return running ? { id: running.id, input: running.input, text: running.text } : null;
+  };
+
   const snapshot = (id: string) =>
     Effect.gen(function* () {
       const session = yield* requireSession(id);
       const messages = yield* store.messages(id);
-
-      const receipts =
-        yield* sql`SELECT * FROM web_chat_submissions WHERE session_id = ${id} ORDER BY rowid`.pipe(
-          decodeRows(ReceiptRow),
-        );
-
-      const running = active.get(id);
+      const receipts = yield* sessionReceipts(id);
+      const reply = activeReply(id);
 
       return {
         session: summary(session),
         messages: visibleMessages(id, messages, yield* approvalCards(id)),
-        receipts: receipts.map(toReceipt),
-        active: running ? { id: running.id, input: running.input, text: running.text } : null,
+        receipts,
+        active: reply,
       } satisfies ChatSnapshot;
     });
 
@@ -436,18 +443,6 @@ const makeWebChat = Effect.gen(function* () {
         latestReceipt: latest ? toReceipt(latest) : null,
       } satisfies SessionSummary;
     });
-
-  const sessionReceipts = (id: string) =>
-    sql`SELECT * FROM web_chat_submissions WHERE session_id = ${id} ORDER BY rowid`.pipe(
-      decodeRows(ReceiptRow),
-      Effect.map((rows) => rows.map(toReceipt)),
-    );
-
-  const activeReply = (id: string): ActiveReply => {
-    const running = active.get(id);
-
-    return running ? { id: running.id, input: running.input, text: running.text } : null;
-  };
 
   // Changes-mode clients resume by event ID. Each ID names what its client has seen, as hashes,
   // in a bounded cache. IDs from before a restart carry another boot prefix, so they miss.
