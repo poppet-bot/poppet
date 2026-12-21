@@ -419,6 +419,12 @@ describe.concurrent("web chat", () => {
           change: { action: "remind", itemId, at: "yesterday", delivery: null },
         }),
       ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        client.updateLists({
+          revision: waiting.revision,
+          change: { action: "remind", itemId, at: "2099-06-01", delivery: "discord:" },
+        }),
+      ).rejects.toMatchObject({ status: 400, message: expect.stringContaining("<gateway>") });
       expect(await client.lists()).toEqual(waiting);
     } finally {
       await app.runtime.dispose();

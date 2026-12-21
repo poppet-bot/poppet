@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { timeout } from "@poppet/io";
 import { Lists, ListsLive } from "@poppet/lists";
-import { StoreError } from "@poppet/store";
+import { parseDestination, StoreError } from "@poppet/store";
 import { TaskDestinations } from "@poppet/tasks";
 import { Context, Layer, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -30,22 +30,23 @@ const makeListApi = Effect.gen(function* () {
     update: (update: ListUpdate) =>
       Effect.gen(function* () {
         const to = "delivery" in update.change ? update.change.delivery : null;
-        const split = to?.indexOf(":") ?? -1;
+        const target = to === null ? null : parseDestination(to);
+
+        if (to !== null && target === null) {
+          return yield* Effect.fail(
+            invalid("Enter delivery as <gateway> or <gateway>:<conversation-id>."),
+          );
+        }
 
         const destination =
-          to && destinations
-            ? yield* destinations
-                .resolve(
-                  split < 0 ? to : to.slice(0, split),
-                  split < 0 ? null : to.slice(split + 1),
-                )
-                .pipe(
-                  Effect.mapError((error) => invalid(error.message)),
-                  Effect.timeoutOrElse({
-                    duration,
-                    orElse: () => Effect.fail(invalid("Destination lookup timed out.")),
-                  }),
-                )
+          target && destinations
+            ? yield* destinations.resolve(target.adapter, target.conversationId).pipe(
+                Effect.mapError((error) => invalid(error.message)),
+                Effect.timeoutOrElse({
+                  duration,
+                  orElse: () => Effect.fail(invalid("Destination lookup timed out.")),
+                }),
+              )
             : null;
 
         return yield* sql

@@ -8,7 +8,7 @@ import { Lists, ListCommand } from "@poppet/lists";
 import type { MCP } from "@poppet/mcp";
 import { MCPCommand, inspectMCP } from "@poppet/mcp";
 import type { Memory } from "@poppet/memory";
-import { Session, Store } from "@poppet/store";
+import { parseDestination, Session, Store } from "@poppet/store";
 import {
   WorkerRequests,
   WorkerRequestError,
@@ -84,14 +84,18 @@ const answer = (request: WorkerQuery) =>
           return yield* Effect.fail(new WorkerRequestError({ message: "Messaging unavailable." }));
         }
 
-        const to = command.delivery;
-        const split = to.indexOf(":");
+        const target = parseDestination(command.delivery);
+
+        if (target === null) {
+          return yield* Effect.fail(
+            new WorkerRequestError({
+              message: "Use --to <gateway> or --to <gateway>:<conversation-id>.",
+            }),
+          );
+        }
 
         const destination = yield* messaging
-          .resolveDestination(
-            split < 0 ? to : to.slice(0, split),
-            split < 0 ? null : to.slice(split + 1),
-          )
+          .resolveDestination(target.adapter, target.conversationId)
           .pipe(
             Effect.timeoutOrElse({
               duration: yield* timeout("taskOperationSeconds"),

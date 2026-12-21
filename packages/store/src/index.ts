@@ -2,6 +2,8 @@ export { Store, StoreLive } from "#src/service";
 
 export { callDigest } from "#src/queries/approvals";
 
+export { parseDestination } from "#src/destination";
+
 export { StoreError, reportAs } from "#src/errors";
 
 export { decodeRow, decodeRows } from "#src/sql";

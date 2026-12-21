@@ -1,6 +1,6 @@
 import { AppConfig } from "@poppet/config";
 import type { TaskApprovalPolicy } from "@poppet/config";
-import { DeliveryDestination } from "@poppet/store";
+import { parseDestination } from "@poppet/store";
 import {
   remoteTaskCommand,
   executeLocalTaskCommand,
@@ -132,19 +132,13 @@ export const parseTaskDestination = (text: string | undefined) => {
     return undefined;
   }
 
-  const separator = text.indexOf(":");
-  const adapter = separator < 0 ? text : text.slice(0, separator);
-  const conversationId = separator < 0 ? null : text.slice(separator + 1);
+  const destination = parseDestination(text);
 
-  if (
-    !Schema.is(DeliveryDestination.fields.adapter)(adapter) ||
-    (conversationId !== null &&
-      (conversationId.length === 0 || conversationId.trim() !== conversationId))
-  ) {
+  if (destination === null) {
     throw new TaskError({ message: "Use --to <gateway> or --to <gateway>:<conversation-id>." });
   }
 
-  return { adapter, conversationId };
+  return destination;
 };
 
 export const parseRelativeTime = (text: string, now = Date.now()): number => {

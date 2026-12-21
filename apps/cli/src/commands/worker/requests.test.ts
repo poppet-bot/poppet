@@ -13,6 +13,7 @@ import type { Approval, Run } from "@poppet/store";
 import { WorkerRequests } from "@poppet/worker";
 import { Deferred, Effect, Layer, Schema, Stream } from "effect";
 
+import { MessagingWorker } from "#src/commands/gateway/gateways";
 import { WorkerRequestsLive } from "#src/commands/worker/requests";
 
 import { testAppConfig } from "../../../../../tools/testing/app-config";
@@ -140,6 +141,41 @@ describe("WorkerRequestsLive", () => {
           }),
         ).pipe(Effect.provide(layer)),
       );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when a reminder names a malformed destination, rejects it before asking a gateway", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-worker-requests-"));
+
+    const layer = workerLayer(directory, {
+      send: () => Stream.die("Unexpected inference"),
+      resume: () => Stream.die("Unexpected resume"),
+      nameSession: () => Effect.void,
+    });
+
+    try {
+      const response = await Effect.runPromise(
+        Effect.scoped(
+          WorkerRequests.use((requests) =>
+            requests.handle(new Request("http://localhost/v1/queries", { method: "POST" }), {
+              kind: "lists",
+              command: { action: "remind", itemId: 1, at: "2099-06-01", delivery: "discord:" },
+            }),
+          ),
+        ).pipe(
+          Effect.provideService(MessagingWorker, {
+            resolveDestination: () => Effect.die("Unexpected destination lookup"),
+            homeDestination: Effect.succeed(null),
+            run: Effect.never,
+            status: Effect.succeed({}),
+          }),
+          Effect.provide(layer),
+        ),
+      );
+
+      expect(await response.text()).toContain("Use --to <gateway>");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
