@@ -15,9 +15,10 @@ import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { GatewayError } from "#src/adapter";
-import type { ApprovalState, IncomingMessage } from "#src/adapter";
+import type { IncomingMessage } from "#src/adapter";
 import { gatewaySchema, reminderDeliverySchema } from "#src/migrations";
 import { isControl } from "#src/pipeline/request";
+import { approvalQueries } from "#src/queries/approvals";
 import { namingQueries } from "#src/queries/naming";
 import { gatewayRecords, Inbox, operation } from "#src/records";
 import type { InboxState } from "#src/records";
@@ -31,35 +32,6 @@ const Delivery = Schema.Struct({
 });
 
 export type Delivery = typeof Delivery.Type;
-
-interface OpenApproval {
-  readonly id: string;
-  readonly adapter: string;
-  readonly account: string;
-  readonly conversationId: string;
-  readonly parentId: string;
-  readonly runId: string;
-  readonly kind: "bash" | "mcp";
-  readonly expiresAt: number;
-}
-
-const SavedApproval = Schema.Struct({
-  id: Schema.String,
-  conversationId: Schema.String,
-  parentId: Schema.String,
-  messageId: Schema.NullOr(Schema.String),
-  state: Schema.Literals([
-    "pending",
-    "approved",
-    "denied",
-    "expired",
-    "cancelled",
-    "superseded",
-    "unavailable",
-  ]),
-});
-
-export type SavedApproval = typeof SavedApproval.Type;
 
 const conflictingSession = () =>
   new StoreError({ reason: "storage", message: "Conflicting messaging session" });
@@ -78,6 +50,7 @@ const repository = Effect.gen(function* () {
   yield* migrate(reminderDeliverySchema);
 
   return {
+    ...approvalQueries(sql),
     ...namingQueries(sql, records),
     rejectScheduledDeliveries: operation((adapter: string, account: string) =>
       sql`UPDATE gateway_deliveries SET state = 'failed' WHERE state = 'pending' AND inbox_id IN (
@@ -472,40 +445,6 @@ const repository = Effect.gen(function* () {
             AND inbox_id IN (SELECT id FROM gateway_inbox
               WHERE adapter = ${adapter} AND account = ${account})`;
         }),
-      ),
-    ),
-    openApproval: operation((approval: OpenApproval) =>
-      sql`INSERT INTO gateway_approvals ${sql.insert({ ...approval, state: "pending" })}
-        ON CONFLICT DO NOTHING`.pipe(Effect.asVoid),
-    ),
-    promptedApproval: operation((id: string, messageId: string) =>
-      sql`UPDATE gateway_approvals SET message_id = ${messageId} WHERE id = ${id}`.pipe(
-        Effect.asVoid,
-      ),
-    ),
-    settleApproval: operation((id: string, state: ApprovalState) =>
-      sql`UPDATE gateway_approvals SET state = ${state}
-        WHERE id = ${id} AND state = 'pending'`.pipe(Effect.asVoid),
-    ),
-    approval: operation((id: string) =>
-      sql`SELECT id, conversation_id, parent_id, message_id, state FROM gateway_approvals
-        WHERE id = ${id}`.pipe(decodeRow(SavedApproval)),
-    ),
-    openPrompts: operation((adapter: string, account: string) =>
-      sql`SELECT id, conversation_id, parent_id, message_id, state FROM gateway_approvals
-        WHERE adapter = ${adapter} AND account = ${account} AND state = 'pending'`.pipe(
-        decodeRows(SavedApproval),
-      ),
-    ),
-    scheduledApprovals: operation((adapter: string, account: string) =>
-      sql`SELECT id FROM approvals
-        WHERE state = 'pending'
-          AND json_extract(requester, '$.surface') = 'scheduled'
-          AND json_extract(requester, '$.adapter') = ${adapter}
-          AND json_extract(requester, '$.account') = ${account}
-        ORDER BY created_at, id`.pipe(
-        decodeRows(Schema.Struct({ id: Schema.String })),
-        Effect.map((rows) => rows.map((row) => row.id)),
       ),
     ),
     status: operation(() =>
