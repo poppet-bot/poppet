@@ -23,6 +23,8 @@ export {
 
 export { clip, fitPrefix, fitText, longestFit, readableSize } from "#src/budget";
 
+export { parseDuration } from "#src/duration";
+
 export { formatLogLine, LogfmtLoggerLive, writeDiagnostic, type LogValue } from "#src/log";
 
 export {

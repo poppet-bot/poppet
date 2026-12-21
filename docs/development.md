@@ -267,6 +267,7 @@ packages/
   io/                       @poppet/io
     src/io.ts               Bounded stream reads and subprocess cleanup
     src/text.ts             Surrogate-safe prefixes and escaping for approval displays
+    src/duration.ts         Durations such as `30s` and `2h`
     src/budget.ts           Byte-budget text fitting
     src/files.ts            Private directories and missing-file handling
     src/log.ts              logfmt diagnostics
