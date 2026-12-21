@@ -79,6 +79,35 @@ const response = (text = "Answer") =>
     },
   });
 
+interface TestToolCall {
+  readonly namespace: string | null;
+  readonly name: string;
+  readonly callId: string;
+  readonly arguments: string;
+}
+
+const toolCallCompletion = (call: TestToolCall) => ({
+  output: [{ type: "tool-call" as const, ...call }],
+  continuation: {
+    version: 1 as const,
+    provider: "test-provider",
+    model: "test-model",
+    data: {},
+  },
+  finishReason: "tool-calls" as const,
+  usage: null,
+});
+
+const toolCallResponse = (call: TestToolCall) =>
+  Stream.make({ type: "completed" as const, response: toolCallCompletion(call) });
+
+const bashCall = (command: string, callId = "bash-1") => ({
+  namespace: "poppet_system",
+  name: "bash",
+  callId,
+  arguments: JSON.stringify({ command, cwd: "/tmp", timeoutSeconds: 5 }),
+});
+
 const fixture = async (
   overrides: Partial<GatewayAdapter["Service"]> = {},
   stream: ModelOperations["stream"] | FakeProvider = () => response(),
@@ -534,35 +563,16 @@ describe.concurrent("Gateway", () => {
             return response("Done");
           }
 
-          return Stream.make({
-            type: "completed",
-            response: {
-              output: [
-                {
-                  type: "tool-call",
-                  namespace: kind === "bash" ? "poppet_system" : definition.namespace,
-                  name: kind === "bash" ? "bash" : definition.name,
+          return toolCallResponse(
+            kind === "bash"
+              ? bashCall("restart-service", "restart-1")
+              : {
+                  namespace: definition.namespace,
+                  name: definition.name,
                   callId: "restart-1",
-                  arguments:
-                    kind === "bash"
-                      ? JSON.stringify({
-                          command: "restart-service",
-                          cwd: "/tmp",
-                          timeoutSeconds: 5,
-                        })
-                      : JSON.stringify(args),
+                  arguments: JSON.stringify(args),
                 },
-              ],
-              continuation: {
-                version: 1,
-                provider: "test-provider",
-                model: "test-model",
-                data: {},
-              },
-              finishReason: "tool-calls",
-              usage: null,
-            },
-          });
+          );
         },
         true,
         {},
@@ -779,32 +789,7 @@ describe.concurrent("Gateway", () => {
           return response("Resumed and done");
         }
 
-        return Stream.make({
-          type: "completed",
-          response: {
-            output: [
-              {
-                type: "tool-call",
-                namespace: "poppet_system",
-                name: "bash",
-                callId: "restart-1",
-                arguments: JSON.stringify({
-                  command: "restart-service",
-                  cwd: "/tmp",
-                  timeoutSeconds: 5,
-                }),
-              },
-            ],
-            continuation: {
-              version: 1,
-              provider: "test-provider",
-              model: "test-model",
-              data: {},
-            },
-            finishReason: "tool-calls",
-            usage: null,
-          },
-        });
+        return toolCallResponse(bashCall("restart-service", "restart-1"));
       },
       true,
       {},
@@ -895,32 +880,7 @@ describe.concurrent("Gateway", () => {
           return response("Hi there");
         }
 
-        return Stream.make({
-          type: "completed",
-          response: {
-            output: [
-              {
-                type: "tool-call",
-                namespace: "poppet_system",
-                name: "bash",
-                callId: "restart-1",
-                arguments: JSON.stringify({
-                  command: "restart-service",
-                  cwd: "/tmp",
-                  timeoutSeconds: 5,
-                }),
-              },
-            ],
-            continuation: {
-              version: 1,
-              provider: "test-provider",
-              model: "test-model",
-              data: {},
-            },
-            finishReason: "tool-calls",
-            usage: null,
-          },
-        });
+        return toolCallResponse(bashCall("restart-service", "restart-1"));
       },
       true,
       {},
@@ -1017,33 +977,9 @@ describe.concurrent("Gateway", () => {
           ]);
 
           yield* store.startRun(run.id);
-          yield* store.recordToolCalls(
-            run.id,
-            {
-              output: [
-                {
-                  type: "tool-call",
-                  callId: "bash-1",
-                  namespace: "poppet_system",
-                  name: "bash",
-                  arguments: JSON.stringify({
-                    command: "restart-service",
-                    cwd: "/tmp",
-                    timeoutSeconds: 5,
-                  }),
-                },
-              ],
-              continuation: {
-                version: 1,
-                provider: "test-provider",
-                model: "test-model",
-                data: {},
-              },
-              finishReason: "tool-calls",
-              usage: null,
-            },
-            [{ callId: "bash-1", reviewed: true }],
-          );
+          yield* store.recordToolCalls(run.id, toolCallCompletion(bashCall("restart-service")), [
+            { callId: "bash-1", reviewed: true },
+          ]);
           yield* store.recordToolReview(run.id, "bash-1", {
             decision: "needs_approval",
             reason: "Restart service",
@@ -1115,27 +1051,11 @@ describe.concurrent("Gateway", () => {
           ? response(
               '{"decision":"needs_approval","reason":"Confirm before overwriting private content","target":"Record 42","effects":"Replace the record text"}',
             )
-          : Stream.make({
-              type: "completed",
-              response: {
-                output: [
-                  {
-                    type: "tool-call",
-                    namespace: definition.namespace,
-                    name: definition.name,
-                    callId: "edit-42",
-                    arguments: '{"target":"Record 42","body":"private content"}',
-                  },
-                ],
-                continuation: {
-                  version: 1,
-                  provider: "test-provider",
-                  model: "test-model",
-                  data: {},
-                },
-                finishReason: "tool-calls",
-                usage: null,
-              },
+          : toolCallResponse({
+              namespace: definition.namespace,
+              name: definition.name,
+              callId: "edit-42",
+              arguments: '{"target":"Record 42","body":"private content"}',
             }),
       true,
       {},
@@ -1205,32 +1125,7 @@ describe.concurrent("Gateway", () => {
             return response("Service restarted");
           }
 
-          return Stream.make({
-            type: "completed",
-            response: {
-              output: [
-                {
-                  type: "tool-call",
-                  namespace: "poppet_system",
-                  name: "bash",
-                  callId: "bash-1",
-                  arguments: JSON.stringify({
-                    command: "restart-service",
-                    cwd: "/tmp",
-                    timeoutSeconds: 5,
-                  }),
-                },
-              ],
-              continuation: {
-                version: 1,
-                provider: "test-provider",
-                model: "test-model",
-                data: {},
-              },
-              finishReason: "tool-calls",
-              usage: null,
-            },
-          });
+          return toolCallResponse(bashCall("restart-service"));
         },
         true,
         {},
@@ -1420,38 +1315,22 @@ describe.concurrent("Gateway", () => {
 
           denied = blocked === "access";
 
-          return Stream.make({
-            type: "completed" as const,
-            response: {
-              output: [
-                {
-                  type: "tool-call" as const,
-                  callId: "create",
-                  name: "manage_tasks",
-                  namespace: "poppet_tasks",
-                  arguments: JSON.stringify({
-                    action: "create",
-                    id: null,
-                    name: "Weekly review",
-                    prompt: "Summarize recent conversations",
-                    schedule: { type: "cron", expression: "0 9 * * 5", timezone: "Europe/London" },
-                    delivery,
-                    skill: null,
-                    after: null,
-                    until: null,
-                    endAt: null,
-                  }),
-                },
-              ],
-              finishReason: "tool-calls" as const,
-              usage: null,
-              continuation: {
-                version: 1 as const,
-                provider: "test-provider",
-                model: "test-model",
-                data: {},
-              },
-            },
+          return toolCallResponse({
+            callId: "create",
+            name: "manage_tasks",
+            namespace: "poppet_tasks",
+            arguments: JSON.stringify({
+              action: "create",
+              id: null,
+              name: "Weekly review",
+              prompt: "Summarize recent conversations",
+              schedule: { type: "cron", expression: "0 9 * * 5", timezone: "Europe/London" },
+              delivery,
+              skill: null,
+              after: null,
+              until: null,
+              endAt: null,
+            }),
           });
         },
         true,
@@ -4005,27 +3884,7 @@ describe.concurrent("Gateway concurrent requests", () => {
           return response("Done");
         }
 
-        return Stream.make({
-          type: "completed",
-          response: {
-            output: [
-              {
-                type: "tool-call",
-                namespace: "poppet_system",
-                name: "bash",
-                callId: "bash-1",
-                arguments: JSON.stringify({
-                  command: `restart-${last?.role === "user" ? last.text : ""}`,
-                  cwd: "/tmp",
-                  timeoutSeconds: 5,
-                }),
-              },
-            ],
-            continuation: { version: 1, provider: "test-provider", model: "test-model", data: {} },
-            finishReason: "tool-calls",
-            usage: null,
-          },
-        });
+        return toolCallResponse(bashCall(`restart-${last?.role === "user" ? last.text : ""}`));
       },
       true,
       { maxConcurrentRequests: 2 },
