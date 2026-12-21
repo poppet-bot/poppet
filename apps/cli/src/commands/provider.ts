@@ -7,7 +7,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { terminalKeyInput } from "#src/api-key-input";
 import type { CLIContext } from "#src/commands/context";
 import { UsageError } from "#src/commands/errors";
-import { booleanFlag, jsonFlag } from "#src/commands/flags";
+import { booleanFlag, browserFlag, jsonFlag, nullable } from "#src/commands/flags";
 import { printResult, tableOr, tree, yesNo } from "#src/output";
 import { findProvider } from "#src/runtime";
 
@@ -156,17 +156,13 @@ export const providerCommand = (context: CLIContext) => {
       {
         target: targetArgument,
         provider: providerFlag,
-        browser: Flag.Boolean("browser").pipe(
-          Flag.withDescription(
-            "Open the system browser; --no-browser prints the link and accepts a pasted callback address",
+        browser: browserFlag,
+        callbackPort: nullable(
+          Flag.Int("callback-port").pipe(
+            Flag.withDescription(
+              "Listen for the browser callback on this port, for SSH forwarding",
+            ),
           ),
-          Flag.atMost(1),
-          Flag.map(([value = true]) => value),
-        ),
-        callbackPort: Flag.Int("callback-port").pipe(
-          Flag.withDescription("Listen for the browser callback on this port, for SSH forwarding"),
-          Flag.atMost(1),
-          Flag.map(([value]) => value ?? null),
         ),
       },
       (input) => handle("login", input),

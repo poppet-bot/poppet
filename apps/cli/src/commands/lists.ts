@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import type { CLIContext } from "#src/commands/context";
-import { booleanFlag, jsonFlag } from "#src/commands/flags";
+import { booleanFlag, jsonFlag, nullable } from "#src/commands/flags";
 import { printParsed, tableOr } from "#src/output";
 
 const render = ({ rows, next }: typeof Result.Type) => {
@@ -49,23 +49,13 @@ const render = ({ rows, next }: typeof Result.Type) => {
   );
 };
 
-const optional = (name: string) =>
-  Flag.String(name).pipe(
-    Flag.atMost(1),
-    Flag.map(([value]) => value ?? null),
-  );
+const optional = (name: string) => nullable(Flag.String(name));
 
-const after = Flag.Int("after").pipe(
-  Flag.atMost(1),
-  Flag.map(([value]) => value ?? null),
-);
+const after = nullable(Flag.Int("after"));
 
 const json = { json: jsonFlag };
 
-const priority = Flag.Literals("priority", ["normal", "high"] as const).pipe(
-  Flag.atMost(1),
-  Flag.map(([value]) => value ?? null),
-);
+const priority = nullable(Flag.Literals("priority", ["normal", "high"] as const));
 
 const fields = { notes: optional("notes"), priority, due: optional("due") };
 
@@ -119,10 +109,7 @@ export const listCommands = ({ runtime, queryWorker }: CLIContext) => {
     {
       ...json,
       after,
-      itemId: Flag.Int("item").pipe(
-        Flag.atMost(1),
-        Flag.map(([value]) => value ?? null),
-      ),
+      itemId: nullable(Flag.Int("item")),
     },
     ({ json, ...args }) => run({ action: "reminders", ...args }, json),
   ).pipe(
@@ -161,15 +148,8 @@ export const listCommands = ({ runtime, queryWorker }: CLIContext) => {
       from: optional("from"),
       to: optional("to"),
       completedOn: optional("completed-on"),
-      status: Flag.Literals("status", [
-        "open",
-        "waiting",
-        "done",
-        "cancelled",
-        "all",
-      ] as const).pipe(
-        Flag.atMost(1),
-        Flag.map(([value]) => value ?? null),
+      status: nullable(
+        Flag.Literals("status", ["open", "waiting", "done", "cancelled", "all"] as const),
       ),
       waiting,
       today: booleanFlag("today", "Due today"),

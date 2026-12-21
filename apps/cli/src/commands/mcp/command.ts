@@ -6,7 +6,7 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { readHiddenKey, terminalKeyInput } from "#src/api-key-input";
 import type { CLIContext } from "#src/commands/context";
-import { booleanFlag, jsonFlag } from "#src/commands/flags";
+import { booleanFlag, browserFlag, jsonFlag } from "#src/commands/flags";
 import {
   addMCPServer,
   loginMCPServer,
@@ -124,14 +124,6 @@ export const mcpCommand = (context: CLIContext) => {
       Effect.provide([runtime.apiKeys, runtime.mcpSignIns, runtime.secrets, runtime.config]),
     );
 
-  const browser = Flag.Boolean("browser").pipe(
-    Flag.withDescription(
-      "Open the system browser; --no-browser prints the link and accepts a pasted callback address",
-    ),
-    Flag.atMost(1),
-    Flag.map(([value = true]) => value),
-  );
-
   return Command.make("mcp").pipe(
     Command.withDescription("Add, remove and inspect MCP servers"),
     Command.withSubcommands([
@@ -168,7 +160,7 @@ export const mcpCommand = (context: CLIContext) => {
         "login",
         {
           id: Argument.String("server"),
-          browser,
+          browser: browserFlag,
           callbackPort: Flag.Int("callback-port").pipe(
             Flag.withDescription("Override the OAuth callback port for this sign-in"),
             Flag.optional,

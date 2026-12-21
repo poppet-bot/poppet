@@ -14,7 +14,21 @@ export const booleanFlag = (name: string, description: string) =>
     Flag.map(([value = false]) => value),
   );
 
+export const nullable = <A>(flag: Flag.Flag<A>) =>
+  flag.pipe(
+    Flag.atMost(1),
+    Flag.map(([value]) => value ?? null),
+  );
+
 export const jsonFlag = booleanFlag("json", "Print JSON instead of human-readable text");
+
+export const browserFlag = Flag.Boolean("browser").pipe(
+  Flag.withDescription(
+    "Open the system browser; --no-browser prints the link and accepts a pasted callback address",
+  ),
+  Flag.atMost(1),
+  Flag.map(([value = true]) => value),
+);
 
 export const skillFlag = Flag.String("skill").pipe(
   Flag.withSchema(SkillName),
