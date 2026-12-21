@@ -7,7 +7,7 @@ import { authorized, finish, mark, wake } from "#src/pipeline/context";
 import type { GatewayContext, RunningRequest } from "#src/pipeline/context";
 import { chunks } from "#src/pipeline/replies";
 import { isApprovalManagement, isApprovalReply, isControl } from "#src/pipeline/request";
-import type { Inbox } from "#src/repository";
+import type { Inbox } from "#src/records";
 
 export interface Controls {
   readonly approvals: ActionApprovals;

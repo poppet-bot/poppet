@@ -267,7 +267,8 @@ packages/
     src/registration.ts     GatewayRegistration contract for bundled and external gateways
     src/adapter.ts          GatewayAdapter contract and incoming message types
     src/settings.ts         Shared protected settings files
-    src/repository.ts       Gateway inbox, binding, and approval persistence
+    src/repository.ts       GatewayRepository service, which combines the queries, and task delivery reads
+    src/records.ts          Inbox rows and the reads and inserts the queries share
     src/approvals/          Approval requests and formatting for Bash and reviewed MCP actions
     src/pipeline/           Sender authorization, sessions, inbox execution, delivery, and thread naming
   gateway-discord/          @poppet/gateway-discord, Discord adapter, approvals, attachments, and setup

@@ -6,7 +6,8 @@ import type { Clock, Duration, Fiber } from "effect";
 
 import type { GatewayAdapter, GatewayError, GatewayPolicy, IncomingMessage } from "#src/adapter";
 import { chunks } from "#src/pipeline/replies";
-import type { GatewayRepository, Inbox } from "#src/repository";
+import type { Inbox } from "#src/records";
+import type { GatewayRepository } from "#src/repository";
 
 interface GatewayWakes {
   readonly inbox: Queue.Queue<void>;

@@ -5,7 +5,7 @@ import { Effect, Result } from "effect";
 import { GatewayError } from "#src/adapter";
 import { authorized } from "#src/pipeline/context";
 import type { GatewayContext } from "#src/pipeline/context";
-import type { Inbox } from "#src/repository";
+import type { Inbox } from "#src/records";
 
 const definitiveNamingFailure = (cause: unknown) =>
   cause instanceof GatewayError &&

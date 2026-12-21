@@ -12,7 +12,7 @@ import { failureDecision } from "#src/pipeline/failure";
 import { answer } from "#src/pipeline/replies";
 import { prepareSession } from "#src/pipeline/session";
 import type { SessionSetup } from "#src/pipeline/session";
-import type { Inbox } from "#src/repository";
+import type { Inbox } from "#src/records";
 
 export interface Execution {
   readonly agent: Agent["Service"];

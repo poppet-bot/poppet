@@ -14,7 +14,8 @@ import {
 import { authorized, finish, mark, wake } from "#src/pipeline/context";
 import type { GatewayContext } from "#src/pipeline/context";
 import { answer as runAnswer } from "#src/pipeline/replies";
-import type { Inbox, SavedApproval } from "#src/repository";
+import type { Inbox } from "#src/records";
+import type { SavedApproval } from "#src/repository";
 
 const missing =
   "No matching pending approval in this conversation. It may have expired; request the operation again.";
