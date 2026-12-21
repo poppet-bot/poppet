@@ -7,6 +7,7 @@ import { SkillName, SkillSnapshot } from "@poppet/store";
 import { Effect, Schema } from "effect";
 
 import { AgentError } from "#src/errors";
+import { listRoutines } from "#src/skills/list-routines";
 
 const maxBytes = 8192;
 
@@ -33,15 +34,37 @@ export const contextFiles = Effect.gen(function* () {
   const { dataDirectory } = yield* AppConfig;
   const rootPath = async () => join(await realpath(dataDirectory), "skills");
 
+  const locate = async (name: string) => {
+    try {
+      const root = await rootPath();
+      await directoryInfo(root);
+      const parent = join(root, name);
+
+      return { root, parent, original: await directoryInfo(parent) };
+    } catch (cause) {
+      const bundled = listRoutines.get(name);
+
+      if (bundled !== undefined && isMissingFile(cause)) {
+        return { bundled };
+      }
+
+      throw cause;
+    }
+  };
+
   const read = (name: string) =>
     Effect.tryPromise({
       try: async (signal) => {
         Schema.decodeUnknownSync(SkillName)(name);
         signal.throwIfAborted();
-        const root = await rootPath();
-        await directoryInfo(root);
-        const parent = join(root, name);
-        const original = await directoryInfo(parent);
+
+        const folder = await locate(name);
+
+        if ("bundled" in folder) {
+          return folder.bundled;
+        }
+
+        const { root, parent, original } = folder;
         const path = join(parent, "SKILL.md");
 
         const handle = await openNoFollow(path);
@@ -137,5 +160,10 @@ export const contextFiles = Effect.gen(function* () {
 
   const load = (name: string) => read(name).pipe(Effect.map((content) => ({ name, content })));
 
-  return { list, load };
+  return {
+    list: list.pipe(
+      Effect.map((names) => [...new Set([...names, ...listRoutines.keys()])].toSorted()),
+    ),
+    load,
+  };
 });

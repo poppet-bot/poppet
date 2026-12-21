@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { Agent, ChatSettings, defaultPolicy, SkillsLive } from "@poppet/agent";
 import type { ChatEvent, SendOptions } from "@poppet/agent";
+import { ListsLive } from "@poppet/lists";
 import { MCP } from "@poppet/mcp";
 import { LocalMemoryLive } from "@poppet/memory";
 import { Store, StoreLive } from "@poppet/store";
@@ -27,6 +28,7 @@ const workerLayer = (directory: string, agent: Agent["Service"]) => {
       Layer.provide([
         config,
         store,
+        ListsLive.pipe(Layer.provide(store)),
         LocalMemoryLive.pipe(Layer.provide(store)),
         SkillsLive.pipe(Layer.provide(config)),
         Layer.succeed(ChatSettings, defaultPolicy),

@@ -18,6 +18,7 @@ import { doctorCommand } from "#src/commands/doctor/command";
 import { UsageError } from "#src/commands/errors";
 import { gatewayCommand } from "#src/commands/gateway/command";
 import { gateways, loadRegisteredGateways } from "#src/commands/gateway/registry";
+import { listCommands } from "#src/commands/lists";
 import { mcpCommand } from "#src/commands/mcp/command";
 import { memoryCommand } from "#src/commands/memory/command";
 import { providerCommand } from "#src/commands/provider";
@@ -60,6 +61,7 @@ export const makeCLI = (
       doctorCommand(context),
       gatewayCommand(context),
       mcpCommand(context),
+      ...listCommands(context),
       memoryCommand(context),
       providerCommand(context),
       reviewCommand(context),

@@ -965,7 +965,10 @@ describe.concurrent("chat.ts", () => {
           worker = await chat.startWorker();
         }
 
-        expect(await inspect(["skills", "list", "--json"])).toEqual(["weekly-review"]);
+        expect(await inspect(["skills", "list", "--json"])).toEqual([
+          "daily-briefing",
+          "weekly-review",
+        ]);
 
         await chat.invoke(["chat", "new", "--skill", "weekly-review", "Review", "--literal"]);
         const id = chat.errors.find((line) => line.startsWith("Session: "))!.slice(9);
@@ -1123,7 +1126,7 @@ describe.concurrent("chat.ts", () => {
       await writeFile(join(chat.directory, "skills", "weekly-review", "SKILL.md"), "# Weekly");
 
       await chat.invoke(["skills", "list"]);
-      expect(chat.lines.at(-1)).toBe("deploy  manual-only\nweekly-review");
+      expect(chat.lines.at(-1)).toBe("daily-briefing\ndeploy  manual-only\nweekly-review");
       await chat.invoke(["skills", "show", "deploy", "--json"]);
       expect(JSON.parse(chat.lines.at(-1)!)).toEqual({ name: "deploy", content, manualOnly: true });
 

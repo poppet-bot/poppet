@@ -5,8 +5,8 @@ import { Session, SkillName } from "@poppet/store";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { AgentError } from "#src/errors";
-import { builtinFailures, reportedStoreReasons } from "#src/tools/agent-tool";
-import type { AgentTool, FailurePolicy, PreparedCall, ToolCall } from "#src/tools/agent-tool";
+import { storeToolFailures } from "#src/tools/agent-tool";
+import type { AgentTool, PreparedCall, ToolCall } from "#src/tools/agent-tool";
 import { BoundedText, toolArguments } from "#src/tools/tool-schema";
 
 const TaskSchedule = Schema.Union([
@@ -221,15 +221,6 @@ export const decodeTaskCall = (call: ToolCall): Effect.Effect<ChatTaskAction, Ag
     return { action: args.action, id };
   });
 
-export const taskFailures: FailurePolicy = {
-  reported: new Set([
-    ...builtinFailures.reported,
-    ...[...reportedStoreReasons].map((reason) => `store:${reason}`),
-  ]),
-  uncertain: new Set(["store:storage"]),
-  otherwise: "fatal",
-};
-
 export const taskTool = Effect.gen(function* () {
   const tasks = Option.getOrNull(yield* Effect.serviceOption(ChatTasks));
 
@@ -256,7 +247,7 @@ export const taskTool = Effect.gen(function* () {
     withdrawnWhenUntrusted: true,
     contextOnly: false,
     availableWhenScheduled: false,
-    failures: taskFailures,
+    failures: storeToolFailures,
     recordsOwnResult: true,
   } satisfies AgentTool;
 });

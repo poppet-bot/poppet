@@ -11,7 +11,7 @@ export const skillsCommand = (context: CLIContext) => {
   const { runtime } = context;
 
   return Command.make("skills").pipe(
-    Command.withDescription("Inspect local Markdown skills"),
+    Command.withDescription("Inspect local and bundled Markdown skills"),
     Command.withSubcommands([
       Command.make("list", { json: jsonFlag }, ({ json }) =>
         Effect.gen(function* () {
@@ -31,7 +31,7 @@ export const skillsCommand = (context: CLIContext) => {
 
           return yield* Console.log(lines.join("\n"));
         }).pipe(Effect.provide(runtime.skills)),
-      ).pipe(Command.withDescription("List local skills")),
+      ).pipe(Command.withDescription("List local skills and bundled routines")),
       Command.make(
         "show",
         { name: Argument.String("name").pipe(Argument.withSchema(SkillName)), json: jsonFlag },

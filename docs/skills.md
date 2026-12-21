@@ -2,8 +2,10 @@
 
 [Engineering notes](README.md)
 
-A skill is an owner-written Markdown procedure at
-`<POPPET_DATA_DIR>/skills/<name>/SKILL.md`. A run gets a skill in one of three
+Poppet bundles [daily and weekly list routines](lists.md#scheduled-reviews).
+An owner can add Markdown procedures at `<POPPET_DATA_DIR>/skills/<name>/SKILL.md`.
+A local directory of the same name overrides a bundled routine. Invalid local
+overrides fail validation, and previously saved snapshots stay unchanged. A run gets a skill in one of three
 ways: selected when a session or task is created, named with `$name` in a
 message, or read by the model from the skill index. A skill adds instructions
 and never adds permissions. The [user guide](https://poppet.bot/docs/skills/)
@@ -23,7 +25,7 @@ covers writing skills.
   paths.
 - `SKILL.md` is UTF-8 and at most 8192 bytes.
 - Reads reject symlinks, hard links, non-regular files, and invalid UTF-8.
-- A missing skills directory lists as empty.
+- A missing skills directory leaves both bundled routines available.
 - A first line of exactly `<!-- manual-only -->` marks the skill manual-only.
   `isManualOnly` checks only that line and parses no other metadata.
 
@@ -72,7 +74,7 @@ nothing.
 
 `Agent.send` is the only place that resolves `$name`, so CLI chat, web chat, and
 gateways behave the same. `mentionedSkills` matches a standalone `$name` outside
-inline code and fenced code when a skill directory has exactly that name, case
+inline code and fenced code when a skill has exactly that name, case
 included. `${name}`, `\$name`, `a$name`, `$name/path`, `$name=1`, and `$name.sh`
 do not match. Trailing sentence punctuation is allowed. Everything else stays
 text, so `$HOME` is left alone unless a skill is called `HOME`.

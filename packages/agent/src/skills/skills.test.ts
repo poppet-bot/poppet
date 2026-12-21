@@ -30,21 +30,21 @@ const fixture = async () => {
 };
 
 describe.concurrent("Skills", () => {
-  test("when roots are missing or content reaches the byte limit, lists no missing files and loads exact-limit content", async () => {
+  test("when roots are missing or content reaches the byte limit, keeps bundled routines and honours exact-limit local overrides", async () => {
     const state = await fixture();
 
     try {
-      expect(await state.list()).toEqual([]);
+      expect(await state.list()).toEqual(["daily-briefing", "weekly-review"]);
       await state.save("weekly-review", "😀".repeat(2048));
       await state.save("alpha", "# A procedure\nUse existing tools.");
-      expect(await state.list()).toEqual(["alpha", "weekly-review"]);
+      expect(await state.list()).toEqual(["alpha", "daily-briefing", "weekly-review"]);
       expect(await state.load("weekly-review")).toEqual({
         name: "weekly-review",
         content: "😀".repeat(2048),
       });
       await rm(state.root, { recursive: true });
       await rm(state.directory, { recursive: true });
-      expect(await state.list()).toEqual([]);
+      expect(await state.list()).toEqual(["daily-briefing", "weekly-review"]);
     } finally {
       await state.close();
     }

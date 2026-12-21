@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { ListsLive, Lists } from "@poppet/lists";
 import { Memory } from "@poppet/memory";
 import { ProviderError } from "@poppet/provider";
 import type { Completion, ModelOperations, ModelRequest, Output } from "@poppet/provider";
 import { SessionReadResult, SessionSearchMatch, Store } from "@poppet/store";
-import { Effect, Fiber, Redacted, Schema, Stream } from "effect";
+import { Effect, Fiber, Layer, Redacted, Schema, Stream } from "effect";
 
 import { AgentError } from "#src/errors";
 import { Pages, fetchPageDefinition } from "#src/pages/pages";
@@ -82,6 +83,7 @@ const fixture = async (
 
   const layer = harness.agent(
     () => Effect.succeed(model),
+    ListsLive.pipe(Layer.provide(harness.store)),
     optionalService(Pages, options.pages),
     optionalService(ChatTasks, options.chatTasks),
     optionalService(ExternalTools, options.externalTools),
@@ -93,7 +95,7 @@ const fixture = async (
 
   return {
     requests,
-    run: <A, E>(program: Effect.Effect<A, E, Agent | Store | Memory>) =>
+    run: <A, E>(program: Effect.Effect<A, E, Agent | Store | Memory | Lists>) =>
       Effect.runPromise(program.pipe(Effect.provide(layer))),
     close: harness.close,
   };
@@ -665,6 +667,7 @@ describe.concurrent("conversation", () => {
       );
       expect(toolNames(state.requests[1]!)).not.toContain("manage_tasks");
       expect(toolNames(state.requests[1]!)).not.toContain("memory");
+      expect(toolNames(state.requests[1]!)).not.toContain("manage_items");
       expect(toolNames(state.requests[1]!)).not.toContain("server");
       expect(toolNames(state.requests[1]!)).toEqual(expect.arrayContaining(["host"]));
       expect(state.requests[1]!.instructions).toContain("withdrawn for the rest of that run");
@@ -1067,6 +1070,185 @@ describe.concurrent("conversation", () => {
     });
   });
 
+  test("when chat adds several to-dos, persists them together in Inbox", async () => {
+    const command = {
+      action: "add",
+      titles: ["Milk", "Eggs"],
+      notes: null,
+      due: null,
+      list: null,
+      priority: null,
+    };
+
+    const state = await fixture((request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? final()
+        : completed([tool("manage_items", JSON.stringify({ command }), "add", "poppet_lists")]),
+    );
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const session = yield* (yield* Store).createSession("test-provider", "test-model");
+          expect(yield* reportedFailures(session.id, "Add Milk and Eggs")).toEqual([]);
+
+          const result = yield* (yield* Lists).run({
+            action: "query",
+            list: "Inbox",
+            priority: null,
+            search: null,
+            when: null,
+            after: null,
+            status: null,
+            from: null,
+            to: null,
+            completedOn: null,
+          });
+
+          expect(result.rows).toMatchObject([{ title: "Milk" }, { title: "Eggs" }]);
+        }),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
+  test("when chat requests a reminder here, requires a validated conversation before saving the item", async () => {
+    const command = {
+      action: "add_reminded",
+      titles: ["MOT"],
+      list: null,
+      due: null,
+      notes: null,
+      priority: null,
+      delivery: "here",
+      at: "2099-04-02T09:00Z",
+    };
+
+    const state = await fixture((request) =>
+      request.messages.at(-1)?.role === "tool"
+        ? final()
+        : completed([tool("manage_items", JSON.stringify({ command }), "remind", "poppet_lists")]),
+    );
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const store = yield* Store;
+          const first = yield* store.createSession("test-provider", "test-model");
+          expect(yield* reportedFailures(first.id, "Remind me here")).toEqual([
+            "agent:tool-permission",
+          ]);
+          const session = yield* store.createSession("test-provider", "test-model");
+          expect(
+            yield* reportedFailures(session.id, "Remind me here", {
+              here: Effect.succeed({
+                adapter: "discord",
+                account: "bot",
+                ownerId: "owner",
+                scopeId: "server",
+                parentId: "channel",
+                conversationId: "thread",
+              }),
+            }),
+          ).toEqual([]);
+
+          const result = yield* (yield* Lists).run({
+            action: "reminders",
+            itemId: null,
+            after: null,
+          });
+
+          expect(result.rows).toMatchObject([{ itemId: 1, destination: "discord:thread" }]);
+        }),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
+  test.each([true, false])(
+    "when suggestions are enabled=%j, a mention alone leaves the waiting list empty",
+    async (suggestFollowUps) => {
+      const state = await fixture(final, { policy: { suggestFollowUps } });
+
+      try {
+        await state.run(
+          Effect.gen(function* () {
+            const session = yield* (yield* Store).createSession("test-provider", "test-model");
+            yield* reportedFailures(session.id, "I emailed Alex about the boiler.");
+
+            const items = yield* (yield* Lists).run({
+              action: "query",
+              status: "all",
+              list: null,
+              priority: null,
+              search: null,
+              when: null,
+              after: null,
+              from: null,
+              to: null,
+              completedOn: null,
+            });
+
+            expect(items.rows).toEqual([]);
+          }),
+        );
+
+        const description = state.requests[0]?.tools.find(
+          (t) => t.name === "manage_items",
+        )?.description;
+
+        expect(description).toContain(suggestFollowUps ? "offer to track" : "Do not suggest");
+      } finally {
+        await state.close();
+      }
+    },
+  );
+
+  test("when a scheduled run tries to write through the list query tool, rejects the command without creating an item", async () => {
+    const command = {
+      action: "add",
+      titles: ["Injected"],
+      list: null,
+      due: null,
+      notes: null,
+      priority: null,
+    };
+
+    const state = await fixture(() =>
+      completed([tool("query_items", JSON.stringify({ command }), "write", "poppet_lists")]),
+    );
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const session = yield* (yield* Store).createSession("test-provider", "test-model");
+          expect(
+            yield* reportedFailures(session.id, "Review my lists", { origin: "scheduled" }),
+          ).toEqual(["agent:tool-arguments"]);
+
+          const items = yield* (yield* Lists).run({
+            action: "query",
+            status: "all",
+            list: null,
+            priority: null,
+            search: null,
+            when: null,
+            after: null,
+            from: null,
+            to: null,
+            completedOn: null,
+          });
+
+          expect(items.rows).toEqual([]);
+        }),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
   test("when a run is scheduled, adds the no-reply rule that interactive runs never receive", async () => {
     const state = await fixture(final);
 
@@ -1083,6 +1265,8 @@ describe.concurrent("conversation", () => {
         }),
       );
       expect(state.requests).toHaveLength(2);
+      expect(toolNames(state.requests[0]!)).toContain("manage_items");
+      expect(toolNames(state.requests[1]!)).not.toContain("manage_items");
       expect(state.requests[0]!.instructions).not.toContain("NO_REPLY");
       expect(state.requests[1]!.instructions).toContain("reply with exactly NO_REPLY");
     } finally {
@@ -1579,7 +1763,7 @@ describe.concurrent("conversation", () => {
       () => completed([tool("fetch_page", '{"url":"https://example.com/"}', "page", "poppet_web")]),
       {
         policy: {
-          contextBytes: 8192,
+          contextBytes: 16_384,
         },
         pages: { fetch: () => Effect.succeed("x".repeat(12_000)) },
       },

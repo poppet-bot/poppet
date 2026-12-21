@@ -21,6 +21,7 @@ when behaviour changes, and the website page when users would notice.
 - [Host commands](commands.md): the Bash tool, action review, and owner approval.
 - [MCP](mcp.md): server configuration, allowlists, OAuth, reviewed actions, and
   result bounds.
+- [Lists](lists.md) covers personal lists and to-dos.
 - [Memory](memory.md): the profile, personality, saved facts, and the memory tool.
 - [Skills](skills.md): skill files, the skill index, snapshots, and `$name` mentions.
 - [Scheduled tasks](tasks.md): schedules, occurrences, controls, notes, delivery,
