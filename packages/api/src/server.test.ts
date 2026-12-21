@@ -44,9 +44,10 @@ import type {
   StreamEvent,
   Upload,
 } from "#src/protocol";
-import { loadWebAssets, openApiDocument, webHandler, WebSettings } from "#src/server";
-import type { WebAsset } from "#src/server";
+import { openApiDocument, webHandler, WebSettings } from "#src/server";
 import { ApiTokens, ApiTokensLive, createToken, listTokens, revokeToken } from "#src/tokens";
+import { loadWebAssets } from "#src/web-assets";
+import type { WebAsset } from "#src/web-assets";
 
 import { testAppConfig } from "../../../tools/testing/app-config";
 
