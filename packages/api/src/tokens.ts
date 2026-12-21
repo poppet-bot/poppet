@@ -4,7 +4,7 @@ import { decodeRow, decodeRows, migrate } from "@poppet/store";
 import { Clock, Context, Data, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { webSchema } from "#src/chat";
+import { webSchema } from "#src/migrations";
 
 class ApiTokenError extends Data.TaggedError("ApiTokenError")<{
   readonly message: string;

@@ -1,4 +1,6 @@
-export { WebChat, webSchema } from "#src/chat";
+export { WebChat } from "#src/chat";
+
+export { webSchema } from "#src/migrations";
 
 export { loadWebAssets, serveWebChat, webHandler, WebSettings } from "#src/server";
 

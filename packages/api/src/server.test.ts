@@ -28,7 +28,8 @@ import { taskSchema } from "@poppet/tasks";
 import { Deferred, Effect, Layer, ManagedRuntime, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { WebChat, WebChatLive, webCaller } from "#src/chat";
+import { webCaller } from "#src/caller";
+import { WebChat, WebChatLive } from "#src/chat";
 import { ApiError, createClient } from "#src/client";
 import type {
   ActiveReply,
