@@ -268,6 +268,7 @@ packages/
     src/adapter.ts          GatewayAdapter contract and incoming message types
     src/settings.ts         Shared protected settings files
     src/repository.ts       GatewayRepository service, which combines the queries, and task delivery reads
+    src/queries/            Repository queries, grouped by the records they manage
     src/records.ts          Inbox rows and the reads and inserts the queries share
     src/approvals/          Approval requests and formatting for Bash and reviewed MCP actions
     src/pipeline/           Sender authorization, sessions, inbox execution, delivery, and thread naming
