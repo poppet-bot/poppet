@@ -8,31 +8,31 @@ agent, so web replies follow the same slots, budgets, and tool rules as other
 chat. The [user guide](https://poppet.bot/docs/web-chat/) covers setup and the
 reverse proxy.
 
-| Path                                   | Owns                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------- |
-| `packages/api/src/server.ts`           | The listener, host and origin checks, and route handlers                   |
-| `packages/api/src/web-auth.ts`         | Browser sign-in, API token checks, and attempt limits                      |
-| `packages/api/src/event-stream.ts`     | Server-sent events for a conversation, as snapshots or changes             |
-| `packages/api/src/web-request.ts`      | Bounded request bodies and documented failure responses                    |
-| `packages/api/src/web-assets.ts`       | Built web assets, their compressed copies, and cache headers               |
-| `packages/api/src/chat.ts`             | Submission receipts, runs, approval decisions, stop, and delete            |
-| `packages/api/src/chat-views.ts`       | Conversation snapshots, message pages, summaries, and approval cards       |
-| `packages/api/src/chat-stream.ts`      | Typed changes for event streams, and resuming them by event ID             |
-| `packages/api/src/uploads.ts`          | Uploaded files, their expiry, and their use by a submission                |
-| `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                  |
-| `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                           |
-| `packages/api/src/client.ts`           | A typed fetch client with no runtime dependencies                          |
-| `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                      |
-| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                                |
-| `apps/web/src/routes.ts`               | Typed `effect/ui` routes for `/`, `/lists` and `/chat/:id`                 |
-| `apps/web/src/services/`               | `ChatApi` (`HttpApiClient` + SSE) and browser storage/confirm services     |
-| `apps/web/src/auth/`                   | `Login` component (`SignIn` command) and shared wordmark                   |
-| `apps/web/src/approvals/`              | `ApprovalInbox` modal and `ApprovalCard` components                        |
-| `apps/web/src/markdown/`               | Lazy-loaded `MarkdownParser` + `Markdown.view` renderer                    |
-| `apps/web/src/chat/`                   | `Workspace` component, sidebar, transcript + `StickyScroll`, and composer  |
-| `apps/web/src/app.ts`                  | Root `Connecting \| SignedOut \| SignedIn` state machine and `app.test.ts` |
-| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                                     |
-| `apps/web/src/main.ts`                 | The browser entry point                                                    |
+| Path                                   | Owns                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| `packages/api/src/server.ts`           | The listener, host and origin checks, and route handlers                     |
+| `packages/api/src/web-auth.ts`         | Browser sign-in, API token checks, and attempt limits                        |
+| `packages/api/src/event-stream.ts`     | Server-sent events for a conversation, as snapshots or changes               |
+| `packages/api/src/web-request.ts`      | Bounded request bodies and documented failure responses                      |
+| `packages/api/src/web-assets.ts`       | Built web assets, their compressed copies, and cache headers                 |
+| `packages/api/src/chat.ts`             | Submission receipts, runs, approval decisions, stop, and delete              |
+| `packages/api/src/chat-views.ts`       | Conversation snapshots, message pages, summaries, and approval cards         |
+| `packages/api/src/chat-stream.ts`      | Typed changes for event streams, and resuming them by event ID               |
+| `packages/api/src/uploads.ts`          | Uploaded files, their expiry, and their use by a submission                  |
+| `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                    |
+| `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                             |
+| `packages/api/src/client.ts`           | A typed fetch client with no runtime dependencies                            |
+| `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                        |
+| `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                                  |
+| `apps/web/src/routes.ts`               | Typed `effect/ui` routes for `/`, `/lists` and `/chat/:id`                   |
+| `apps/web/src/services/`               | `ChatApi` (`HttpApiClient` + SSE) and browser storage/confirm services       |
+| `apps/web/src/auth/`                   | `Login` component (`SignIn` command) and shared wordmark                     |
+| `apps/web/src/approvals/`              | `ApprovalInbox` modal and `ApprovalCard` components                          |
+| `apps/web/src/markdown/`               | Lazy-loaded `MarkdownParser` + `Markdown.view` renderer                      |
+| `apps/web/src/chat/`                   | `Workspace` and its commands, sidebar, transcript + `StickyScroll`, composer |
+| `apps/web/src/app.ts`                  | Root `Connecting \| SignedOut \| SignedIn` state machine and `app.test.ts`   |
+| `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                                       |
+| `apps/web/src/main.ts`                 | The browser entry point                                                      |
 
 The typed client reads `lists()` and writes `updateLists({ revision, change })`.
 The worker checks the snapshot revision and runs the list command in one
