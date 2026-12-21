@@ -249,6 +249,7 @@ packages/
     src/server.ts           Web settings, listener, authentication, assets, and API routes
     src/chat.ts             Submission receipts, runs, approval decisions, stop, and delete
     src/chat-views.ts       Conversation snapshots, message pages, summaries, and approval cards
+    src/chat-stream.ts      Typed changes for event streams and resuming them by event ID
     src/uploads.ts          Uploaded files: checks, expiry, and use by a submission
     src/migrations.ts       Web chat, API token, and upload tables
     src/contract.ts         HttpApi definition, typed errors, and OpenAPI metadata
