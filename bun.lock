@@ -265,7 +265,6 @@
         "@poppet/sign-in": "workspace:*",
         "effect": "4.2.1",
         "jose": "6.3.1",
-        "openai": "7.80.0",
       },
     },
     "packages/provider-opencode": {
@@ -322,8 +321,10 @@
       "dependencies": {
         "@poppet/credentials": "workspace:*",
         "@poppet/io": "workspace:*",
-        "@poppet/provider": "workspace:*",
         "effect": "4.2.1",
+      },
+      "devDependencies": {
+        "@poppet/provider": "workspace:*",
       },
     },
     "packages/sign-in": {
