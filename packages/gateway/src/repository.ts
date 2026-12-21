@@ -1,32 +1,22 @@
-import { randomUUID } from "node:crypto";
-
 import { timeZone, defaultReminderTime, quietHours, quietHoursEnd } from "@poppet/config";
 import { listsSchema } from "@poppet/lists";
-import { StoreError, decodeRow, decodeRows, migrate, reportAs } from "@poppet/store";
+import { decodeRows, migrate, reportAs } from "@poppet/store";
 import { DeliveryState, TaskDeliveries, TaskError, taskSchema } from "@poppet/tasks";
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { GatewayError } from "#src/adapter";
-import type { IncomingMessage } from "#src/adapter";
 import { gatewaySchema, reminderDeliverySchema } from "#src/migrations";
-import { isControl } from "#src/pipeline/request";
 import { approvalQueries } from "#src/queries/approvals";
 import { deliveryQueries } from "#src/queries/deliveries";
+import { inboxQueries } from "#src/queries/inbox";
 import { namingQueries } from "#src/queries/naming";
 import { reminderQueries } from "#src/queries/reminders";
 import { scheduledQueries } from "#src/queries/scheduled";
-import { gatewayRecords, Inbox, operation } from "#src/records";
-import type { InboxState } from "#src/records";
-
-const conflictingSession = () =>
-  new StoreError({ reason: "storage", message: "Conflicting messaging session" });
+import { gatewayRecords, operation } from "#src/records";
 
 const repository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-
   const records = gatewayRecords(sql);
-  const { inbox, item, binding, insertDeliveries } = records;
 
   const zone = (yield* timeZone) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const checkInTime = yield* defaultReminderTime;
@@ -36,171 +26,12 @@ const repository = Effect.gen(function* () {
   yield* migrate(reminderDeliverySchema);
 
   return {
+    ...inboxQueries(sql, records),
     ...reminderQueries(sql, records, zone, checkInTime),
     ...scheduledQueries(sql, records),
     ...deliveryQueries(sql),
     ...approvalQueries(sql),
     ...namingQueries(sql, records),
-    item: operation(item),
-    binding: operation(binding),
-    accept: operation((adapter: string, account: string, message: IncomingMessage) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          const duplicate = yield* sql`SELECT id FROM gateway_inbox WHERE adapter = ${adapter}
-            AND account = ${account} AND external_id = ${message.messageId}`;
-
-          if (duplicate.length > 0) {
-            return null;
-          }
-
-          const queued = yield* sql`SELECT COUNT(*) AS count FROM gateway_inbox
-            WHERE adapter = ${adapter} AND account = ${account}
-              AND state IN ('queued', 'executing')`.pipe(
-            decodeRow(Schema.Struct({ count: Schema.Natural })),
-          );
-
-          const control = isControl(message.text);
-
-          if ((queued?.count ?? 0) >= 64 && !control) {
-            return yield* new GatewayError({
-              reason: "overloaded",
-              message: "Messaging queue is full. Try again later.",
-            });
-          }
-
-          const inserted = yield* sql`INSERT INTO gateway_inbox ${sql.insert({
-            adapter,
-            account,
-            externalId: message.messageId,
-            payload: JSON.stringify(message),
-            conversationId: message.conversationId,
-            runId: randomUUID(),
-            state: control ? "cancelled" : "queued",
-          })} RETURNING id`.pipe(decodeRows(Schema.Struct({ id: Schema.Natural })));
-
-          const created = inserted[0];
-
-          if (created === undefined) {
-            return yield* Effect.die(new Error("INSERT INTO gateway_inbox returned no row."));
-          }
-
-          return yield* item(created.id);
-        }),
-      ),
-    ),
-    next: operation((adapter: string, account: string, now: number) =>
-      sql`${inbox} WHERE adapter = ${adapter} AND account = ${account} AND state = 'queued'
-        AND retry_at <= ${now}
-        AND NOT EXISTS (SELECT 1 FROM gateway_inbox earlier
-          WHERE earlier.adapter = ${adapter} AND earlier.account = ${account}
-            AND json_extract(earlier.payload, '$.parentId') = json_extract(gateway_inbox.payload, '$.parentId')
-            AND COALESCE(earlier.conversation_id, earlier.external_id) =
-              COALESCE(gateway_inbox.conversation_id, gateway_inbox.external_id)
-            AND earlier.state IN ('queued', 'executing') AND earlier.id < gateway_inbox.id)
-        ORDER BY id LIMIT 1`.pipe(decodeRow(Inbox)),
-    ),
-    claim: operation((id: number) =>
-      sql`UPDATE gateway_inbox SET state = 'executing' WHERE id = ${id} AND state = 'queued'
-        RETURNING id`.pipe(Effect.map((rows) => rows.length > 0)),
-    ),
-    retry: operation((entry: Inbox, retryAt: number) =>
-      sql`UPDATE gateway_inbox SET state = 'queued', attempts = attempts + 1, retry_at = ${retryAt}
-        WHERE id = ${entry.id}`.pipe(Effect.asVoid),
-    ),
-    executing: operation((adapter: string, account: string) =>
-      sql`${inbox} WHERE adapter = ${adapter} AND account = ${account} AND state = 'executing'
-        ORDER BY id`.pipe(decodeRows(Inbox)),
-    ),
-    attach: operation(
-      (
-        id: number,
-        conversation: string,
-        session: string,
-        managedName: string | null = null,
-        replace = false,
-      ) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            const entry = yield* item(id);
-
-            yield* sql`INSERT INTO gateway_bindings ${sql.insert({
-              adapter: entry.adapter,
-              account: entry.account,
-              scopeId: entry.message.scopeId,
-              conversationId: conversation,
-              sessionId: session,
-              managedName,
-              creationMessageId: managedName === null ? null : entry.message.messageId,
-            })} ON CONFLICT DO NOTHING`;
-
-            if (replace) {
-              yield* sql`UPDATE gateway_bindings SET session_id = ${session}, synced_title = NULL,
-                pending_name = NULL
-              WHERE adapter = ${entry.adapter} AND account = ${entry.account}
-                AND scope_id = ${entry.message.scopeId} AND conversation_id = ${conversation}
-                AND session_id != ${session}`;
-            }
-
-            const bound = yield* binding(
-              entry.adapter,
-              entry.account,
-              entry.message.scopeId,
-              conversation,
-            );
-
-            if (bound !== session) {
-              return yield* Effect.fail(conflictingSession());
-            }
-
-            yield* sql`UPDATE gateway_inbox SET conversation_id = ${conversation},
-            session_id = ${session} WHERE id = ${id}`;
-          }),
-        ),
-    ),
-    address: operation((id: number, conversation: string) =>
-      sql`UPDATE gateway_inbox SET conversation_id = ${conversation} WHERE id = ${id}`.pipe(
-        Effect.asVoid,
-      ),
-    ),
-    state: operation((id: number, state: InboxState) =>
-      sql`UPDATE gateway_inbox SET state = ${state} WHERE id = ${id}`.pipe(Effect.asVoid),
-    ),
-    // Cancels queued and waiting requests, returning the run IDs that may still need ending.
-    cancel: operation(
-      (adapter: string, account: string, scope: string, conversation: string, before: number) =>
-        sql`UPDATE gateway_inbox SET state = 'cancelled' WHERE adapter = ${adapter}
-          AND account = ${account} AND json_extract(payload, '$.scopeId') = ${scope}
-          AND conversation_id = ${conversation} AND state IN ('queued', 'waiting')
-          AND id < ${before} RETURNING run_id`.pipe(
-          decodeRows(Schema.Struct({ runId: Schema.String })),
-          Effect.map((rows) => rows.map((row) => row.runId)),
-        ),
-    ),
-    waiting: operation((adapter: string, account: string) =>
-      sql`${inbox} WHERE adapter = ${adapter} AND account = ${account} AND state = 'waiting'
-        ORDER BY id`.pipe(decodeRows(Inbox)),
-    ),
-    byRun: operation((runId: string) =>
-      sql`${inbox} WHERE run_id = ${runId}`.pipe(decodeRow(Inbox)),
-    ),
-    // Queues a waiting request again so the dispatcher resumes its run.
-    requeue: operation((runId: string) =>
-      sql`UPDATE gateway_inbox SET state = 'queued', retry_at = 0
-        WHERE run_id = ${runId} AND state = 'waiting'`.pipe(Effect.asVoid),
-    ),
-    complete: operation(
-      (
-        id: number,
-        chunks: ReadonlyArray<string>,
-        state: Extract<InboxState, "completed" | "failed"> = "completed",
-      ) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* insertDeliveries(id, chunks, "pending", true);
-            yield* sql`UPDATE gateway_inbox SET state = ${state} WHERE id = ${id}`;
-          }),
-        ),
-    ),
     status: operation(() =>
       sql`SELECT
         (SELECT COUNT(*) FROM gateway_inbox WHERE state = 'queued') AS queued,
