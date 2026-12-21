@@ -11,24 +11,15 @@ import {
   reportAs,
 } from "@poppet/store";
 import { DeliveryState, TaskDeliveries, TaskError, taskSchema } from "@poppet/tasks";
-import { Array, Clock, Context, Effect, Layer, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { GatewayError, IncomingMessage } from "#src/adapter";
-import type { ApprovalState } from "#src/adapter";
+import { GatewayError } from "#src/adapter";
+import type { ApprovalState, IncomingMessage } from "#src/adapter";
 import { gatewaySchema, reminderDeliverySchema } from "#src/migrations";
 import { isControl } from "#src/pipeline/request";
-
-const InboxState = Schema.Literals([
-  "queued",
-  "executing",
-  "waiting",
-  "completed",
-  "cancelled",
-  "failed",
-]);
-
-type InboxState = typeof InboxState.Type;
+import { gatewayRecords, Inbox, operation } from "#src/records";
+import type { InboxState } from "#src/records";
 
 interface BindingKey {
   readonly adapter: string;
@@ -37,20 +28,6 @@ interface BindingKey {
   readonly conversation: string;
   readonly session: string;
 }
-
-const Inbox = Schema.Struct({
-  id: Schema.Natural,
-  adapter: Schema.String,
-  account: Schema.String,
-  message: Schema.fromJsonString(IncomingMessage),
-  conversationId: Schema.NullOr(Schema.String),
-  sessionId: Schema.NullOr(Schema.String),
-  runId: Schema.String,
-  state: InboxState,
-  attempts: Schema.Natural,
-});
-
-export type Inbox = typeof Inbox.Type;
 
 const Delivery = Schema.Struct({
   inboxId: Schema.Natural,
@@ -100,21 +77,13 @@ const SavedApproval = Schema.Struct({
 
 export type SavedApproval = typeof SavedApproval.Type;
 
-const gatewayFailure = (cause: unknown) =>
-  cause instanceof GatewayError
-    ? cause
-    : new StoreError({ reason: "storage", message: "Cannot read or write messaging records." });
-
-const operation =
-  <Args extends ReadonlyArray<unknown>, A, E, R>(run: (...args: Args) => Effect.Effect<A, E, R>) =>
-  (...args: Args) =>
-    run(...args).pipe(reportAs(gatewayFailure));
-
 const conflictingSession = () =>
   new StoreError({ reason: "storage", message: "Conflicting messaging session" });
 
 const repository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+
+  const { inbox, item, binding, insertDeliveries } = gatewayRecords(sql);
 
   const zone = (yield* timeZone) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const checkInTime = yield* defaultReminderTime;
@@ -123,43 +92,11 @@ const repository = Effect.gen(function* () {
   yield* migrate(listsSchema);
   yield* migrate(reminderDeliverySchema);
 
-  const inbox = sql`SELECT id, adapter, account, payload AS message, conversation_id, session_id,
-    run_id, state, attempts FROM gateway_inbox`;
-
-  const item = (id: number) =>
-    sql`${inbox} WHERE id = ${id}`.pipe(
-      decodeRow(Inbox),
-      Effect.flatMap((row) =>
-        row === null
-          ? Effect.fail(new StoreError({ reason: "storage", message: "Missing messaging request" }))
-          : Effect.succeed(row),
-      ),
-    );
-
-  const binding = (adapter: string, account: string, scope: string, conversation: string) =>
-    sql`SELECT session_id FROM gateway_bindings WHERE adapter = ${adapter} AND account = ${account}
-      AND scope_id = ${scope} AND conversation_id = ${conversation}`.pipe(
-      decodeRow(Schema.Struct({ sessionId: Schema.String })),
-      Effect.map((row) => row?.sessionId ?? null),
-    );
-
   const namedBinding = (adapter: string, account: string, scope: string, conversation: string) =>
     sql`SELECT session_id, managed_name, synced_title, pending_name, naming_disabled,
       creation_message_id FROM gateway_bindings
       WHERE adapter = ${adapter} AND account = ${account}
         AND scope_id = ${scope} AND conversation_id = ${conversation}`.pipe(decodeRow(Binding));
-
-  const insertDeliveries = (
-    inboxId: number,
-    chunks: ReadonlyArray<string>,
-    state: "pending" | "failed",
-    ignoreExisting = false,
-  ) =>
-    Array.isReadonlyArrayNonEmpty(chunks)
-      ? sql`INSERT INTO gateway_deliveries ${sql.insert(
-          Array.map(chunks, (text, position) => ({ inboxId, position, text, state })),
-        )} ${sql.literal(ignoreExisting ? "ON CONFLICT DO NOTHING" : "")}`.pipe(Effect.asVoid)
-      : Effect.void;
 
   return {
     rejectScheduledDeliveries: operation((adapter: string, account: string) =>

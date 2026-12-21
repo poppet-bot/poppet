@@ -10,7 +10,7 @@ import { finish, mark } from "#src/pipeline/context";
 import type { GatewayContext } from "#src/pipeline/context";
 import { failureDecision } from "#src/pipeline/failure";
 import { messagingRequest } from "#src/pipeline/request";
-import type { Inbox } from "#src/repository";
+import type { Inbox } from "#src/records";
 
 export interface SessionSetup {
   readonly config: AppConfig["Service"];
