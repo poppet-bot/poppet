@@ -42,7 +42,9 @@ export {
   type BashResult,
 } from "#src/tools/bash";
 
-export { commandReviewQuestions, interpretNoulReview } from "#src/approvals/noul-review";
+export { commandReviewQuestions } from "#src/approvals/noul-review";
+
+export { makeNoulReviewer, NoulAnswer, noulReviewerLayer } from "#src/approvals/noul-reviewer";
 
 export { ActionApproval, escapedApprovalJSON } from "#src/approvals/action-approval";
 

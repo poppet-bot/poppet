@@ -10,7 +10,7 @@ approval flow.
 
 | Module                 | Owns                                                                    |
 | ---------------------- | ----------------------------------------------------------------------- |
-| `src/gemini-review.ts` | `/v1beta/decisions` client, response validation, and live layer         |
+| `src/gemini-review.ts` | `/v1beta/decisions` request format, answer schema, and live layer       |
 | `src/credentials.ts`   | `POPPET_GEMINI_API_KEY`, `auth/gemini.json`, and read-only doctor check |
 
 ## Credentials and configuration

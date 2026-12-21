@@ -9,7 +9,7 @@ See [reviewers](../reviewers.md) for the shared `CommandReviewer` contract and
 
 | Module               | Owns                                                              |
 | -------------------- | ----------------------------------------------------------------- |
-| `src/jev-review.ts`  | `/v1/systemone` client, response validation, and live layer       |
+| `src/jev-review.ts`  | `/v1/systemone` request format, answer schema, and live layer     |
 | `src/credentials.ts` | `POPPET_JEV_API_KEY`, `auth/jev.json`, and read-only doctor check |
 
 ## Credentials and configuration

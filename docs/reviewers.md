@@ -10,12 +10,12 @@ supplies from `commandReview` in `config.json`. Adapter notes are in
 [host commands](commands.md#review) for how
 decisions interact with owner approvals, saved rules, and scheduled runs.
 
-| Workspace                 | Owns                                                                      |
-| ------------------------- | ------------------------------------------------------------------------- |
-| `@poppet/agent`           | `CommandReviewer` contract, chat-model review, and shared `noul` policy   |
-| `@poppet/reviewer-gemini` | Gemini Decisions HTTP client, response validation, and Gemini credentials |
-| `@poppet/reviewer-jev`    | Jev System One HTTP client, response validation, and Jev credentials      |
-| `@poppet/cli`             | Reviewer selection, `poppet review` commands, and doctor inspection       |
+| Workspace                 | Owns                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `@poppet/agent`           | `CommandReviewer` contract, chat-model review, and shared `noul` client and policy |
+| `@poppet/reviewer-gemini` | Gemini Decisions request format, answer schema, and credentials                    |
+| `@poppet/reviewer-jev`    | Jev System One request format, answer schema, and credentials                      |
+| `@poppet/cli`             | Reviewer selection, `poppet review` commands, and doctor inspection                |
 
 ## Contract
 
@@ -46,8 +46,11 @@ saves it on `ToolReview` and `chat show` / `tasks show` print it under
 ## Shared decision policy
 
 Gemini and Jev both send the eight yes/no questions in `commandReviewQuestions`.
-Each adapter validates the returned probabilities before passing them to
-`interpretNoulReview` in [the agent package](../packages/agent/src/approvals/noul-review.ts).
+Each adapter describes its endpoint, authentication, input encoding and answer
+schema. `makeNoulReviewer` in
+[the agent package](../packages/agent/src/approvals/noul-reviewer.ts) sends the
+request, enforces the limits, validates the returned probabilities, and passes
+them to `interpretNoulReview`.
 
 | Probe                        | Evaluates                                                                                        |
 | ---------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -108,7 +111,8 @@ requests.
 1. Create a workspace package (`packages/reviewer-<id>`) that implements
    `CommandReviewer` from `@poppet/agent`, owns its credentials and `inspectSaved`
    helper via `@poppet/credentials`, and exports a layer returning
-   `Layer<CommandReviewer>`.
+   `Layer<CommandReviewer>`. Use `makeNoulReviewer` and `noulReviewerLayer` for an
+   API that answers the shared questions.
 2. Add the package to `apps/cli/package.json` and wire it in
    `apps/cli/src/command-review.ts`, then run `bun install`. Lint restricts
    `@poppet/reviewer-*` imports to `apps/cli/src/command-review.ts`.
