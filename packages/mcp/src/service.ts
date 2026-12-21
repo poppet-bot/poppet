@@ -26,8 +26,8 @@ import {
 } from "#src/connection";
 import type { Connection, ConnectionState } from "#src/connection";
 import { MCPError } from "#src/errors";
-import { signInStatus } from "#src/oauth/oauth";
 import { isOAuthServer, MCPSignIns } from "#src/oauth/record";
+import { signInStatus } from "#src/oauth/sign-in";
 import { buildTools } from "#src/tools";
 import type { MCPTool } from "#src/tools";
 import { ReviewedAccountChanged, ScopedStdioTransport } from "#src/transport";
