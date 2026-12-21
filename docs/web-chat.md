@@ -13,6 +13,7 @@ reverse proxy.
 | `packages/api/src/server.ts`           | The listener, authentication, assets, sign-in, events, and route handlers  |
 | `packages/api/src/chat.ts`             | Submission receipts, runs, approval decisions, stop, and delete            |
 | `packages/api/src/chat-views.ts`       | Conversation snapshots, message pages, summaries, and approval cards       |
+| `packages/api/src/chat-stream.ts`      | Typed changes for event streams, and resuming them by event ID             |
 | `packages/api/src/uploads.ts`          | Uploaded files, their expiry, and their use by a submission                |
 | `packages/api/src/contract.ts`         | The HttpApi definition, error types, and OpenAPI metadata                  |
 | `packages/api/src/protocol.ts`         | Request and response schemas shared with clients                           |
