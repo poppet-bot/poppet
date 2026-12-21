@@ -10,7 +10,8 @@ reverse proxy.
 
 | Path                                   | Owns                                                                       |
 | -------------------------------------- | -------------------------------------------------------------------------- |
-| `packages/api/src/server.ts`           | The listener, authentication, assets, sign-in, events, and route handlers  |
+| `packages/api/src/server.ts`           | The listener, authentication, sign-in, events, and route handlers          |
+| `packages/api/src/web-assets.ts`       | Built web assets, their compressed copies, and cache headers               |
 | `packages/api/src/chat.ts`             | Submission receipts, runs, approval decisions, stop, and delete            |
 | `packages/api/src/chat-views.ts`       | Conversation snapshots, message pages, summaries, and approval cards       |
 | `packages/api/src/chat-stream.ts`      | Typed changes for event streams, and resuming them by event ID             |

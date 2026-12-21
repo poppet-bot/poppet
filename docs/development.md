@@ -246,7 +246,8 @@ packages/
     src/skills/             Owner skill-file access, bounded index, `$name` mentions, and view tool
     src/tools/              Tool dispatch, schemas, Bash, search, memory, task, and external tools
   api/                      @poppet/api
-    src/server.ts           Web settings, listener, authentication, assets, and API routes
+    src/server.ts           Web settings, listener, authentication, and API routes
+    src/web-assets.ts       Built web assets, compressed copies, and cache headers
     src/chat.ts             Submission receipts, runs, approval decisions, stop, and delete
     src/chat-views.ts       Conversation snapshots, message pages, summaries, and approval cards
     src/chat-stream.ts      Typed changes for event streams and resuming them by event ID

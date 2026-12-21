@@ -2,7 +2,9 @@ export { WebChat } from "#src/chat";
 
 export { webSchema } from "#src/migrations";
 
-export { loadWebAssets, serveWebChat, webHandler, WebSettings } from "#src/server";
+export { serveWebChat, webHandler, WebSettings } from "#src/server";
+
+export { loadWebAssets } from "#src/web-assets";
 
 export {
   ApiTokens,
