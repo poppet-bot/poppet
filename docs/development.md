@@ -334,6 +334,7 @@ packages/
     src/migrations/         Store baseline and later migrations
     src/schema.ts           Durable session, message, and run schemas
     src/service.ts          Store service and record operations
+    src/destination.ts      `<gateway>:<conversation-id>` parsing
     src/sql.ts              Row decoding helpers shared with other packages
     src/queries/            Session, run, tool-call, approval, search, and recall queries
   tasks/                    @poppet/tasks
