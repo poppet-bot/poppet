@@ -294,7 +294,6 @@
       "dependencies": {
         "@poppet/agent": "workspace:*",
         "@poppet/credentials": "workspace:*",
-        "@poppet/io": "workspace:*",
         "@poppet/provider": "workspace:*",
         "effect": "4.2.1",
       },
@@ -308,7 +307,6 @@
       "dependencies": {
         "@poppet/agent": "workspace:*",
         "@poppet/credentials": "workspace:*",
-        "@poppet/io": "workspace:*",
         "@poppet/provider": "workspace:*",
         "effect": "4.2.1",
       },
