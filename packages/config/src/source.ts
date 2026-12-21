@@ -9,7 +9,7 @@ import { MCPServers, mcpFileValue, mcpSecretNames } from "@poppet/mcp/config";
 import { SecretsConfiguration } from "@poppet/secrets/config";
 import { Config, ConfigProvider, Context, Effect, Layer, Schedule, Schema } from "effect";
 
-import { QuietHoursSetting, TimeZone } from "#src/quiet-hours";
+import { ClockTime, QuietHoursSetting, TimeZone } from "#src/quiet-hours";
 
 export const ConfigText = Schema.NonEmptyString.check(Schema.isTrimmed());
 
@@ -57,6 +57,12 @@ const FileSettings = Schema.Struct({
   provider: Schema.optionalKey(ConfigText),
   model: Schema.optionalKey(ConfigText),
   timeZone: Schema.optionalKey(TimeZone),
+  lists: Schema.optionalKey(
+    Schema.Struct({
+      defaultReminderTime: Schema.optionalKey(ClockTime),
+      suggestFollowUps: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   mcpServers: Schema.optionalKey(MCPServers),
   secrets: Schema.optionalKey(SecretsConfiguration),
   gatewayPackages: Schema.optionalKey(Schema.Array(ConfigText)),
@@ -149,6 +155,8 @@ export const loadConfigSource = Effect.gen(function* () {
     provider: file.provider,
     model: file.model,
     timeZone: file.timeZone,
+    defaultReminderTime: file.lists?.defaultReminderTime,
+    suggestFollowUps: file.lists?.suggestFollowUps,
     mcpServers: mcpFileValue(file.mcpServers, directory),
     secrets: file.secrets === undefined ? undefined : JSON.stringify(file.secrets),
     gatewayPackages:

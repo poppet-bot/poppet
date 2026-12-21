@@ -296,6 +296,10 @@ export const telegramAdapterLayer = (
         if (
           !Queue.offerUnsafe(messages, {
             messageId: message.id,
+            ...(extras.value.reply_to_message &&
+              !extras.value.reply_to_message.forum_topic_created && {
+                replyTo: String(extras.value.reply_to_message.message_id),
+              }),
             scopeId: settings.chatId,
             parentId: settings.chatId,
             conversationId,

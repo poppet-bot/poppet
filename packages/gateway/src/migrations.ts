@@ -110,3 +110,50 @@ export const gatewaySchema = packageSchema("gateway_migrations", {
       WHERE state = 'pending'`,
   ],
 });
+
+export const reminderDeliverySchema = packageSchema("reminder_delivery_migrations", {
+  "1_delivery": [
+    `CREATE TRIGGER withdraw_reminder AFTER UPDATE ON list_reminders
+    WHEN OLD.state IN ('queued','sending') AND (NEW.state='cancelled' OR NEW.delivery_key!=OLD.delivery_key)
+    BEGIN
+      DELETE FROM gateway_deliveries WHERE state='pending'
+        AND inbox_id=(SELECT id FROM gateway_inbox WHERE run_id=OLD.delivery_key);
+    END`,
+    `CREATE TRIGGER record_reminder_delivery AFTER UPDATE OF state ON gateway_deliveries
+    WHEN (SELECT run_id FROM gateway_inbox WHERE id=NEW.inbox_id) LIKE 'reminder:%'
+    BEGIN
+      UPDATE list_reminders SET state=CASE
+        WHEN NEW.state IN ('pending','sent') AND EXISTS(
+          SELECT 1 FROM gateway_deliveries WHERE inbox_id=NEW.inbox_id AND state='pending'
+        ) THEN CASE WHEN EXISTS(
+          SELECT 1 FROM list_items i JOIN lists l ON i.list_id=l.id
+          WHERE i.id=list_reminders.item_id AND i.status='open' AND l.archived_at IS NULL
+        ) THEN 'queued' ELSE 'cancelled' END
+        ELSE NEW.state END
+      WHERE delivery_key=(SELECT run_id FROM gateway_inbox WHERE id=NEW.inbox_id)
+        AND state IN ('queued','sending');
+    END`,
+  ],
+  "2_follow_ups": [
+    "DROP TRIGGER record_reminder_delivery",
+    `CREATE TRIGGER record_reminder_delivery AFTER UPDATE OF state ON gateway_deliveries
+    WHEN (SELECT run_id FROM gateway_inbox WHERE id=NEW.inbox_id) LIKE 'reminder:%'
+    BEGIN
+      UPDATE list_reminders SET state=CASE
+        WHEN NEW.state IN ('pending','sent') AND EXISTS(
+          SELECT 1 FROM gateway_deliveries WHERE inbox_id=NEW.inbox_id AND state='pending'
+        ) THEN CASE WHEN EXISTS(
+          SELECT 1 FROM list_items i JOIN lists l ON i.list_id=l.id
+          WHERE i.id=list_reminders.item_id AND i.status IN ('open','waiting') AND l.archived_at IS NULL
+        ) THEN 'queued' ELSE 'cancelled' END
+        ELSE NEW.state END
+      WHERE delivery_key=(SELECT run_id FROM gateway_inbox WHERE id=NEW.inbox_id)
+        AND state IN ('queued','sending');
+    END`,
+    "CREATE INDEX reminder_message_lookup ON gateway_deliveries(message_id) WHERE message_id IS NOT NULL",
+    `CREATE TRIGGER supersede_reminder_replies AFTER UPDATE OF state ON list_reminders
+    WHEN NEW.state='sent' BEGIN
+      UPDATE list_reminders SET item_version=NULL WHERE item_id=NEW.item_id AND id!=NEW.id AND state='sent';
+    END`,
+  ],
+});

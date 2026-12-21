@@ -6,6 +6,7 @@ import { Agent, Bash, ExternalTools, Pages, Skills, SkillsLive } from "@poppet/a
 import type { ChatPolicy } from "@poppet/agent";
 import { agentHarness, gatedStream, optionalService, testModel } from "@poppet/agent/test";
 import { LogfmtLoggerLive } from "@poppet/io";
+import { Lists, ListsLive } from "@poppet/lists";
 import { ProviderError } from "@poppet/provider";
 import type { ModelOperations, ModelRequest } from "@poppet/provider";
 import { createFakeProvider } from "@poppet/provider-fake";
@@ -131,6 +132,8 @@ const fixture = async (
   const tasks = TaskRepositoryLive.pipe(Layer.provideMerge(store));
   const skills = SkillsLive.pipe(Layer.provide(config));
 
+  const lists = ListsLive.pipe(Layer.provide(store));
+
   const agent = harness.agent(
     "resolve" in stream
       ? stream
@@ -146,6 +149,7 @@ const fixture = async (
             }),
           );
         },
+    lists,
     ChatTasksLive.pipe(Layer.provide([tasks, store, skills, settings])),
     skills,
     Layer.succeed(Pages, pages),
@@ -157,6 +161,7 @@ const fixture = async (
     Layer.provideMerge(
       Layer.mergeAll(
         channel,
+        lists,
         GatewayRepositoryLive.pipe(Layer.provideMerge(store)),
         TaskDeliveriesLive.pipe(Layer.provide(store)),
         tasks,
@@ -180,6 +185,7 @@ const fixture = async (
         | Store
         | SqlClient.SqlClient
         | GatewayRepository
+        | Lists
         | TaskRepository
         | TaskDeliveries
         | Agent
@@ -194,7 +200,7 @@ const fixture = async (
           Effect.provideService(Console.Console, quietConsole),
           Effect.provideService(
             ConfigProvider.ConfigProvider,
-            ConfigProvider.fromUnknown(configured),
+            ConfigProvider.fromUnknown({ timeZone: "UTC", ...configured }),
           ),
         ),
       ),
@@ -243,19 +249,24 @@ test("when saved operations await authenticated identity, keeps gateway status a
   }
 });
 
-const scheduled = (destination: DeliveryDestination | null) =>
+const scheduled = (
+  destination: DeliveryDestination | null,
+  routine?: "daily-briefing" | "weekly-review",
+) =>
   Effect.gen(function* () {
     const repo = yield* TaskRepository;
     yield* repo.add(
       {
         name: "Summary",
-        prompt: "Summarize recent conversations",
+        prompt: routine
+          ? "Review my lists. Skip empty reports. Suggest follow-ups."
+          : "Summarize recent conversations",
         provider: "test-provider",
         model: "test-model",
         schedule: { type: "once", at: 0 },
       },
       0,
-      null,
+      routine ? yield* (yield* Skills).load(routine) : null,
       destination,
     );
     yield* repo.reconcile(0);
@@ -2069,6 +2080,97 @@ describe.concurrent("Gateway", () => {
     },
   );
 
+  test.each(["empty", "weekly", "oversized"] as const)(
+    "when the scheduled list review is %s, delivers only a report or a visible failure",
+    async (scenario) => {
+      const weekly = scenario === "weekly";
+      const mode = weekly ? "weekly" : "daily";
+
+      const fake = createFakeProvider({
+        id: "test-provider",
+        name: "list-review",
+        models: ["test-model"],
+        turns: [
+          {
+            toolCalls: [
+              {
+                callId: "review",
+                namespace: "poppet_lists",
+                name: "query_items",
+                arguments: JSON.stringify({ command: { action: "briefing", mode, after: null } }),
+              },
+            ],
+          },
+          { text: weekly ? "Consider chasing the refund." : "NO_REPLY" },
+        ],
+      });
+
+      const state = await fixture(
+        {},
+        fake,
+        true,
+        scenario === "oversized" ? { toolBytes: 80 } : {},
+      );
+
+      try {
+        await state.run(
+          Effect.gen(function* () {
+            const gateway = yield* Gateway;
+            const { run } = yield* Lists;
+
+            if (scenario !== "empty") {
+              yield* run({
+                action: "follow_up",
+                titles: ["Refund"],
+                waitingFor: "Shop",
+                at: null,
+                delivery: null,
+                due: null,
+                priority: null,
+                notes: null,
+                list: null,
+              });
+            }
+
+            const before = yield* run({ action: "briefing", mode, after: null });
+
+            const item = yield* scheduled(
+              yield* gateway.resolveDestination("saved-thread"),
+              weekly ? "weekly-review" : "daily-briefing",
+            );
+
+            expect(item.status).toBe(scenario === "oversized" ? "failed" : "completed");
+            expect(yield* gateway.deliverNext).toBe(scenario !== "empty");
+            expect(yield* run({ action: "briefing", mode, after: null })).toEqual(before);
+            expect((yield* run({ action: "reminders", itemId: null, after: null })).rows).toEqual(
+              [],
+            );
+          }),
+        );
+        expect(fake.requests[0]?.instructions).toContain(
+          weekly ? "Weekly review" : "Daily briefing",
+        );
+        const tools = fake.requests[0]?.tools.map((t) => t.name);
+        expect(tools).toContain("query_items");
+        expect(tools).not.toContain("manage_items");
+
+        if (scenario === "oversized") {
+          expect(state.sent[0]?.text).toContain("failed");
+        } else {
+          expect(fake.requests[1]?.messages.at(-1)).toMatchObject({
+            role: "tool",
+            output: expect.stringContaining(weekly ? "Refund" : '"rows":[]'),
+          });
+          expect(state.sent.map((post) => post.text)).toEqual(
+            weekly ? ["Consider chasing the refund."] : [],
+          );
+        }
+      } finally {
+        await state.close();
+      }
+    },
+  );
+
   test("when a scheduled answer is exactly NO_REPLY, sends nothing and reconciles the occurrence once", async () => {
     const state = await fixture({}, () => response(" NO_REPLY\n"));
 
@@ -2111,6 +2213,311 @@ describe.concurrent("Gateway", () => {
       await state.close();
     }
   });
+
+  const reminderCommand = {
+    action: "add_reminded",
+    titles: ["Book MOT"],
+    at: "1970-01-01T00:00:01Z",
+    delivery: "here",
+    list: null,
+    priority: null,
+    notes: null,
+    due: null,
+  } as const;
+
+  const reminderQuery = { action: "reminders", itemId: null, after: null } as const;
+
+  const followUp = {
+    ...reminderCommand,
+    action: "follow_up",
+    waitingFor: "Alex",
+    titles: ["Boiler", "Deposit"],
+  } as const;
+
+  const waitingQuery = {
+    action: "query",
+    list: null,
+    priority: null,
+    status: "waiting",
+    after: null,
+    when: null,
+    search: null,
+    from: null,
+    to: null,
+    completedOn: null,
+  } as const;
+
+  test("when two follow-ups are delivered, direct replies after restart only affect the referenced item", async () => {
+    const state = await fixture();
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          yield* run(followUp, yield* gateway.resolveDestination("saved-thread"));
+          yield* run({ action: "remind", itemId: 2, at: "1970-01-10", delivery: null });
+          yield* TestClock.adjust("2 seconds");
+          expect(yield* gateway.deliverNext).toBe(true);
+          expect(yield* gateway.deliverNext).toBe(true);
+        }),
+      );
+      expect(state.sent[0]?.text).toContain("Alex");
+      expect(state.sent[0]?.text).toContain("Boiler");
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          yield* TestClock.adjust("3 seconds");
+
+          const defer = {
+            ...message("defer", "saved-thread", "Give them until Tuesday"),
+            mentioned: false,
+            replyTo: "sent-1",
+          };
+
+          yield* gateway.accept(defer);
+          yield* gateway.accept(defer);
+          yield* gateway.accept({ ...message("done", "saved-thread", "Done"), replyTo: "sent-2" });
+          yield* gateway.accept({ ...message("stale", "saved-thread", "Done"), replyTo: "sent-1" });
+          expect((yield* run(waitingQuery)).rows).toMatchObject([
+            { id: 1, waitingFor: "Alex", nextCheckIn: Date.parse("1970-01-06T09:00Z") },
+          ]);
+          expect((yield* run(reminderQuery)).rows).toMatchObject([
+            { state: "pending" },
+            { state: "sent" },
+            { state: "cancelled" },
+          ]);
+
+          for (let i = 0; i < 3; i++) {
+            expect(yield* gateway.deliverNext).toBe(true);
+          }
+
+          expect(yield* gateway.deliverNext).toBe(false);
+          expect(state.sent.at(-1)?.text).toContain("no longer current");
+        }),
+      );
+      expect(state.requests).toHaveLength(0);
+    } finally {
+      await state.close();
+    }
+  });
+  test("when a reminder reply is unclear, misdirected, unauthorised or outdated, leaves the item unchanged", async () => {
+    const state = await fixture();
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          yield* run(
+            { ...followUp, titles: ["Deposit"] },
+            yield* gateway.resolveDestination("saved-thread"),
+          );
+          yield* TestClock.adjust("2 seconds");
+          yield* gateway.deliverNext;
+          const reply = { ...message("wrong", "other", "Done"), replyTo: "sent-1" };
+          yield* gateway.accept(reply);
+          yield* gateway.accept({
+            ...reply,
+            messageId: "unauthorised",
+            conversationId: "saved-thread",
+            senderId: "someone",
+          });
+          expect(yield* gateway.deliverNext).toBe(false);
+          yield* gateway.accept({
+            ...message("maybe", "saved-thread", "Maybe"),
+            replyTo: "sent-1",
+          });
+          expect(yield* gateway.deliverNext).toBe(true);
+          expect(state.sent.at(-1)?.text).toContain("No changes");
+          yield* run({ action: "wait", itemId: 1, version: 1, waitingFor: "Sam" });
+          yield* gateway.accept({ ...message("old", "saved-thread", "Done"), replyTo: "sent-1" });
+          expect((yield* run(waitingQuery)).rows).toMatchObject([
+            { waitingFor: "Sam", version: 2 },
+          ]);
+          expect(yield* gateway.processNext).toBe(false);
+        }),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
+  test("when a Slack reminder starts a thread, accepts the owner’s reply in that thread", async () => {
+    const state = await fixture({ id: "slack" });
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          yield* run(
+            { ...followUp, titles: ["Refund"] },
+            yield* gateway.resolveDestination("parent"),
+          );
+          yield* TestClock.adjust("2 seconds");
+          yield* gateway.deliverNext;
+          yield* gateway.accept({
+            ...message("owner-reply", "parent:sent-1", "Done"),
+            replyTo: "sent-1",
+            mentioned: false,
+          });
+          expect((yield* run(waitingQuery)).rows).toEqual([]);
+          expect(yield* gateway.deliverNext).toBe(true);
+          expect(state.sent.at(-1)).toMatchObject({
+            destination: "parent:sent-1",
+            text: "Marked “Refund” as done.",
+          });
+        }),
+      );
+    } finally {
+      await state.close();
+    }
+  });
+
+  test("when reminders are held, completion and snoozing withdraw the original posts across restart", async () => {
+    const state = await fixture();
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          const destination = yield* gateway.resolveDestination("saved-thread");
+          yield* run({ ...reminderCommand, titles: ["Milk", "Eggs"] }, destination);
+          yield* TestClock.adjust("1 second");
+          expect(yield* gateway.deliverNext).toBe(false);
+          expect((yield* run(reminderQuery)).rows).toMatchObject([
+            { state: "queued" },
+            { state: "queued" },
+          ]);
+          yield* run({
+            action: "complete",
+            targets: [{ id: 1, version: 1 }],
+            list: null,
+            title: null,
+            notes: null,
+            priority: null,
+            due: null,
+            clearNotes: false,
+            clearDue: false,
+          });
+          yield* run({ action: "snooze", reminderId: 2, delay: "8h" });
+        }),
+        overnight,
+      );
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          yield* gateway.recover;
+          yield* TestClock.setTime(windowEnd);
+          expect(yield* gateway.deliverNext).toBe(false);
+          yield* TestClock.adjust("2 hours");
+          expect(yield* gateway.deliverNext).toBe(true);
+          expect(yield* gateway.deliverNext).toBe(false);
+          expect((yield* run(reminderQuery)).rows).toMatchObject([
+            { state: "cancelled" },
+            { state: "sent" },
+          ]);
+        }),
+        overnight,
+      );
+      expect(state.sent).toMatchObject([{ destination: "saved-thread", text: "Reminder: Eggs" }]);
+      expect(state.requests).toHaveLength(0);
+    } finally {
+      await state.close();
+    }
+  });
+
+  test("when a missed reminder hits a temporary failure, retries the same delivery after backoff", async () => {
+    const nonces: Array<string> = [];
+
+    const state = await fixture({
+      send: (_destination, _text, nonce) => {
+        nonces.push(nonce);
+
+        return nonces.length === 1
+          ? Effect.fail(new GatewayError({ reason: "unavailable", message: "Offline" }))
+          : Effect.succeed("posted");
+      },
+    });
+
+    try {
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          yield* (yield* Lists).run(
+            reminderCommand,
+            yield* gateway.resolveDestination("saved-thread"),
+          );
+        }),
+      );
+      await state.run(
+        Effect.gen(function* () {
+          const gateway = yield* Gateway;
+          const { run } = yield* Lists;
+          yield* TestClock.adjust("2 days");
+          yield* gateway.recover;
+          expect(yield* gateway.deliverNext).toBe(true);
+          expect(yield* gateway.deliverNext).toBe(false);
+          expect((yield* run(reminderQuery)).rows).toMatchObject([{ state: "queued" }]);
+          yield* TestClock.adjust("1 second");
+          expect(yield* gateway.deliverNext).toBe(true);
+          expect(yield* gateway.deliverNext).toBe(false);
+          expect((yield* run(reminderQuery)).rows).toMatchObject([{ state: "sent" }]);
+        }),
+      );
+      expect(nonces).toHaveLength(2);
+      expect(nonces[0]).toEqual(nonces[1]);
+    } finally {
+      await state.close();
+    }
+  });
+
+  test.each(["uncertain", "permission"] as const)(
+    "when a reminder send reports %s, exposes the outcome without retrying on restart",
+    async (reason) => {
+      let attempts = 0;
+
+      const state = await fixture({
+        send: () => {
+          attempts++;
+
+          return Effect.fail(new GatewayError({ reason, message: "Unavailable" }));
+        },
+      });
+
+      try {
+        await state.run(
+          Effect.gen(function* () {
+            const gateway = yield* Gateway;
+            yield* (yield* Lists).run(
+              reminderCommand,
+              yield* gateway.resolveDestination("saved-thread"),
+            );
+            yield* TestClock.adjust("2 seconds");
+            expect(yield* gateway.deliverNext).toBe(true);
+          }),
+        );
+        await state.run(
+          Effect.gen(function* () {
+            const gateway = yield* Gateway;
+            yield* gateway.recover;
+            yield* TestClock.adjust("1 hour");
+            expect(yield* gateway.deliverNext).toBe(false);
+            expect((yield* (yield* Lists).run(reminderQuery)).rows).toMatchObject([
+              { state: reason === "uncertain" ? "uncertain" : "failed" },
+            ]);
+          }),
+        );
+        expect(attempts).toBe(1);
+      } finally {
+        await state.close();
+      }
+    },
+  );
 
   test.each(["result", "failure notice"] as const)(
     "when a scheduled %s is ready during quiet hours, holds it without attempts while replies send, then sends it when they end",

@@ -24,9 +24,13 @@ export {
   updateConfigFile,
 } from "#src/source";
 
-import { TimeZone } from "#src/quiet-hours";
+import { ClockTime, TimeZone } from "#src/quiet-hours";
 
 export { QuietHours, quietHours, quietHoursEnd, TimeZone } from "#src/quiet-hours";
+
+export const defaultReminderTime = Config.schema(ClockTime, "defaultReminderTime").pipe(
+  Config.withDefault("09:00"),
+);
 
 export const gatewayPackages = Config.schema(
   Schema.fromJsonString(Schema.Array(ConfigText)),

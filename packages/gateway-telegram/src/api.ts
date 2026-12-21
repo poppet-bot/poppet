@@ -69,6 +69,12 @@ export const Edited = Schema.Union([Sent, Done]);
 
 /** Fields of an inbound message that the normalised event leaves out. */
 export const MessageExtras = Schema.Struct({
+  reply_to_message: Schema.optionalKey(
+    Schema.Struct({
+      message_id: Schema.Number,
+      forum_topic_created: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
   via_bot: Schema.optionalKey(Schema.Unknown),
   chat: Schema.Struct({ is_forum: Schema.optionalKey(Schema.Boolean) }),
 });

@@ -47,7 +47,7 @@ test("when a mention or thread follow-up arrives, retains its source identity fo
       settings,
       "U999",
     ),
-  ).toMatchObject({ conversationId: "C123:100.001", mentioned: false });
+  ).toMatchObject({ conversationId: "C123:100.001", replyTo: "100.001", mentioned: false });
   expect(
     incomingMessage({ team_id: "T123", event: { ...event, channel: "C456" } }, settings, "U999")
       ?.messageId,

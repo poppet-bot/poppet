@@ -18,6 +18,7 @@ export {
   commandReview,
   defaultGeminiDecisionModel,
   defaultJevModel,
+  defaultReminderTime,
   gatewayPackages,
   homeGateway,
   makeAppConfigLive,

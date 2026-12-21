@@ -22,6 +22,7 @@ export type IncomingAttachment = typeof IncomingAttachment.Type;
 
 export const IncomingMessage = Schema.Struct({
   messageId: ExternalId,
+  replyTo: Schema.optionalKey(ExternalId),
   scopeId: ExternalId,
   parentId: ExternalId,
   conversationId: Schema.NullOr(ExternalId),

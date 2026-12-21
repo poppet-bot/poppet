@@ -127,6 +127,7 @@
         "@poppet/config": "workspace:*",
         "@poppet/credentials": "workspace:*",
         "@poppet/io": "workspace:*",
+        "@poppet/lists": "workspace:*",
         "@poppet/provider": "workspace:*",
         "@poppet/store": "workspace:*",
         "@poppet/tasks": "workspace:*",
@@ -175,6 +176,15 @@
       "name": "@poppet/io",
       "version": "0.0.0",
       "dependencies": {
+        "effect": "4.2.1",
+      },
+    },
+    "packages/lists": {
+      "name": "@poppet/lists",
+      "version": "0.0.0",
+      "dependencies": {
+        "@poppet/config": "workspace:*",
+        "@poppet/store": "workspace:*",
         "effect": "4.2.1",
       },
     },
@@ -615,6 +625,8 @@
     "@poppet/gateway-telegram": ["@poppet/gateway-telegram@workspace:packages/gateway-telegram"],
 
     "@poppet/io": ["@poppet/io@workspace:packages/io"],
+
+    "@poppet/lists": ["@poppet/lists@workspace:packages/lists"],
 
     "@poppet/mcp": ["@poppet/mcp@workspace:packages/mcp"],
 

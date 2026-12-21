@@ -2,7 +2,7 @@ import { describe, expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers";
 
 import { GatewayAdapter } from "@poppet/gateway";
-import { ChannelType, Client, Events, MessageFlags, Options } from "discord.js";
+import { ChannelType, Client, Events, MessageFlags, MessageType, Options } from "discord.js";
 import { Effect, Layer, Option, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -233,6 +233,8 @@ describe("discordAdapterLayer", () => {
           ...source(),
           id: "401",
           channel_id: "400",
+          type: MessageType.Reply,
+          message_reference: { message_id: "123", channel_id: "400", guild_id: "500" },
           content: "Continue",
           mentions: [],
           flags: 0,
@@ -497,6 +499,7 @@ describe("discordAdapterLayer", () => {
             messageId: "401",
             conversationId: "400",
             text: "Continue",
+            replyTo: "123",
             mentioned: false,
           });
           guild.ownerId = "999";
