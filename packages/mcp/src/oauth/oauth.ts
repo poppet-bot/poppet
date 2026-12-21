@@ -11,17 +11,15 @@ import type {
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import { ApiKeyStore } from "@poppet/credentials";
-import { makeRecordStore, RecordStoreError } from "@poppet/credentials/records";
 import { timeoutSeconds } from "@poppet/io";
-import { ProviderEnvironment } from "@poppet/provider";
 import { SecretStore } from "@poppet/secrets";
 import { authorizeInBrowser, startCallback } from "@poppet/sign-in";
 import type { BrowserOptions, SignInError } from "@poppet/sign-in";
-import { Context, Data, Effect, Layer, Option, Redacted, Schema } from "effect";
-import type { Types } from "effect";
+import { Data, Effect, Option, Redacted, Schema } from "effect";
 
-import type { MCPHTTPServer, MCPOAuth } from "#src/config";
 import { BlockedOAuthEndpoint, oauthAddress, oauthFetch } from "#src/oauth/oauth-network";
+import { accessToken, MCPSignIns, tokenForServer } from "#src/oauth/record";
+import type { MCPOAuthServer, SavedSignIn, Working } from "#src/oauth/record";
 
 export class MCPLoginRequired extends Data.TaggedError("MCPLoginRequired")<{
   readonly message: string;
@@ -31,74 +29,10 @@ class MCPSignInError extends Data.TaggedError("MCPSignInError")<{
   readonly message: string;
 }> {}
 
-export type MCPOAuthServer = MCPHTTPServer & { readonly oauth: MCPOAuth };
-
-export const isOAuthServer = (server: MCPHTTPServer): server is MCPOAuthServer =>
-  server.oauth !== undefined;
-
-const SavedSignIn = Schema.Struct({
-  url: Schema.String,
-  client: Schema.optionalKey(Schema.JsonObject),
-  tokens: Schema.optionalKey(Schema.JsonObject),
-  tokensSavedAt: Schema.optionalKey(Schema.Number),
-  discovery: Schema.optionalKey(Schema.JsonObject),
-  refreshLease: Schema.optionalKey(Schema.Struct({ id: Schema.String, expiresAt: Schema.Number })),
-});
-
-type SavedSignIn = typeof SavedSignIn.Type;
-
-type Working = Types.Mutable<SavedSignIn>;
-
-const recordName = (id: string) => `mcp-oauth-${id}`;
-
 const login = (id: string) => `Run poppet mcp login ${id}.`;
 
 const required = (id: string, reason: string) =>
   new MCPLoginRequired({ message: `MCP ${id}: ${reason} ${login(id)}` });
-
-const decode = (id: string, value: Schema.Json | null) =>
-  value === null
-    ? Effect.succeed(null)
-    : Schema.decodeUnknownEffect(SavedSignIn, { onExcessProperty: "error" })(value).pipe(
-        Effect.mapError(
-          () =>
-            new RecordStoreError({
-              message: `Cannot read Poppet's protected sign-in for MCP ${id}.`,
-            }),
-        ),
-      );
-
-export class MCPSignIns extends Context.Service<
-  MCPSignIns,
-  {
-    readonly read: (id: string) => Effect.Effect<SavedSignIn | null, RecordStoreError>;
-    readonly update: <E>(
-      id: string,
-      change: (current: SavedSignIn | null) => Effect.Effect<SavedSignIn | null, E>,
-    ) => Effect.Effect<void, E | RecordStoreError>;
-  }
->()("poppet/MCPSignIns") {}
-
-export const MCPSignInsLive = Layer.effect(
-  MCPSignIns,
-  Effect.gen(function* () {
-    const { dataDirectory } = yield* ProviderEnvironment;
-    const records = makeRecordStore(dataDirectory);
-
-    return {
-      read: (id) => records.read(recordName(id)).pipe(Effect.flatMap((value) => decode(id, value))),
-      update: (id, change) =>
-        records
-          .update(recordName(id), (current) =>
-            decode(id, current).pipe(
-              Effect.flatMap(change),
-              Effect.map((next) => (next === null ? null : Schema.encodeSync(SavedSignIn)(next))),
-            ),
-          )
-          .pipe(Effect.asVoid),
-    };
-  }),
-);
 
 const resourceMetadata = (config: MCPOAuthServer, advertised: URL | undefined) => {
   const explicit = config.oauth.resourceMetadataUrl;
@@ -123,19 +57,6 @@ const json = <A extends object>(value: A) =>
 
 const copy = (saved: SavedSignIn | null, url: string): Working =>
   saved === null || saved.url !== url ? { url } : { ...saved };
-
-const AccessToken = Schema.Struct({
-  access_token: Schema.String,
-  refresh_token: Schema.optionalKey(Schema.String),
-});
-
-const accessToken = (record: Working | SavedSignIn | null) =>
-  record?.tokens === undefined
-    ? null
-    : Option.getOrNull(Schema.decodeUnknownOption(AccessToken)(record.tokens));
-
-const tokenForServer = (saved: SavedSignIn | null, config: MCPOAuthServer) =>
-  saved?.url === config.url ? accessToken(saved) : null;
 
 const RedirectURIs = Schema.Struct({ redirect_uris: Schema.Array(Schema.String) });
 

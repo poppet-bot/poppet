@@ -13,13 +13,9 @@ import { Data, Effect, MutableRef, Redacted, Ref } from "effect";
 import { isHTTPServer } from "#src/config";
 import type { MCPReference, MCPServer } from "#src/config";
 import { MCPError } from "#src/errors";
-import {
-  isOAuthServer,
-  MCPLoginRequired,
-  MCPSignIns,
-  runtimeAuthorization,
-} from "#src/oauth/oauth";
+import { MCPLoginRequired, runtimeAuthorization } from "#src/oauth/oauth";
 import type { RuntimeAuthorization } from "#src/oauth/oauth";
+import { isOAuthServer, MCPSignIns } from "#src/oauth/record";
 import {
   boundedFetch,
   checkReviewedToken,
