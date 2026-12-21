@@ -19,19 +19,10 @@ import type { IncomingMessage } from "#src/adapter";
 import { gatewaySchema, reminderDeliverySchema } from "#src/migrations";
 import { isControl } from "#src/pipeline/request";
 import { approvalQueries } from "#src/queries/approvals";
+import { deliveryQueries } from "#src/queries/deliveries";
 import { namingQueries } from "#src/queries/naming";
 import { gatewayRecords, Inbox, operation } from "#src/records";
 import type { InboxState } from "#src/records";
-
-const Delivery = Schema.Struct({
-  inboxId: Schema.Natural,
-  position: Schema.Natural,
-  text: Schema.String,
-  attempts: Schema.Natural,
-  scheduled: Schema.BooleanFromBit,
-});
-
-export type Delivery = typeof Delivery.Type;
 
 const conflictingSession = () =>
   new StoreError({ reason: "storage", message: "Conflicting messaging session" });
@@ -50,16 +41,9 @@ const repository = Effect.gen(function* () {
   yield* migrate(reminderDeliverySchema);
 
   return {
+    ...deliveryQueries(sql),
     ...approvalQueries(sql),
     ...namingQueries(sql, records),
-    rejectScheduledDeliveries: operation((adapter: string, account: string) =>
-      sql`UPDATE gateway_deliveries SET state = 'failed' WHERE state = 'pending' AND inbox_id IN (
-        SELECT id FROM gateway_inbox WHERE adapter = ${adapter} AND occurrence_id IS NOT NULL
-          AND (account != ${account} OR EXISTS (
-            SELECT 1 FROM runs r WHERE r.id = gateway_inbox.run_id AND r.status != 'completed'
-          ))
-      )`.pipe(Effect.asVoid),
-    ),
     reminderTargets: operation((adapter: string, account: string, message: IncomingMessage) =>
       sql`SELECT i.run_id,i.conversation_id,json_extract(i.payload,'$.parentId') AS parent_id,
         json_extract(i.payload,'$.senderId') AS sender_id,json_extract(i.payload,'$.scopeId') AS scope_id
@@ -388,64 +372,6 @@ const repository = Effect.gen(function* () {
             yield* sql`UPDATE gateway_inbox SET state = ${state} WHERE id = ${id}`;
           }),
         ),
-    ),
-    nextDelivery: operation((adapter: string, account: string, now: number, quiet: boolean) =>
-      sql`SELECT d.inbox_id, d.position, d.text, d.attempts,
-          i.occurrence_id IS NOT NULL AS scheduled FROM gateway_deliveries d
-        JOIN gateway_inbox i ON i.id = d.inbox_id
-        WHERE i.adapter = ${adapter} AND i.account = ${account} AND d.state = 'pending'
-          AND d.retry_at <= ${now}
-          AND NOT EXISTS (SELECT 1 FROM gateway_deliveries earlier
-            WHERE earlier.inbox_id = d.inbox_id AND earlier.position < d.position
-              AND earlier.state != 'sent')
-        ORDER BY ${quiet ? 1 : 0} AND i.occurrence_id IS NOT NULL, d.inbox_id, d.position
-        LIMIT 1`.pipe(decodeRow(Delivery)),
-    ),
-    delivering: operation((entry: Delivery) =>
-      sql`UPDATE gateway_deliveries SET state = 'sending'
-        WHERE inbox_id = ${entry.inboxId} AND position = ${entry.position} AND state='pending' RETURNING position`.pipe(
-        Effect.map((rows) => rows.length > 0),
-      ),
-    ),
-    delivered: operation((entry: Delivery, messageId: string) =>
-      sql`UPDATE gateway_deliveries SET state = 'sent', message_id = ${messageId}
-        WHERE inbox_id = ${entry.inboxId} AND position = ${entry.position}`.pipe(Effect.asVoid),
-    ),
-    deliveryFailed: operation(
-      (
-        entry: Delivery,
-        state: Extract<DeliveryState, "pending" | "failed" | "uncertain">,
-        retryAt: number,
-      ) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`UPDATE gateway_deliveries SET state = ${state}, attempts = attempts + 1,
-              retry_at = ${retryAt} WHERE inbox_id = ${entry.inboxId}
-                AND position = ${entry.position}`;
-
-            if (state === "failed" || state === "uncertain") {
-              yield* sql`UPDATE gateway_deliveries SET state = 'failed'
-                WHERE inbox_id = ${entry.inboxId} AND position > ${entry.position}
-                  AND state = 'pending'`;
-            }
-          }),
-        ),
-    ),
-    recoverDelivery: operation((adapter: string, account: string) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`UPDATE gateway_deliveries SET state = 'uncertain' WHERE state = 'sending'
-            AND inbox_id IN (SELECT id FROM gateway_inbox
-              WHERE adapter = ${adapter} AND account = ${account})`;
-          yield* sql`UPDATE gateway_deliveries SET state = 'failed' WHERE state = 'pending'
-            AND EXISTS (SELECT 1 FROM gateway_deliveries earlier
-              WHERE earlier.inbox_id = gateway_deliveries.inbox_id
-                AND earlier.position < gateway_deliveries.position
-                AND earlier.state IN ('failed', 'uncertain'))
-            AND inbox_id IN (SELECT id FROM gateway_inbox
-              WHERE adapter = ${adapter} AND account = ${account})`;
-        }),
-      ),
     ),
     status: operation(() =>
       sql`SELECT
