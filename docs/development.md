@@ -247,6 +247,7 @@ packages/
     src/tools/              Tool dispatch, schemas, Bash, search, memory, task, and external tools
   api/                      @poppet/api
     src/server.ts           Web settings, listener, authentication, and API routes
+    src/event-stream.ts     Server-sent events for a conversation, as snapshots or changes
     src/web-request.ts      Bounded request bodies and documented failure responses
     src/web-assets.ts       Built web assets, compressed copies, and cache headers
     src/chat.ts             Submission receipts, runs, approval decisions, stop, and delete
