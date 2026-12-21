@@ -8,10 +8,9 @@ import {
   defaultWebLimits,
   limit,
   readBounded,
-  readBoundedText,
   readProtectedFile,
 } from "@poppet/io";
-import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Context, Data, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder, OpenApi } from "effect/http-api";
 
@@ -21,10 +20,20 @@ import { WebChatLive, WebChat } from "#src/chat";
 import { Api, classifyApiFailure, Internal, NotFound, ServedApi } from "#src/contract";
 import type { ApiFailure } from "#src/contract";
 import { Login, SessionId } from "#src/protocol";
-import type { ErrorCode, Failure, StreamEvent } from "#src/protocol";
+import type { ErrorCode, StreamEvent } from "#src/protocol";
 import { ApiTokens, ApiTokensLive } from "#src/tokens";
 import { assetResponse, loadWebAssets } from "#src/web-assets";
 import type { WebAsset } from "#src/web-assets";
+import {
+  decodeBody,
+  failure,
+  internalMessage,
+  ListenerError,
+  readBody,
+  readWithTimeout,
+  runWith,
+} from "#src/web-request";
+import type { Run } from "#src/web-request";
 
 export const WebSettings = Schema.Struct({
   origin: Schema.String.check(
@@ -58,115 +67,6 @@ const securityHeaders = {
   "referrer-policy": "no-referrer",
   "content-security-policy":
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-};
-
-const internalMessage =
-  "Poppet could not complete this request. Check the worker logs and conversation before retrying.";
-
-class ListenerError extends Data.TaggedError("ListenerError")<{
-  readonly status: number;
-  readonly code: ErrorCode;
-  readonly message: string;
-}> {}
-
-const failure = (status: number, code: ErrorCode, message: string) =>
-  Response.json({ code, message } satisfies Failure, { status });
-
-type Run = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
-
-const runWith = (services: Context.Context<never>): Run => {
-  const run: Run = async (effect) => {
-    const exit = await Effect.runPromiseExitWith(services)(effect);
-
-    if (Exit.isSuccess(exit)) {
-      return exit.value;
-    }
-
-    const error = Option.getOrNull(Cause.findErrorOption(exit.cause));
-
-    throw new ListenerError(
-      classifyApiFailure(error) ?? { status: 500, code: "internal", message: internalMessage },
-    );
-  };
-
-  return run;
-};
-
-const readWithTimeout = <A>(
-  request: Request,
-  seconds: number,
-  maxBytes: number,
-  empty: A,
-  reader: (
-    stream: ReadableStream<Uint8Array>,
-    limit: number,
-    onTooLarge: () => Error,
-    signal: AbortSignal,
-  ) => Promise<A>,
-  tooLargeMessage: string,
-  timeoutMessage: string,
-) => {
-  if (request.body === null) {
-    return Promise.resolve(empty);
-  }
-
-  const deadline = AbortSignal.timeout(seconds * 1000);
-  const signal = AbortSignal.any([request.signal, deadline]);
-
-  return reader(
-    request.body,
-    maxBytes,
-    () =>
-      new ListenerError({
-        status: 413,
-        code: "request_too_large",
-        message: tooLargeMessage,
-      }),
-    signal,
-  ).catch((cause: unknown) => {
-    if (deadline.aborted) {
-      throw new ListenerError({
-        status: 408,
-        code: "request_timeout",
-        message: timeoutMessage,
-      });
-    }
-
-    throw cause;
-  });
-};
-
-// Reads a JSON body within the size and time limits, before any route decodes it.
-const readBody = async (request: Request, limits: typeof defaultWebLimits) => {
-  if (request.headers.get("content-type") !== "application/json") {
-    throw new ListenerError({
-      status: 415,
-      code: "unsupported_media_type",
-      message: "Expected application/json.",
-    });
-  }
-
-  return readWithTimeout(
-    request,
-    limits.requestSeconds,
-    limits.bodyBytes,
-    "",
-    readBoundedText,
-    "Request too large.",
-    "Request timed out.",
-  );
-};
-
-const decodeBody = <A>(text: string, schema: Schema.Codec<A, string | object>) => {
-  const value = Schema.decodeUnknownOption(Schema.fromJsonString(schema), {
-    onExcessProperty: "error",
-  })(text);
-
-  if (Option.isNone(value)) {
-    throw new ListenerError({ status: 400, code: "invalid_request", message: "Invalid request." });
-  }
-
-  return value.value;
 };
 
 const isOwnFailure = <E>(error: E): error is Extract<E, ApiFailure> =>
