@@ -2,30 +2,26 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { auth, extractWWWAuthenticateParams, OAuthError } from "@modelcontextprotocol/client";
-import type {
-  AuthOptions,
-  FetchLike,
-  OAuthClientProvider,
-  OAuthDiscoveryState,
-  StoredOAuthClientInformation,
-  StoredOAuthTokens,
-} from "@modelcontextprotocol/client";
-import { ApiKeyStore } from "@poppet/credentials";
+import type { AuthOptions } from "@modelcontextprotocol/client";
 import { timeoutSeconds } from "@poppet/io";
-import { SecretStore } from "@poppet/secrets";
 import { authorizeInBrowser, startCallback } from "@poppet/sign-in";
 import type { BrowserOptions, SignInError } from "@poppet/sign-in";
-import { Data, Effect, Option, Redacted, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 
 import { BlockedOAuthEndpoint, oauthAddress, oauthFetch } from "#src/oauth/oauth-network";
+import {
+  authOptions,
+  clientSecret,
+  oauthClientProvider,
+  MCPSignInError,
+  registeredRedirect,
+  resourceMetadata,
+} from "#src/oauth/provider";
+import type { Session } from "#src/oauth/provider";
 import { accessToken, MCPSignIns, tokenForServer } from "#src/oauth/record";
 import type { MCPOAuthServer, SavedSignIn, Working } from "#src/oauth/record";
 
 export class MCPLoginRequired extends Data.TaggedError("MCPLoginRequired")<{
-  readonly message: string;
-}> {}
-
-class MCPSignInError extends Data.TaggedError("MCPSignInError")<{
   readonly message: string;
 }> {}
 
@@ -34,200 +30,8 @@ const login = (id: string) => `Run poppet mcp login ${id}.`;
 const required = (id: string, reason: string) =>
   new MCPLoginRequired({ message: `MCP ${id}: ${reason} ${login(id)}` });
 
-const resourceMetadata = (config: MCPOAuthServer, advertised: URL | undefined) => {
-  const explicit = config.oauth.resourceMetadataUrl;
-
-  if (explicit !== undefined) {
-    return new URL(explicit);
-  }
-
-  if (advertised !== undefined && advertised.origin !== new URL(config.url).origin) {
-    throw new MCPSignInError({
-      message: `MCP ${config.id}: the OAuth resource metadata must use the MCP server origin.`,
-    });
-  }
-
-  return advertised;
-};
-
-const JSONObject = Schema.fromJsonString(Schema.JsonObject);
-
-const json = <A extends object>(value: A) =>
-  Schema.decodeUnknownSync(JSONObject)(JSON.stringify(value));
-
 const copy = (saved: SavedSignIn | null, url: string): Working =>
   saved === null || saved.url !== url ? { url } : { ...saved };
-
-const RedirectURIs = Schema.Struct({ redirect_uris: Schema.Array(Schema.String) });
-
-const registeredRedirect = (record: Working) =>
-  record.client === undefined
-    ? undefined
-    : Option.getOrUndefined(Schema.decodeUnknownOption(RedirectURIs)(record.client))
-        ?.redirect_uris[0];
-
-const Stamped = Schema.Struct({ client_id: Schema.String, issuer: Schema.String });
-
-interface Session {
-  verifier?: string;
-}
-
-interface ProviderOptions {
-  readonly redirectUri: string;
-  readonly state?: string;
-  readonly secret: string | undefined;
-  readonly allowRegistration?: boolean;
-  readonly redirect: (url: URL) => void;
-  readonly now: () => number;
-}
-
-const makeProvider = (
-  config: MCPOAuthServer,
-  record: Working,
-  session: Session,
-  options: ProviderOptions,
-): OAuthClientProvider => {
-  const configured = config.oauth.clientId;
-
-  const provider: OAuthClientProvider = {
-    redirectUrl: options.redirectUri,
-    clientMetadata: {
-      client_name: "Poppet",
-      redirect_uris: [options.redirectUri],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: options.secret === undefined ? "none" : "client_secret_basic",
-    },
-    clientInformation: () => {
-      if (configured === undefined) {
-        // SAFETY: saveClientInformation stores only SDK-validated registrations.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        return record.client as StoredOAuthClientInformation | undefined;
-      }
-
-      const information: StoredOAuthClientInformation = { client_id: configured };
-      const saved = Option.getOrUndefined(Schema.decodeUnknownOption(Stamped)(record.client));
-      const issuer = saved?.client_id === configured ? saved.issuer : undefined;
-
-      if (options.secret !== undefined) {
-        information.client_secret = options.secret;
-      }
-
-      if (issuer !== undefined) {
-        information.issuer = issuer;
-      }
-
-      return information;
-    },
-    ...(options.allowRegistration !== false && {
-      saveClientInformation: (information: StoredOAuthClientInformation) => {
-        record.client =
-          configured === undefined
-            ? json(information)
-            : json({ client_id: configured, issuer: information.issuer });
-      },
-    }),
-    // SAFETY: saveTokens stores only SDK-validated token responses.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    tokens: () => record.tokens as StoredOAuthTokens | undefined,
-    saveTokens: (tokens) => {
-      record.tokens = json(tokens);
-      record.tokensSavedAt = options.now();
-    },
-    redirectToAuthorization: options.redirect,
-    saveCodeVerifier: (verifier) => {
-      session.verifier = verifier;
-    },
-    codeVerifier: () => {
-      if (session.verifier === undefined) {
-        throw new Error("No sign-in is in progress.");
-      }
-
-      return session.verifier;
-    },
-    saveDiscoveryState: (state) => {
-      record.discovery = json(state);
-    },
-    // SAFETY: saveDiscoveryState stores only SDK-validated discovery results.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    discoveryState: () => record.discovery as OAuthDiscoveryState | undefined,
-    invalidateCredentials: (scope) => {
-      if (scope === "all" || scope === "client") {
-        delete record.client;
-      }
-
-      if (scope === "all" || scope === "tokens") {
-        delete record.tokens;
-        delete record.tokensSavedAt;
-      }
-
-      if (scope === "all" || scope === "discovery") {
-        delete record.discovery;
-      }
-
-      if (scope === "all" || scope === "verifier") {
-        delete session.verifier;
-      }
-    },
-  };
-
-  const state = options.state;
-
-  if (state !== undefined) {
-    provider.state = () => state;
-  }
-
-  return provider;
-};
-
-const clientSecret = (config: MCPOAuthServer) =>
-  Effect.gen(function* () {
-    const reference = config.oauth.clientSecret;
-
-    if (reference === undefined) {
-      return undefined;
-    }
-
-    if ("secret" in reference) {
-      const value = yield* SecretStore.use((store) => store.read(reference.secret)).pipe(
-        Effect.mapError(
-          (error) => new MCPSignInError({ message: `MCP ${config.id}: ${error.message}` }),
-        ),
-      );
-
-      return Redacted.value(value);
-    }
-
-    const key = yield* ApiKeyStore.use((store) => store.read(reference.credential)).pipe(
-      Effect.mapError(
-        () => new MCPSignInError({ message: `MCP ${config.id}: cannot read the client secret.` }),
-      ),
-    );
-
-    if (key === null) {
-      return yield* Effect.fail(
-        new MCPSignInError({
-          message: `MCP ${config.id}: the client secret credential ${reference.credential} is missing.`,
-        }),
-      );
-    }
-
-    return Redacted.value(key);
-  });
-
-const authOptions = (config: MCPOAuthServer, fetchFn: FetchLike) => {
-  const options: AuthOptions = { serverUrl: config.url, fetchFn };
-
-  if (config.oauth.resourceMetadataUrl !== undefined) {
-    options.resourceMetadataUrl = new URL(config.oauth.resourceMetadataUrl);
-  }
-
-  if (config.oauth.scopes !== undefined) {
-    options.scope = config.oauth.scopes.join(" ");
-  }
-
-  return options;
-};
 
 const Issued = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number),
@@ -301,7 +105,7 @@ export const signIn = <E>(config: MCPOAuthServer, options: SignInOptions<E>) =>
       };
 
       const provider = (record: Working) =>
-        makeProvider(config, record, session, {
+        oauthClientProvider(config, record, session, {
           redirectUri: callback.redirectUri,
           state: callback.state,
           secret,
@@ -512,7 +316,7 @@ export const runtimeAuthorization = (config: MCPOAuthServer, now: () => number) 
             AbortSignal.any([signal, AbortSignal.timeout(operationMs)]),
           );
 
-          const provider = makeProvider(
+          const provider = oauthClientProvider(
             config,
             record,
             {},
