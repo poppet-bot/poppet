@@ -3,6 +3,7 @@ import { Route, Router } from "effect/ui";
 
 export const AppRoute = Router.navigable(
   Route.union({
+    Lists: Route.make("/lists"),
     Home: Route.make("/"),
     Chat: Route.make("/chat/:id", { params: { id: Schema.String } }),
     Fallback: Route.make("/*"),

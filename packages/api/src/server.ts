@@ -194,6 +194,8 @@ const callerOf = (callers: WeakMap<object, Caller>) =>
 const chatRoutes = (chat: WebChat["Service"], callers: WeakMap<object, Caller>) =>
   HttpApiBuilder.group(ServedApi, "chat", (handlers) =>
     handlers
+      .handle("lists", () => contain(chat.lists.read))
+      .handle("updateLists", ({ payload }) => contain(chat.lists.update(payload)))
       .handle("sessions", () => contain(chat.sessions))
       .handle("sessionList", ({ query }) => contain(chat.sessionList(query.source ?? "chat")))
       .handle("submit", ({ payload }) =>
@@ -489,7 +491,9 @@ export const webHandler = (
 
     if (request.method === "GET" && !url.pathname.startsWith("/api/")) {
       const asset = assets.get(
-        url.pathname === "/" || /^\/chat\/[A-Za-z0-9_-]+$/.test(url.pathname)
+        url.pathname === "/lists" ||
+          url.pathname === "/" ||
+          /^\/chat\/[A-Za-z0-9_-]+$/.test(url.pathname)
           ? "/index.html"
           : url.pathname,
       );

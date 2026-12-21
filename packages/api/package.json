@@ -23,6 +23,7 @@
     "@poppet/config": "workspace:*",
     "@poppet/gateway": "workspace:*",
     "@poppet/io": "workspace:*",
+    "@poppet/lists": "workspace:*",
     "@poppet/memory": "workspace:*",
     "@poppet/provider": "workspace:*",
     "@poppet/store": "workspace:*",

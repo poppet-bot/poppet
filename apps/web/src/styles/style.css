@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @source "../app.ts";
+@source "../lists";
 @source "../auth";
 @source "../approvals";
 @source "../chat";

@@ -40,6 +40,7 @@ import {
   RequestTooLarge,
   UnsupportedMediaType,
 } from "#src/contract";
+import { ListApi, ListApiLive } from "#src/lists";
 import { pageLimit, summaryTextLength } from "#src/protocol";
 import type {
   DecisionResult,
@@ -1044,6 +1045,7 @@ const makeWebChat = Effect.gen(function* () {
     page,
     summarize,
     remove,
+    lists: yield* ListApi,
     sessions: sessions("all"),
     sessionList,
     snapshot,
@@ -1059,4 +1061,4 @@ export class WebChat extends Context.Service<WebChat, Effect.Success<typeof make
   "poppet/WebChat",
 ) {}
 
-export const WebChatLive = Layer.effect(WebChat, makeWebChat);
+export const WebChatLive = Layer.effect(WebChat, makeWebChat).pipe(Layer.provide(ListApiLive));

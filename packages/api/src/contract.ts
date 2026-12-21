@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
 
 import {
+  ListBoard,
+  ListUpdate,
   ChatSession,
   ChatSnapshot,
   EventsQuery,
@@ -55,13 +57,19 @@ export class RequestTimeout extends Schema.Error<RequestTimeout>("RequestTimeout
 
 export class Conflict extends Schema.Error<Conflict>("Conflict")(
   {
-    code: Schema.Literals(["busy", "submission_conflict", "model_not_set", "upload_used"]),
+    code: Schema.Literals([
+      "lists_changed",
+      "busy",
+      "submission_conflict",
+      "model_not_set",
+      "upload_used",
+    ]),
     message,
   },
   {
     httpApiStatus: 409,
     description:
-      "The request conflicts with a running reply, a reused submission ID, or missing configuration.",
+      "The request conflicts with a newer list revision, a running reply, a reused submission ID, or missing configuration.",
   },
 ) {}
 
@@ -147,6 +155,12 @@ const requestParams = { id: RequestId };
 
 export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
   .add(
+    HttpApiEndpoint.get("lists", "/api/v1/lists", { success: ListBoard, error: listenerErrors }),
+    HttpApiEndpoint.post("updateLists", "/api/v1/lists", {
+      payload: ListUpdate,
+      success: ListBoard,
+      error: [...listenerErrors, Conflict],
+    }),
     HttpApiEndpoint.get("sessions", "/api/v1/sessions", {
       success: Schema.Array(ChatSession),
       error: listenerErrors,

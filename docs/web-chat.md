@@ -3,7 +3,7 @@
 [Engineering notes](README.md)
 
 Web chat is a browser client for the worker. The worker serves the built page and
-a chat-only HTTP API when `<data directory>/web.json` exists. Runs use the shared
+an HTTP API for chat and [lists](lists.md) when `<data directory>/web.json` exists. Runs use the shared
 agent, so web replies follow the same slots, budgets, and tool rules as other
 chat. The [user guide](https://poppet.bot/docs/web-chat/) covers setup and the
 reverse proxy.
@@ -17,7 +17,7 @@ reverse proxy.
 | `packages/api/src/client.ts`           | A typed fetch client with no runtime dependencies                          |
 | `packages/api/openapi.json`            | The generated OpenAPI document, checked in for review                      |
 | `apps/cli/src/commands/worker/host.ts` | Where the worker finds the built web assets                                |
-| `apps/web/src/routes.ts`               | Typed `effect/ui` routes for `/` and `/chat/:id`                           |
+| `apps/web/src/routes.ts`               | Typed `effect/ui` routes for `/`, `/lists` and `/chat/:id`                 |
 | `apps/web/src/services/`               | `ChatApi` (`HttpApiClient` + SSE) and browser storage/confirm services     |
 | `apps/web/src/auth/`                   | `Login` component (`SignIn` command) and shared wordmark                   |
 | `apps/web/src/approvals/`              | `ApprovalInbox` modal and `ApprovalCard` components                        |
@@ -26,6 +26,12 @@ reverse proxy.
 | `apps/web/src/app.ts`                  | Root `Connecting \| SignedOut \| SignedIn` state machine and `app.test.ts` |
 | `apps/web/src/styles/`                 | The Tailwind theme and Markdown styles                                     |
 | `apps/web/src/main.ts`                 | The browser entry point                                                    |
+
+The typed client reads `lists()` and writes `updateLists({ revision, change })`.
+The worker checks the snapshot revision and runs the list command in one
+transaction. A stale revision returns HTTP 409 with `lists_changed`. Reload
+before retrying. A revision covers all visible lists, so an unrelated change
+can also require a reload.
 
 Each feature owns its `Html.component` and co-located `Command.Service`s.
 
@@ -106,23 +112,25 @@ Every route is versioned under `/api/v1`. A breaking change gets a new version.
 For a consumer-facing reference with request/response examples, see
 [HTTP API](http-api.md).
 
-| Route                                                      | Purpose                                                        |
-| ---------------------------------------------------------- | -------------------------------------------------------------- |
-| `POST /api/v1/login`, `POST /api/v1/logout`                | Sign in and out                                                |
-| `GET /api/v1/sessions`                                     | Every session, most recent first                               |
-| `GET /api/v1/session-list?source=<origin>`                 | Sessions with one origin, plus the gateways that have sessions |
-| `POST /api/v1/submissions`                                 | Submit a message with a client ID. Returns 202.                |
-| `POST /api/v1/uploads?name=<file name>`                    | Upload one file to attach. Returns 201.                        |
-| `GET /api/v1/approvals`                                    | List pending approvals across all conversations                |
-| `POST /api/v1/approvals/<id>`                              | Decide an approval and return the stored outcome               |
-| `GET /api/v1/submissions/<id>`                             | Read a submission receipt, or 404                              |
-| `GET /api/v1/sessions/<id>`                                | A conversation snapshot                                        |
-| `GET /api/v1/sessions/<id>/messages?before=<id>&limit=<n>` | One page of messages, newest first, with a `nextBefore` cursor |
-| `GET /api/v1/sessions/<id>/summary`                        | The latest reply, any pending approval, and the reply state    |
-| `GET /api/v1/sessions/<id>/events`                         | Server-sent snapshots                                          |
-| `GET /api/v1/openapi.json`                                 | The OpenAPI document. Needs no sign-in.                        |
-| `POST /api/v1/sessions/<id>/stop`                          | Stop a web-started reply                                       |
-| `DELETE /api/v1/sessions/<id>`                             | Delete a session. 404 if unknown, 409 while a reply runs.      |
+| Route                                                      | Purpose                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------- |
+| `POST /api/v1/login`, `POST /api/v1/logout`                | Sign in and out                                                     |
+| `GET /api/v1/lists`                                        | Lists, visible items, reminders, local date, time zone and revision |
+| `POST /api/v1/lists`                                       | Apply a change against a revision and return the updated snapshot   |
+| `GET /api/v1/sessions`                                     | Every session, most recent first                                    |
+| `GET /api/v1/session-list?source=<origin>`                 | Sessions with one origin, plus the gateways that have sessions      |
+| `POST /api/v1/submissions`                                 | Submit a message with a client ID. Returns 202.                     |
+| `POST /api/v1/uploads?name=<file name>`                    | Upload one file to attach. Returns 201.                             |
+| `GET /api/v1/approvals`                                    | List pending approvals across all conversations                     |
+| `POST /api/v1/approvals/<id>`                              | Decide an approval and return the stored outcome                    |
+| `GET /api/v1/submissions/<id>`                             | Read a submission receipt, or 404                                   |
+| `GET /api/v1/sessions/<id>`                                | A conversation snapshot                                             |
+| `GET /api/v1/sessions/<id>/messages?before=<id>&limit=<n>` | One page of messages, newest first, with a `nextBefore` cursor      |
+| `GET /api/v1/sessions/<id>/summary`                        | The latest reply, any pending approval, and the reply state         |
+| `GET /api/v1/sessions/<id>/events`                         | Server-sent snapshots                                               |
+| `GET /api/v1/openapi.json`                                 | The OpenAPI document. Needs no sign-in.                             |
+| `POST /api/v1/sessions/<id>/stop`                          | Stop a web-started reply                                            |
+| `DELETE /api/v1/sessions/<id>`                             | Delete a session. 404 if unknown, 409 while a reply runs.           |
 
 The API never exposes credentials, continuation, or the worker socket. The
 sidebar filters on `sessions.origin`, which store migration 6 added: `chat`,
@@ -297,7 +305,7 @@ commands, polling timer, and SSE stream; sign-out also clears the pending
 submission in session storage. Inside `Workspace`, `RefreshSessions` runs with
 `mode: "switch"` so switching sidebar filters cancels older requests, SSE
 snapshots stream through an Effect `Subscription` decoded with `effect/encoding`
-`Sse`, `BrowserRouter` owns `/` and `/chat/:id`, and the session list polls
+`Sse`, `BrowserRouter` owns `/`, `/lists` and `/chat/:id`, and the session list polls
 every five seconds while visible. Nothing retries a submission by itself.
 Browser back and forward clear the error and the sidebar.
 

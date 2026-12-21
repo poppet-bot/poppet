@@ -96,6 +96,7 @@ export const runWorker = Effect.scoped(
       );
     });
     yield* serveWebChat(webAssetDirectory).pipe(
+      Effect.provideService(TaskDestinations, destinations),
       Effect.catch((error) =>
         Effect.logWarning("web chat disabled").pipe(Effect.annotateLogs({ error: error.message })),
       ),

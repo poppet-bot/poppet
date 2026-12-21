@@ -1,6 +1,8 @@
 // A dependency-free client for the Poppet HTTP API. It imports only types, so browser bundles do
 // not include Effect. Effect programs can derive a client from `@poppet/api/contract` instead.
 import type {
+  ListBoard,
+  ListUpdate,
   ChatSession,
   ChatSnapshot,
   Decision,
@@ -112,6 +114,8 @@ export const createClient = (options: ClientOptions = {}) => {
   const id = encodeURIComponent;
 
   return {
+    lists: () => request<ListBoard>("/api/v1/lists"),
+    updateLists: (body: ListUpdate) => request<ListBoard>("/api/v1/lists", { body }),
     login: (key: string) => request<Ok>("/api/v1/login", { body: { key } }),
     logout: () => request<Ok>("/api/v1/logout", { body: {} }),
     sessions: () => request<ReadonlyArray<ChatSession>>("/api/v1/sessions"),
