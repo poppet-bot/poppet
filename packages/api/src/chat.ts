@@ -139,14 +139,14 @@ interface RunningReply {
   fiber: Fiber.Fiber<void> | null;
 }
 
-// What a changes-mode client has seen. Messages only grow, so the newest one sent stands for all
-// of them. Everything that can change in place is kept as a hash.
 interface ApprovalEntry {
   readonly card: ChatApproval;
   readonly runId: string;
   readonly callId: string;
 }
 
+// What a changes-mode client has seen. Messages only grow, so the newest one sent stands for all
+// of them. Everything that can change in place is kept as a hash.
 interface StreamState {
   readonly lastMessageId: number;
   readonly cards: ReadonlyMap<string, string>;
