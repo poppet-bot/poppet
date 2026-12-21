@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { parseDuration } from "@poppet/io";
 import { decodeRows, StoreError } from "@poppet/store";
 import type { DeliveryDestination } from "@poppet/store";
 import { DateTime, Effect, Option } from "effect";
@@ -41,23 +42,6 @@ const instant = (value: string, zone: string, defaultTime: string) => {
   });
 
   return Option.isSome(result) ? DateTime.toEpochMillis(result.value) : Number.NaN;
-};
-
-const delayMs = (value: string) => {
-  const match = /^([1-9]\d*)([smhd])$/u.exec(value);
-
-  if (!match) {
-    return Number.NaN;
-  }
-
-  const scale = new Map([
-    ["s", 1000],
-    ["m", 60_000],
-    ["h", 3_600_000],
-    ["d", 86_400_000],
-  ]);
-
-  return Number(match[1]) * (scale.get(match[2] ?? "") ?? Number.NaN);
 };
 
 export const reminders = (
@@ -107,7 +91,7 @@ export const reminders = (
       if (command.action !== "cancel_reminder") {
         const requested =
           command.action === "snooze"
-            ? now + delayMs(command.delay)
+            ? now + (parseDuration(command.delay) ?? Number.NaN)
             : instant(command.at, zone, defaultTime);
 
         const at = yield* future(requested);

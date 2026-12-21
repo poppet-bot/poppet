@@ -1,5 +1,6 @@
 import { AppConfig } from "@poppet/config";
 import type { TaskApprovalPolicy } from "@poppet/config";
+import { parseDuration } from "@poppet/io";
 import { parseDestination } from "@poppet/store";
 import {
   remoteTaskCommand,
@@ -142,22 +143,13 @@ export const parseTaskDestination = (text: string | undefined) => {
 };
 
 export const parseRelativeTime = (text: string, now = Date.now()): number => {
-  const match = /^([1-9][0-9]*)(s|m|h|d)$/.exec(text);
+  const duration = parseDuration(text);
 
-  if (match === null) {
+  if (duration === null) {
     throw new TaskError({ message: "Use a positive whole duration such as 30s, 10m, 2h, or 1d." });
   }
 
-  const units = new Map([
-    ["s", 1000],
-    ["m", 60_000],
-    ["h", 3_600_000],
-    ["d", 86_400_000],
-  ]);
-
-  const unit = units.get(match[2] ?? "") ?? 86_400_000;
-
-  const at = now + Number(match[1]) * unit;
+  const at = now + duration;
 
   if (!Number.isSafeInteger(at) || at > 8_640_000_000_000_000 || at <= now) {
     throw new TaskError({ message: "The duration is too large." });
