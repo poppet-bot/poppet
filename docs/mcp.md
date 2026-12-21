@@ -140,7 +140,8 @@ prompt.
 
 ## OAuth
 
-`mcp/src/oauth/oauth.ts` implements sign-in for entries with `"oauth": {}`.
+`mcp/src/oauth/sign-in.ts` implements sign-in for entries with `"oauth": {}`, and
+`mcp/src/oauth/runtime.ts` supplies and refreshes the access tokens for requests.
 `mcp login` discovers the authorization server from protected resource metadata,
 registers a public client when the server offers dynamic registration, and opens
 the browser with PKCE and a resource indicator. It uses the shared
