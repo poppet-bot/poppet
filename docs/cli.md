@@ -43,7 +43,7 @@ Unix-millisecond timestamps: `api token` (`create`, `list`, and `revoke`),
 `approvals` (`list`, `approve`, `deny`, and `rules list|revoke`),
 `config`, `doctor`, `provider status` and
 `models`, `review status` and `review jev status`, `secrets status`, `chat rename`, `delete`, `prune`, `search`, `sessions`, and `show`,
-`skills list` and `show`, every `memory` and `tasks` command, `mcp servers` and `tools`, `store status`, `update` (including `--check` and
+`skills list` and `show`, every `memory`, `lists`, `todo`, `reminders` and `tasks` command, `mcp servers` and `tools`, `store status`, `update` (including `--check` and
 `rollback`), and `worker status`. Commands that stream answers,
 prompt for input, or confirm a setup step print text only. Chat streams the
 answer to stdout and IDs to stderr. See [chat](chat.md#command-output).
@@ -60,7 +60,7 @@ connection. See [socket transport](worker.md#socket-transport).
 | `--help`, `--version`, `config`, `skills`, `provider`, `review`, `secrets`, `gateway <id> setup`, `update` | No            | No              | No              |
 | `chat new`, `chat send`, `chat`                                                                            | Yes           | Yes             | Yes             |
 | `chat sessions`, `show`, `search`, `rename`, `delete`, `prune`                                             | No            | Yes             | Yes             |
-| `memory`, `store status`, `approvals`, `api token`                                                         | No            | Yes             | Yes             |
+| `memory`, `lists`, `todo`, `reminders`, `store status`, `approvals`, `api token`                           | No            | Yes             | Yes             |
 | `tasks`                                                                                                    | No            | Yes             | Yes             |
 | `mcp servers`, `mcp tools`                                                                                 | No            | No              | Yes             |
 | `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`                                                    | No            | No              | No              |

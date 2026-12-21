@@ -3,6 +3,8 @@ import { ChatSettings, logChatDiagnostic } from "@poppet/agent";
 import type { AgentError } from "@poppet/agent";
 import { manageTokens, TokenCommand } from "@poppet/api";
 import type { AppConfig } from "@poppet/config";
+import { timeout } from "@poppet/io";
+import { Lists, ListCommand } from "@poppet/lists";
 import type { MCP } from "@poppet/mcp";
 import { MCPCommand, inspectMCP } from "@poppet/mcp";
 import type { Memory } from "@poppet/memory";
@@ -22,6 +24,7 @@ import { ApprovalCommand, manageApprovals } from "#src/commands/approvals/approv
 import { ParkedApproval } from "#src/commands/chat/approval";
 import { ChatInspection, ChatSubmission, inspectChat, sendChat } from "#src/commands/chat/chat";
 import type { ChatWriter, ChatReasoning, ChatReasoningWriter } from "#src/commands/chat/chat";
+import { MessagingWorker } from "#src/commands/gateway/gateways";
 import { MemoryCommand, manageMemory } from "#src/commands/memory/memory";
 
 const WorkerChat = Schema.Struct({
@@ -31,6 +34,7 @@ const WorkerChat = Schema.Struct({
 });
 
 const WorkerQuery = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("lists"), command: ListCommand }),
   Schema.Struct({ kind: Schema.Literal("api-tokens"), command: TokenCommand }),
   Schema.Struct({ kind: Schema.Literal("approvals"), command: ApprovalCommand }),
   Schema.Struct({ kind: Schema.Literal("chat"), command: ChatInspection }),
@@ -69,6 +73,41 @@ const answer = (request: WorkerQuery) =>
       return yield* inspectMCP(request.command);
     }
 
+    if (request.kind === "lists") {
+      const { command } = request;
+      const lists = yield* Lists;
+
+      if ("delivery" in command && command.delivery !== null) {
+        const messaging = Option.getOrNull(yield* Effect.serviceOption(MessagingWorker));
+
+        if (!messaging) {
+          return yield* Effect.fail(new WorkerRequestError({ message: "Messaging unavailable." }));
+        }
+
+        const to = command.delivery;
+        const split = to.indexOf(":");
+
+        const destination = yield* messaging
+          .resolveDestination(
+            split < 0 ? to : to.slice(0, split),
+            split < 0 ? null : to.slice(split + 1),
+          )
+          .pipe(
+            Effect.timeoutOrElse({
+              duration: yield* timeout("taskOperationSeconds"),
+              orElse: () =>
+                Effect.fail(
+                  new WorkerRequestError({ message: "Reminder destination validation timed out." }),
+                ),
+            }),
+          );
+
+        return yield* lists.run(command, destination);
+      }
+
+      return yield* lists.run(command);
+    }
+
     if (request.kind === "memory") {
       return yield* manageMemory(request.command);
     }
@@ -84,7 +123,7 @@ export const WorkerRequestsLive = Layer.effect(
   WorkerRequests,
   Effect.gen(function* () {
     const services = yield* Effect.context<
-      Agent | AppConfig | Store | SqlClient.SqlClient | Memory | ChatSettings | Skills | MCP
+      Agent | AppConfig | Store | SqlClient.SqlClient | Memory | Lists | ChatSettings | Skills | MCP
     >();
 
     return {
@@ -194,7 +233,7 @@ export const WorkerRequestsLive = Layer.effect(
 );
 
 const lost =
-  "Lost the worker response. The command was not retried; inspect the saved session or memory before trying again.";
+  "Lost the worker response. The command was not retried; inspect the saved session, lists or memory before trying again.";
 
 const lostResponse = () => new WorkerRequestError({ message: lost });
 

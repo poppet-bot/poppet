@@ -24,6 +24,7 @@
     "@poppet/gateway-slack": "workspace:*",
     "@poppet/gateway-telegram": "workspace:*",
     "@poppet/io": "workspace:*",
+    "@poppet/lists": "workspace:*",
     "@poppet/mcp": "workspace:*",
     "@poppet/memory": "workspace:*",
     "@poppet/platform": "workspace:*",

@@ -16,7 +16,7 @@ export const instructions = [
     ].join(" "),
     [
       "- After a fetched page, search result, MCP result, or attachment enters a run,",
-      "task, memory, and MCP tools are withdrawn for the rest of that run",
+      "task, memory, list mutation, and MCP tools are withdrawn for the rest of that run",
       "(only MCP tools explicitly kept available by host policy remain usable;",
       "reviewed MCP tools are always withdrawn).",
     ].join(" "),

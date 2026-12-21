@@ -32,6 +32,7 @@ export interface ChatPolicy extends ChatLimits {
   readonly factsBytes: number;
   readonly runDeadlineSeconds: number;
   readonly maxConcurrentRequests: number;
+  readonly suggestFollowUps: boolean;
   readonly timeZone: string | null;
 }
 
@@ -48,6 +49,7 @@ export const defaultPolicy: ChatPolicy = {
   runDeadlineSeconds: 300,
   maxConcurrentRequests: 3,
   timeZone: null,
+  suggestFollowUps: true,
 };
 
 const bounded = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 1, maximum }));
@@ -72,6 +74,9 @@ export const ChatSettingsLive = Layer.effect(
           Config.withDefault(defaultPolicy.maxConcurrentRequests),
         ),
         timeZone,
+        suggestFollowUps: Config.Boolean("suggestFollowUps").pipe(
+          Config.withDefault(defaultPolicy.suggestFollowUps),
+        ),
         ...Record.map(chatLimits, (_, name) => limit(name)),
       },
       { concurrency: 1 },

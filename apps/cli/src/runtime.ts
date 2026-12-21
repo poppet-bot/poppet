@@ -10,6 +10,7 @@ import {
 import { AppConfig, makeAppConfigLive } from "@poppet/config";
 import { ApiKeyStoreLive } from "@poppet/credentials";
 import { GatewayRepositoryLive, TaskDeliveriesLive } from "@poppet/gateway";
+import { ListsLive } from "@poppet/lists";
 import { MCPSignInsLive, makeMCPLive } from "@poppet/mcp";
 import { LocalMemoryLive } from "@poppet/memory";
 import {
@@ -109,6 +110,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
 
   const store = StoreLive.pipe(Layer.provide(config));
 
+  const lists = ListsLive.pipe(Layer.provide([store, config]));
   const memory = LocalMemoryLive.pipe(Layer.provide([store, config]));
   const skills = SkillsLive.pipe(Layer.provide(config));
 
@@ -193,6 +195,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
     Layer.provideMerge([
       store,
       skills,
+      lists,
       memory,
       resolver,
       chatSettings,
@@ -212,6 +215,7 @@ export const runtimeLayers = (registered: ReadonlyArray<ProviderRegistration>) =
     chatSettings,
     selectedProvider,
     store,
+    lists,
     memory,
     tasks,
     skills,

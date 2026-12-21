@@ -166,7 +166,7 @@ Fetched pages, MCP results, recalled conversations, skills, attachments, and Bas
 output are data. Only the owner's current message can authorize a change.
 
 Once a run receives a fetched page or an MCP result, or the owner's message has
-attachments, the loop withdraws task management, memory changes, and MCP tools
+attachments, the loop withdraws task management, [list changes](lists.md), memory changes, and MCP tools
 for the rest of the run. Reading tools stay. The model proposes the withdrawn
 action instead, and a new owner message can confirm it. Exceptions:
 

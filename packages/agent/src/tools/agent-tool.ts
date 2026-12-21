@@ -115,6 +115,12 @@ export const builtinFailures: FailurePolicy = {
   otherwise: "fatal",
 };
 
+export const storeToolFailures: FailurePolicy = {
+  reported: new Set([...builtinFailures.reported, ...keyed("store", reportedStoreReasons)]),
+  uncertain: new Set(["store:storage"]),
+  otherwise: "fatal",
+};
+
 export const contextTool = (
   tool: Pick<AgentTool, "definition" | "prepare" | "untrustedResult">,
 ): AgentTool => ({

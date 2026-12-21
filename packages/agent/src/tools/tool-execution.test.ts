@@ -3,18 +3,17 @@ import { describe, expect, test } from "bun:test";
 import { StoreError } from "@poppet/store";
 
 import { AgentError } from "#src/errors";
-import { builtinFailures } from "#src/tools/agent-tool";
+import { builtinFailures, storeToolFailures } from "#src/tools/agent-tool";
 import { bashFailures } from "#src/tools/bash";
 import { externalFailures } from "#src/tools/external-tools";
 import { memoryFailures } from "#src/tools/memory-tools";
-import { taskFailures } from "#src/tools/task-tools";
 import { toolFailureKind } from "#src/tools/tool-execution";
 
 const policies = {
   read_session: builtinFailures,
   fetch_page: builtinFailures,
   memory: memoryFailures,
-  manage_tasks: taskFailures,
+  manage_tasks: storeToolFailures,
   bash: bashFailures,
   external: externalFailures,
 };

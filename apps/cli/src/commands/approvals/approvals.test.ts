@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Agent, ChatSettings, defaultPolicy, SkillsLive } from "@poppet/agent";
+import { ListsLive } from "@poppet/lists";
 import { MCP } from "@poppet/mcp";
 import { LocalMemoryLive } from "@poppet/memory";
 import { Store, StoreLive } from "@poppet/store";
@@ -32,6 +33,7 @@ describe("manageApprovals", () => {
       Layer.provide([
         config,
         storeLayer,
+        ListsLive.pipe(Layer.provide(storeLayer)),
         LocalMemoryLive.pipe(Layer.provide(storeLayer)),
         SkillsLive.pipe(Layer.provide(config)),
         Layer.succeed(ChatSettings, defaultPolicy),

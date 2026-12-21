@@ -7,6 +7,7 @@ import {
   taskApprovals,
   taskCatchUpMinutes,
   timeZone,
+  defaultReminderTime,
   gatewayPackages,
   homeGateway,
 } from "@poppet/config";
@@ -30,6 +31,10 @@ const showConfig = (json: boolean) =>
       {
         ...(yield* AppConfig),
         timeZone: yield* timeZone,
+        lists: {
+          defaultReminderTime: yield* defaultReminderTime,
+          suggestFollowUps: (yield* ChatSettings).suggestFollowUps,
+        },
         mcpServers: yield* mcpServers,
         secrets: yield* secretsConfiguration,
         gatewayPackages: yield* gatewayPackages,

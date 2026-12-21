@@ -739,6 +739,33 @@ describe.concurrent("makeCLI", () => {
       expect(added.exitCode).toBe(0);
       const task = JSON.parse(added.stdout);
       expect(task.model).toBe("saved-model");
+      expect((await invoke(["todo", "add", "Milk", "Eggs", "--json"], environment)).exitCode).toBe(
+        0,
+      );
+      expect(JSON.parse((await invoke(["todo", "--json"], environment)).stdout).rows).toMatchObject(
+        [
+          { title: "Milk", list: "Inbox" },
+          { title: "Eggs", list: "Inbox" },
+        ],
+      );
+
+      const reminder = await invoke(
+        ["reminders", "add", "1", "--at", "2099-06-01T12:00Z"],
+        environment,
+      );
+
+      expect(reminder.stdout).toContain("local only (no message)");
+
+      const denied = await invoke(
+        ["todo", "add", "Unwanted", "--remind-at", "2099-06-01", "--to", "discord"],
+        environment,
+      );
+
+      expect(denied.stderr).toContain("Configure and enable");
+      expect(
+        JSON.parse((await invoke(["reminders", "--json"], environment)).stdout).rows,
+      ).toMatchObject([{ itemId: 1, state: "pending", destination: null }]);
+
       const remembered = await invoke(["memory", "set", "--json", "project", "Acorn"], environment);
       expect(remembered.exitCode).toBe(0);
       expect(JSON.parse(remembered.stdout)).toMatchObject({ key: "project", value: "Acorn" });
@@ -870,6 +897,58 @@ describe.concurrent("makeCLI", () => {
         1,
       );
       expect(await readdir(directory)).toEqual(["store"]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when a list is archived and restored, preserves its items across CLI invocations", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-lists-cli-"));
+    const environment = { POPPET_DATA_DIR: directory };
+
+    const run = async (...args: Array<string>) => {
+      const result = await invoke([...args, "--json"], environment);
+      expect(result.exitCode).toBe(0);
+
+      return JSON.parse(result.stdout).rows;
+    };
+
+    try {
+      await run("lists", "add", "Shopping");
+      await run("todo", "add", "Milk", "Eggs", "--list", "Shopping");
+      await run("todo", "done", "1");
+      await run("lists", "archive", "Shopping");
+      expect(await run("todo", "--status", "all")).toEqual([]);
+      await run("lists", "restore", "Shopping");
+      expect(await run("todo")).toMatchObject([{ title: "Eggs", id: 2 }]);
+      expect(await run("todo", "--status", "done")).toMatchObject([{ title: "Milk", id: 1 }]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when an item moves between open and waiting, keeps the check-in until cancellation", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-waiting-"));
+
+    const run = async (...args: Array<string>) => {
+      const result = await invoke(["todo", ...args, "--json"], { POPPET_DATA_DIR: directory });
+      expect(result.exitCode).toBe(0);
+
+      return JSON.parse(result.stdout).rows;
+    };
+
+    try {
+      const at = "2099-04-02T11:00Z";
+      await run("add", "Repair", "--waiting-for", "Landlord", "--remind-at", at);
+      expect(await run("--waiting", "--search", "landlord")).toMatchObject([
+        { title: "Repair", waitingFor: "Landlord", nextCheckIn: Date.parse(at) },
+      ]);
+      expect(await run("reopen", "1")).toMatchObject([
+        { status: "open", waitingFor: null, nextCheckIn: Date.parse(at) },
+      ]);
+      await run("wait", "1", "--waiting-for", "Plumber");
+      expect(await run("--waiting")).toMatchObject([{ waitingFor: "Plumber" }]);
+      expect(await run("cancel", "1")).toMatchObject([{ status: "cancelled", nextCheckIn: null }]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

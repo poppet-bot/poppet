@@ -40,6 +40,7 @@ import type {
 } from "#src/tools/agent-tool";
 import { bashTool } from "#src/tools/bash";
 import { ExternalTools, externalAgentTool } from "#src/tools/external-tools";
+import { listTools } from "#src/tools/list-tools";
 import { memoryTool } from "#src/tools/memory-tools";
 import { sessionReadTool, sessionSearchTool } from "#src/tools/search";
 import { taskNoteGuidance, taskNoteTool } from "#src/tools/task-note";
@@ -126,6 +127,7 @@ export const conversation = Effect.gen(function* () {
     yield* sessionReadTool,
     yield* fetchPageTool,
     yield* memoryTool,
+    ...(yield* listTools),
     skillView,
     task,
   ];

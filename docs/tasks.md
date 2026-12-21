@@ -107,7 +107,9 @@ repository's command lock serializes worker commands and occurrence claims.
 
 - gets the current profile and facts, conversation recall, page reading for URLs
   in the saved prompt, and the task's skill snapshot;
-- never gets memory changes or `manage_tasks`, even when the prompt or skill asks;
+- can read lists, items and reminders with `poppet_lists.query_items`. See
+  [scheduled reviews](lists.md#scheduled-reviews) for the two bundled routines.
+- never gets list or reminder changes, memory changes or `manage_tasks`, even when the prompt or skill asks;
 - gets MCP tools only from `scheduledTools` and `scheduledReviewedTools`;
 - reviews Bash and reviewed MCP calls against the saved prompt. By default
   (`approvals: "fail"`), a call that needs a person fails the occurrence at
