@@ -60,6 +60,12 @@ export const sidebarView = <Msg>(
     .attr("aria-label", "Conversations")
     .children(
       wordmark(h),
+      h.a
+        .class(
+          "rounded-md border border-line px-[0.65rem] py-[0.4rem] text-cream hover:bg-surface-hover mobile:min-h-11",
+        )
+        .attr("href", "/lists")
+        .children("Lists"),
       h.button
         .attr("type", "button")
         .class("bg-transparent text-left hover:bg-surface-hover")

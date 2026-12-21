@@ -2,6 +2,8 @@ import { Api, classifyApiFailure } from "@poppet/api/contract";
 import type { ApiFailure } from "@poppet/api/contract";
 import { ChatSnapshot } from "@poppet/api/protocol";
 import type {
+  ListBoard,
+  ListUpdate,
   Decision,
   DecisionResult,
   InboxApproval,
@@ -107,6 +109,7 @@ export interface ChatApiService {
   readonly sessionList: (source: string) => Effect.Effect<SessionList, WebApiError>;
   readonly submit: (submission: Submission) => Effect.Effect<Receipt, WebApiError>;
   readonly receipt: (submissionId: string) => Effect.Effect<Receipt, WebApiError>;
+  readonly lists: (update: ListUpdate | null) => Effect.Effect<ListBoard, WebApiError>;
   readonly approvals: () => Effect.Effect<ReadonlyArray<InboxApproval>, WebApiError>;
   readonly decide: (
     approvalId: string,
@@ -200,6 +203,10 @@ export class ChatApi extends Context.Service<ChatApi, ChatApiService>()("@poppet
           sessionList: (source) => normalize(client.sessionList({ query: { source } })),
           submit: (submission) => normalize(client.submit({ payload: submission })),
           receipt: (submissionId) => normalize(client.receipt({ params: { id: submissionId } })),
+          lists: (update) =>
+            update
+              ? normalize(client.updateLists({ payload: update }))
+              : normalize(client.lists({})),
           approvals: () => normalize(client.approvals({})),
           decide: (approvalId, decision) =>
             normalize(client.decide({ params: { id: approvalId }, payload: { decision } })),

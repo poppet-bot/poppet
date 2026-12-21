@@ -1,5 +1,5 @@
 import { SessionList } from "@poppet/api/protocol";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Predicate, Schema, Stream } from "effect";
 import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 
@@ -7,6 +7,7 @@ import { DecideApproval } from "#src/approvals/approval-card";
 import { LoadApprovals } from "#src/approvals/approval-inbox";
 import { Login, SignIn } from "#src/auth/login";
 import { Workspace, WorkspaceCommandsLayer } from "#src/chat/workspace";
+import { Lists, LoadLists } from "#src/lists/lists";
 import { AppRoute } from "#src/routes";
 import { ChatApi, WebApiError } from "#src/services/chat-api";
 
@@ -25,6 +26,7 @@ class CheckSession extends Command.Service<CheckSession>()("app/CheckSession", {
 }
 
 export const AppCommandsLayer = Layer.mergeAll(
+  LoadLists.layer,
   CheckSession.layer,
   SignIn.layer,
   WorkspaceCommandsLayer,
@@ -124,11 +126,13 @@ export const App = Html.component({
           },
         }),
       SignedIn: ({ initialList }) =>
-        Workspace(h, {
-          props: { route: model.route, initialList },
-          onEmit: {
-            SignedOut: ({ error }) => AppMessage.SignedOut({ error }),
-          },
-        }),
+        Predicate.isTagged(model.route, "Lists")
+          ? Lists(h, {})
+          : Workspace(h, {
+              props: { route: model.route, initialList },
+              onEmit: {
+                SignedOut: ({ error }) => AppMessage.SignedOut({ error }),
+              },
+            }),
     }),
 });

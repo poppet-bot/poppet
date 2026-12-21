@@ -1,4 +1,18 @@
+import { Change, ListSnapshot } from "@poppet/lists/protocol";
 import { Schema } from "effect";
+
+export const ListBoard = Schema.Struct({
+  ...ListSnapshot.fields,
+  revision: Schema.String,
+}).annotate({ identifier: "ListBoard" });
+
+export type ListBoard = typeof ListBoard.Type;
+
+export const ListUpdate = Schema.Struct({ revision: Schema.String, change: Change }).annotate({
+  identifier: "ListUpdate",
+});
+
+export type ListUpdate = typeof ListUpdate.Type;
 
 export const SessionId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/));
 
@@ -152,6 +166,7 @@ export const ErrorCode = Schema.Literals([
   "request_timeout",
   "busy",
   "submission_conflict",
+  "lists_changed",
   "model_not_set",
   "upload_used",
   "upload_expired",

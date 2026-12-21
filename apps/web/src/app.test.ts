@@ -65,6 +65,7 @@ const makeTestLayer = (options: TestEnvOptions = {}) => {
     sessionList: () => Effect.succeed(emptyList()),
     submit: () => Effect.fail(apiError(null, "Unexpected submit")),
     receipt: () => Effect.fail(apiError(404, "Not found")),
+    lists: () => Effect.die("Unexpected list request"),
     approvals: () => Effect.succeed([]),
     decide: () => Effect.succeed({}),
     stop: () => Effect.void,
@@ -296,6 +297,37 @@ describe("Transcript", () => {
 });
 
 describe("App", () => {
+  test("when a list save fails, keeps the draft and shows the error without adding the item", async () => {
+    const env = makeTestLayer({
+      url: "/lists",
+      api: {
+        lists: (update) =>
+          update
+            ? Effect.fail(apiError(409, "Reload lists before saving."))
+            : Effect.succeed({
+                revision: "initial",
+                localDate: "2026-03-01",
+                timeZone: "Europe/London",
+                lists: [{ id: 1, name: "Inbox", archivedAt: null }],
+                items: [],
+                reminders: [],
+              }),
+      },
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const input = HtmlLocator.label("Add to Inbox");
+        yield* play.type(input, "Call Jo");
+        yield* play.click(HtmlLocator.role("button", { name: "Add" }));
+        yield* play.expect(input).toHaveValue("Call Jo");
+        expect(play.root.text()).toContain("Reload lists before saving.");
+        expect(play.root.text()).toContain("No items in Inbox.");
+      }).pipe(Effect.scoped, Effect.provide(env.layer)),
+    );
+  });
+
   test("when a submission has an ambiguous outcome, keeps its identifier for recovery without auto-resending", async () => {
     const submissions: Array<Submission> = [];
 

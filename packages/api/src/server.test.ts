@@ -363,6 +363,69 @@ const fixture = async (
 };
 
 describe.concurrent("web chat", () => {
+  test("when clients share lists, rejects unsigned requests and stale changes without overwriting newer items", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-"));
+    const app = await fixture(directory);
+
+    try {
+      expect((await app.send("/lists")).status).toBe(200);
+      expect((await app.send("/api/v1/lists")).status).toBe(401);
+      expect((await app.send("/api/v1/lists", {})).status).toBe(401);
+      const cookie = await app.login();
+
+      const client = createClient({
+        baseUrl: settings.origin,
+        fetch: (input, init) => {
+          const headers = new Headers(init.headers);
+          headers.set("host", new URL(settings.origin).host);
+          headers.set("origin", settings.origin);
+          headers.set("cookie", cookie);
+
+          return app.handler(new Request(input, { ...init, headers }));
+        },
+      });
+
+      const { revision } = await client.lists();
+
+      const captured = await client.updateLists({
+        revision,
+        change: {
+          action: "add",
+          titles: ["Collect order"],
+          list: null,
+          notes: null,
+          priority: null,
+          due: null,
+        },
+      });
+
+      expect(captured.items[0]).toMatchObject({ list: "Inbox", title: "Collect order" });
+      const itemId = captured.items[0]!.id;
+
+      const waiting = await client.updateLists({
+        revision: captured.revision,
+        change: { action: "wait", itemId, version: 1, waitingFor: "Sam" },
+      });
+
+      await expect(
+        client.updateLists({
+          revision: captured.revision,
+          change: { action: "wait", itemId, version: null, waitingFor: "Lee" },
+        }),
+      ).rejects.toMatchObject({ status: 409, code: "lists_changed" });
+      await expect(
+        client.updateLists({
+          revision: waiting.revision,
+          change: { action: "remind", itemId, at: "yesterday", delivery: null },
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(await client.lists()).toEqual(waiting);
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test("when web and Discord decide the same requests, settles both prompts and delivers one reply to Discord", async () => {
     const directory = await mkdtemp(join(tmpdir(), "poppet-web-discord-"));
     const executed: Array<string> = [];
