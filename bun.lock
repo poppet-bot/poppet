@@ -53,6 +53,7 @@
         "effect": "4.2.1",
       },
       "devDependencies": {
+        "@modelcontextprotocol/client": "2.6.0",
         "@poppet/provider-fake": "workspace:*",
       },
     },

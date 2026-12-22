@@ -2,10 +2,10 @@
 
 [Engineering notes](README.md)
 
-Poppet is an MCP client for local stdio servers and remote Streamable HTTP
-servers. It offers tools that the owner allowed by name in interactive and
-scheduled runs. The [user guide](https://poppet.bot/docs/mcp/) covers the `mcp`
-commands.
+Poppet can [serve its lists](#serving-poppet) to other agents. It is also an MCP
+client for local stdio servers and remote Streamable HTTP servers. As a client, it
+offers tools that the owner allowed by name in interactive and scheduled runs. The
+[user guide](https://poppet.bot/docs/mcp/) covers the `mcp` commands.
 
 `@poppet/mcp` owns the configuration schemas, connections, discovery, schema
 validation, OAuth, inspection commands, errors, and the tool policy text. It
@@ -18,6 +18,43 @@ errors to the agent through `ExternalAgentToolsLive` in
 `apps/cli/src/commands/mcp/tools.ts`. `ExternalTools` in the agent stays generic.
 MCP policy comes from `mcp/src/instructions.ts`. Server instructions never reach
 the model.
+
+## Serving Poppet
+
+`poppet mcp serve` lets a local MCP client read your lists, to-dos and reminders.
+The client starts it and talks to it over stdio. Add it to the client's
+configuration, in the format that client uses:
+
+```json
+{
+  "mcpServers": {
+    "poppet": { "command": "poppet", "args": ["mcp", "serve"] }
+  }
+}
+```
+
+Some desktop clients start with a short `PATH`. If one cannot find `poppet`, use
+its absolute path. Set `POPPET_DATA_DIR` in the client's environment settings when
+you do not use the default data directory.
+
+| Tool             | Returns                                                        |
+| ---------------- | -------------------------------------------------------------- |
+| `list_lists`     | Active and archived lists                                      |
+| `query_todos`    | To-dos, with the same filters as [`poppet todo`](lists.md#cli) |
+| `list_reminders` | Reminders and their delivery state, optionally for one to-do   |
+| `briefing`       | The daily or weekly [review](lists.md#scheduled-reviews)       |
+
+Every tool is read-only. The client, and any model provider it uses, sees the text
+of the entries it reads. No tool exposes conversations, memory, tasks, approvals,
+secrets, or Bash. This limits an MCP client, but an agent that also has shell access
+can still run every `poppet` command.
+
+`apps/cli/src/commands/mcp/serve.ts` builds the server on Effect's `McpServer`.
+Each call uses the worker when it is running and opens the store locally otherwise,
+one call at a time. Results hold up to 25 rows with a `next` cursor. Unknown
+arguments are rejected, so a mistyped filter never returns unfiltered items. Stdout
+carries only protocol messages, and diagnostics go to stderr. The server exits when
+the client closes stdin.
 
 ## Configuration
 

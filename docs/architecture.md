@@ -144,6 +144,7 @@ Other dependencies with a reason to note:
   `@poppet/provider/protocol`.
 - `jose` for ChatGPT ID token and JWKS validation. OAuth follows the
   public-client protocol directly.
+- `effect/ai` for the [MCP server](mcp.md#serving-poppet) in `@poppet/cli`.
 - `@modelcontextprotocol/client`, `ajv`, `ajv-formats`, and `re2-wasm` for
   [MCP](mcp.md).
 - `discord.js`, `@slack/socket-mode`, and `@slack/web-api` for
