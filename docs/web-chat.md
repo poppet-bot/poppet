@@ -126,6 +126,7 @@ For a consumer-facing reference with request/response examples, see
 | `POST /api/v1/lists`                                       | Apply a change against a revision and return the updated snapshot   |
 | `GET /api/v1/sessions`                                     | Every session, most recent first                                    |
 | `GET /api/v1/session-list?source=<origin>`                 | Sessions with one origin, plus the gateways that have sessions      |
+| `GET /api/v1/skills`                                       | The skills a message can name as `$name`                            |
 | `POST /api/v1/submissions`                                 | Submit a message with a client ID. Returns 202.                     |
 | `POST /api/v1/uploads?name=<file name>`                    | Upload one file to attach. Returns 201.                             |
 | `GET /api/v1/approvals`                                    | List pending approvals across all conversations                     |

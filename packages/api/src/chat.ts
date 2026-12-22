@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 
-import { Agent, formatConversation, summarizeRequest } from "@poppet/agent";
+import {
+  Agent,
+  ChatSettings,
+  formatConversation,
+  Skills,
+  skillSummaries,
+  summarizeRequest,
+} from "@poppet/agent";
 import type { AttachmentInput } from "@poppet/agent";
 import { AppConfig } from "@poppet/config";
 import { gatewaySchema } from "@poppet/gateway";
@@ -37,6 +44,8 @@ const makeWebChat = Effect.gen(function* () {
   const agent = yield* Agent;
   const config = yield* AppConfig;
   const uploads = yield* Uploads;
+  const skills = yield* Skills;
+  const { skillDescriptionBytes } = yield* ChatSettings;
   const sql = yield* SqlClient.SqlClient;
   const scope = yield* Effect.scope;
   const submissions = yield* Semaphore.make(1);
@@ -396,6 +405,7 @@ const makeWebChat = Effect.gen(function* () {
     lists: yield* ListApi,
     sessions: sessions("all"),
     sessionList,
+    skills: skillSummaries(skills, skillDescriptionBytes),
     snapshot: views.snapshot,
     marker,
     submit,

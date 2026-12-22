@@ -14,6 +14,7 @@ import type {
   Receipt,
   SessionList,
   SessionSummary,
+  SkillSummary,
   Upload,
   Submission,
 } from "#src/protocol";
@@ -121,6 +122,8 @@ export const createClient = (options: ClientOptions = {}) => {
     sessions: () => request<ReadonlyArray<ChatSession>>("/api/v1/sessions"),
     sessionList: (source: string) =>
       request<SessionList>(`/api/v1/session-list?source=${id(source)}`),
+    /** The skills a message can name as `$name`. */
+    skills: () => request<ReadonlyArray<SkillSummary>>("/api/v1/skills"),
     submit: (submission: Submission) =>
       request<Receipt>("/api/v1/submissions", { body: submission }),
     receipt: (submissionId: string) => request<Receipt>(`/api/v1/submissions/${id(submissionId)}`),

@@ -19,6 +19,7 @@ import {
   SessionId,
   SessionList,
   SessionSummary,
+  SkillSummary,
   Upload,
   UploadQuery,
   StreamEvent,
@@ -168,6 +169,10 @@ export class ChatGroup extends HttpApiGroup.make("chat", { topLevel: true })
     HttpApiEndpoint.get("sessionList", "/api/v1/session-list", {
       query: { source: Schema.optional(Schema.String) },
       success: SessionList,
+      error: listenerErrors,
+    }),
+    HttpApiEndpoint.get("skills", "/api/v1/skills", {
+      success: Schema.Array(SkillSummary),
       error: listenerErrors,
     }),
     HttpApiEndpoint.post("submit", "/api/v1/submissions", {

@@ -329,6 +329,30 @@ Response (`200 OK`):
 
 Errors: `404 not_found`, `409 busy` (a reply is currently running).
 
+### Skills
+
+#### `GET /api/v1/skills`
+
+Returns the owner's skills and the bundled ones, ordered by name. A message
+applies one by naming it as `$name` in `text`, so an app can suggest these while
+the user types. Manual-only skills are included. Invalid skill files are not,
+because a message that names one fails.
+
+Response (`200 OK`):
+
+```json
+[
+  {
+    "name": "deploy",
+    "description": "Deploy: Build the site and check it."
+  }
+]
+```
+
+`description` is the skill's first heading and paragraph, shortened to
+`limits.skillDescriptionBytes` (default 240 bytes). It is empty if the skill has
+neither.
+
 ### Submissions and receipts
 
 #### `POST /api/v1/submissions`
