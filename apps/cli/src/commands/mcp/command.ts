@@ -7,6 +7,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { readHiddenKey, terminalKeyInput } from "#src/api-key-input";
 import type { CLIContext } from "#src/commands/context";
 import { booleanFlag, browserFlag, jsonFlag } from "#src/commands/flags";
+import { serveMCP } from "#src/commands/mcp/serve";
 import {
   addMCPServer,
   loginMCPServer,
@@ -125,8 +126,11 @@ export const mcpCommand = (context: CLIContext) => {
     );
 
   return Command.make("mcp").pipe(
-    Command.withDescription("Add, remove and inspect MCP servers"),
+    Command.withDescription("Manage MCP servers and serve Poppet over MCP"),
     Command.withSubcommands([
+      Command.make("serve", {}, () => serveMCP(context)).pipe(
+        Command.withDescription("Serve read-only list tools to a local MCP client over stdio"),
+      ),
       Command.make("servers", { json: jsonFlag }, ({ json }) =>
         runMCP({ action: "servers" }, json),
       ).pipe(

@@ -2,8 +2,9 @@
 
 [Engineering notes](README.md)
 
-Chat, the web app and the CLI share personal lists in the local store. The CLI never
-needs a model. The CLI uses the worker when it owns the store.
+Chat, the web app and the CLI share personal lists in the local store. Other
+agents can read them through [`poppet mcp serve`](mcp.md#serving-poppet). The CLI
+never needs a model. The CLI uses the worker when it owns the store.
 
 ## Web app
 

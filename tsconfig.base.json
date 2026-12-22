@@ -20,6 +20,7 @@
         "includeSuggestionsInTsc": false,
         "ignoreEffectWarningsInTscExitCode": false,
         "allowedUnstableApis": [
+          "effect/ai",
           "effect/chat",
           "@effect/chat-telegram",
           "effect/cli",

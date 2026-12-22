@@ -60,7 +60,7 @@ connection. See [socket transport](worker.md#socket-transport).
 | `--help`, `--version`, `config`, `skills`, `provider`, `review`, `secrets`, `gateway <id> setup`, `update` | No            | No              | No              |
 | `chat new`, `chat send`, `chat`                                                                            | Yes           | Yes             | Yes             |
 | `chat sessions`, `show`, `search`, `rename`, `delete`, `prune`                                             | No            | Yes             | Yes             |
-| `memory`, `lists`, `todo`, `reminders`, `store status`, `approvals`, `api token`                           | No            | Yes             | Yes             |
+| `memory`, `lists`, `todo`, `reminders`, `store status`, `approvals`, `api token`, `mcp serve`              | No            | Yes             | Yes             |
 | `tasks`                                                                                                    | No            | Yes             | Yes             |
 | `mcp servers`, `mcp tools`                                                                                 | No            | No              | Yes             |
 | `mcp add`, `allow`, `deny`, `remove`, `login`, `logout`                                                    | No            | No              | No              |

@@ -36,7 +36,7 @@ in parallel. `bun run typecheck` runs the Effect-patched compiler from
 (root tooling configs, `@poppet/cli`, and all packages) and
 `apps/web/tsconfig.json`, so TypeScript errors, floating Effects, and Effect
 warnings and errors all fail the check. The plugin options live in
-`tsconfig.base.json`. Editor suggestions are not enforced. The unstable `effect/chat`, `@effect/chat-telegram`, `effect/encoding`,
+`tsconfig.base.json`. Editor suggestions are not enforced. The unstable `effect/ai`, `effect/chat`, `@effect/chat-telegram`, `effect/encoding`,
 `effect/cli`, `effect/http`,
 `effect/http-api`, `effect/sql`, `effect/Terminal`, `effect/reactivity`,
 `effect/ui`, `@effect/platform-bun`, and `@effect/sql-sqlite-bun` modules, along
