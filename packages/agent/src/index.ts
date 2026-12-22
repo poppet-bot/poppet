@@ -14,6 +14,8 @@ export { identifyAttachment, type AttachmentInput } from "#src/attachments";
 
 export { ExternalTools } from "#src/tools/external-tools";
 
+export { skillSummaries } from "#src/skills/skill-index";
+
 export { skillMentionAt } from "#src/skills/skill-mentions";
 
 export { Skills, SkillsLive, isManualOnly } from "#src/skills/skills";

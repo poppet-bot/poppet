@@ -97,6 +97,7 @@ const chatRoutes = (chat: WebChat["Service"], callers: WeakMap<object, Caller>) 
       .handle("updateLists", ({ payload }) => contain(chat.lists.update(payload)))
       .handle("sessions", () => contain(chat.sessions))
       .handle("sessionList", ({ query }) => contain(chat.sessionList(query.source ?? "chat")))
+      .handle("skills", () => contain(chat.skills))
       .handle("submit", ({ payload }) =>
         callerOf(callers).pipe(Effect.flatMap((caller) => contain(chat.submit(payload, caller)))),
       )

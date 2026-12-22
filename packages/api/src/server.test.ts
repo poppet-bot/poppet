@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -41,6 +41,7 @@ import type {
   Receipt,
   SessionList,
   SessionSummary,
+  SkillSummary,
   StreamEvent,
   Upload,
 } from "#src/protocol";
@@ -310,6 +311,7 @@ const fixture = async (
           }),
       }),
       LocalMemoryLive.pipe(Layer.provide(store)),
+      SkillsLive.pipe(Layer.provide(store)),
       Layer.succeed(ChatSettings, defaultPolicy),
       Layer.succeed(Pages, { fetch: () => Effect.die("Unexpected fetch") }),
       Layer.succeed(ModelResolver, { resolve: () => Effect.succeed(model) }),
@@ -1424,6 +1426,31 @@ describe.concurrent("web chat", () => {
           }
         }).pipe(Effect.timeout("3 seconds")),
       );
+    } finally {
+      await app.runtime.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("when skills are listed, returns those a message can name and leaves out invalid ones", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "poppet-web-skills-"));
+
+    const write = async (name: string, content: string | Uint8Array) => {
+      await mkdir(join(directory, "skills", name), { recursive: true });
+      await writeFile(join(directory, "skills", name, "SKILL.md"), content);
+    };
+
+    await write("deploy", "<!-- manual-only -->\n# Deploy\n\nShip the site.\n\nThen check it.");
+    await write("broken", new Uint8Array([0xff]));
+    const app = await fixture(directory);
+
+    try {
+      expect(await failureOf(await app.send("/api/v1/skills"))).toEqual([401, "unauthorized"]);
+
+      const response = await app.send("/api/v1/skills", undefined, await app.login());
+      const skills = await json<ReadonlyArray<SkillSummary>>(response);
+      expect(skills.map(({ name }) => name)).toEqual(["daily-briefing", "deploy", "weekly-review"]);
+      expect(skills[1]).toEqual({ name: "deploy", description: "Deploy: Ship the site." });
     } finally {
       await app.runtime.dispose();
       await rm(directory, { recursive: true, force: true });

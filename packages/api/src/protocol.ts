@@ -35,6 +35,14 @@ export const SessionList = Schema.Struct({
 
 export type SessionList = typeof SessionList.Type;
 
+export const SkillSummary = Schema.Struct({
+  name: Schema.String,
+  /** The skill's heading and first paragraph, shortened. Empty if it has neither. */
+  description: Schema.String,
+}).annotate({ identifier: "SkillSummary" });
+
+export type SkillSummary = typeof SkillSummary.Type;
+
 export const Submission = Schema.Struct({
   id: RequestId,
   sessionId: Schema.NullOr(SessionId),

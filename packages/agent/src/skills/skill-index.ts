@@ -43,6 +43,22 @@ export interface SkillIndex {
   readonly truncated: boolean;
 }
 
+/** Every skill a message can name with `$`, including manual-only ones. Invalid skills are left out. */
+export const skillSummaries = (skills: Skills["Service"], descriptionBytes: number) =>
+  skills.list.pipe(
+    Effect.flatMap(
+      Effect.forEach((name) =>
+        skills.load(name).pipe(
+          Effect.map(({ content }) => [
+            { name, description: skillDescription(content, descriptionBytes) },
+          ]),
+          Effect.catch(() => Effect.succeed([])),
+        ),
+      ),
+    ),
+    Effect.map((loaded) => loaded.flat()),
+  );
+
 const fits = (index: SkillIndex, bytes: number) => byteSize(JSON.stringify(index)) <= bytes;
 
 export const skillIndex = (
