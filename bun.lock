@@ -236,7 +236,7 @@
       "dependencies": {
         "@poppet/io": "workspace:*",
         "effect": "4.2.2",
-        "openai": "7.80.0",
+        "openai": "7.82.1",
       },
     },
     "packages/provider-fake": {
@@ -276,7 +276,7 @@
         "@poppet/credentials": "workspace:*",
         "@poppet/provider": "workspace:*",
         "effect": "4.2.2",
-        "openai": "7.80.0",
+        "openai": "7.82.1",
       },
     },
     "packages/provider-openrouter": {
@@ -286,7 +286,7 @@
         "@poppet/credentials": "workspace:*",
         "@poppet/provider": "workspace:*",
         "effect": "4.2.2",
-        "openai": "7.80.0",
+        "openai": "7.82.1",
       },
     },
     "packages/reviewer-gemini": {
@@ -878,7 +878,7 @@
 
     "node-addon-api": ["node-addon-api@7.1.1", "", {}, "sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ=="],
 
-    "openai": ["openai@7.80.0", "", { "peerDependencies": { "@aws-sdk/credential-provider-node": ">=3.972.0 <4", "@smithy/hash-node": ">=4.3.0 <5", "@smithy/signature-v4": ">=5.4.0 <6", "google-auth-library": ">=9.15.1 <12", "undici": ">=5 <9", "ws": "^8.21.0", "zod": "^3.25 || ^4.0" }, "optionalPeers": ["@aws-sdk/credential-provider-node", "@smithy/hash-node", "@smithy/signature-v4", "google-auth-library", "undici", "ws", "zod"] }, "sha512-rC8hHxlGzmoMkXXA9W+2yGTvUev4tc4BxdFJA5y7Lv0PSP3r/4Smdok/acY2qD9W4kGMjteNaQzBIDHxLBkuUg=="],
+    "openai": ["openai@7.82.1", "", { "peerDependencies": { "@aws-sdk/credential-provider-node": ">=3.972.0 <4", "@smithy/hash-node": ">=4.3.0 <5", "@smithy/signature-v4": ">=5.4.0 <6", "google-auth-library": ">=9.15.1 <12", "undici": ">=5 <9", "ws": "^8.21.0", "zod": "^3.25 || ^4.0" }, "optionalPeers": ["@aws-sdk/credential-provider-node", "@smithy/hash-node", "@smithy/signature-v4", "google-auth-library", "undici", "ws", "zod"] }, "sha512-wp8iUrN4FgrT591fiB1LRBJ8DA30R3cO2CfCpBoARePYtbtVz4u3jTTqY7q5FRdC2w/ZK8fpRPDBn2ZhjfOEtA=="],
 
     "oxc-parser": ["oxc-parser@0.163.0", "", { "dependencies": { "@oxc-project/types": "^0.163.0" }, "optionalDependencies": { "@oxc-parser/binding-android-arm-eabi": "0.163.0", "@oxc-parser/binding-android-arm64": "0.163.0", "@oxc-parser/binding-darwin-arm64": "0.163.0", "@oxc-parser/binding-darwin-x64": "0.163.0", "@oxc-parser/binding-freebsd-x64": "0.163.0", "@oxc-parser/binding-linux-arm-gnueabihf": "0.163.0", "@oxc-parser/binding-linux-arm-musleabihf": "0.163.0", "@oxc-parser/binding-linux-arm64-gnu": "0.163.0", "@oxc-parser/binding-linux-arm64-musl": "0.163.0", "@oxc-parser/binding-linux-ppc64-gnu": "0.163.0", "@oxc-parser/binding-linux-riscv64-gnu": "0.163.0", "@oxc-parser/binding-linux-riscv64-musl": "0.163.0", "@oxc-parser/binding-linux-s390x-gnu": "0.163.0", "@oxc-parser/binding-linux-x64-gnu": "0.163.0", "@oxc-parser/binding-linux-x64-musl": "0.163.0", "@oxc-parser/binding-openharmony-arm64": "0.163.0", "@oxc-parser/binding-win32-arm64-msvc": "0.163.0", "@oxc-parser/binding-win32-ia32-msvc": "0.163.0", "@oxc-parser/binding-win32-x64-msvc": "0.163.0" } }, "sha512-ktvP6q6QTdmtb5E8pFIdKBaD2r17TFtswwxNuZUxY9rwIR200wVPP3OmG209vYjcronGfz9A34twqRcP7d0D2w=="],
 
