@@ -18,6 +18,6 @@
     "@poppet/credentials": "workspace:*",
     "@poppet/provider": "workspace:*",
     "effect": "4.2.2",
-    "openai": "7.80.0"
+    "openai": "7.82.1"
   }
 }
