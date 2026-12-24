@@ -18,7 +18,7 @@
     "@poppet/agent": "workspace:*",
     "@poppet/credentials": "workspace:*",
     "@poppet/provider": "workspace:*",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@poppet/store": "workspace:*"
