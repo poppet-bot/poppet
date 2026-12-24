@@ -1,6 +1,5 @@
-import type { Agent, Skills } from "@poppet/agent";
+import type { Agent, Skills, AgentError } from "@poppet/agent";
 import { ChatSettings, logChatDiagnostic } from "@poppet/agent";
-import type { AgentError } from "@poppet/agent";
 import { manageTokens, TokenCommand } from "@poppet/api";
 import type { AppConfig } from "@poppet/config";
 import { timeout } from "@poppet/io";

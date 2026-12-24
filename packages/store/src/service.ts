@@ -1,5 +1,4 @@
-import type { Completion, ProviderId } from "@poppet/provider";
-import type { Message as ModelMessage } from "@poppet/provider";
+import type { Completion, ProviderId, Message as ModelMessage } from "@poppet/provider";
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -27,8 +26,6 @@ import type {
   StoredMessage,
   ToolCall,
   ToolOutcome,
-} from "#src/schema";
-import type {
   NewAttachment,
   SavedAttachment,
   SessionSearchResult,

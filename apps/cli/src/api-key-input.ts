@@ -1,8 +1,7 @@
 import { BunServices, BunTerminal } from "@effect/platform-bun";
 import { promptSecret } from "@poppet/credentials/input";
-import type { CredentialInput } from "@poppet/provider";
+import type { CredentialInput, ProviderId } from "@poppet/provider";
 import { ProviderError } from "@poppet/provider";
-import type { ProviderId } from "@poppet/provider";
 import { Effect, Option, Queue, Terminal } from "effect";
 
 const inputError = (provider: ProviderId, message: string) =>
