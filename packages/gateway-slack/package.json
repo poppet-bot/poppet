@@ -21,6 +21,6 @@
     "@poppet/io": "workspace:*",
     "@slack/socket-mode": "3.2.1",
     "@slack/web-api": "8.10.0",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   }
 }
