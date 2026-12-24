@@ -3,7 +3,7 @@
 [Engineering notes](../README.md)
 
 `@poppet/gateway-discord` connects one Discord server through an outbound Gateway
-connection with discord.js 14.28.1, so no public webhook is needed. discord.js
+connection with discord.js 14.29.0, so no public webhook is needed. discord.js
 owns heartbeats, reconnect and resume, and API encoding. It does not retry
 ambiguous REST failures. The [user guide](https://poppet.bot/docs/gateways/discord/)
 covers bot setup. See [gateways](../gateways.md) for the shared contract.
