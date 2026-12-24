@@ -32,6 +32,7 @@ export default defineConfig({
     // Effect code uses `.use()` / `.catch()`, and runtime narrowing legitimately uses `instanceof`
     // for Web APIs (Request, URLSearchParams) and error/transport classes.
     "@nkzw/no-instanceof": "off",
+    "no-console": "error",
     "react-hooks/rules-of-hooks": "off",
     "unicorn/catch-error-name": ["error", { ignore: ["^cause$"] }],
     "unicorn/prefer-top-level-await": "off",

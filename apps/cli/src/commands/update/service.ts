@@ -19,8 +19,8 @@ import {
   timeoutSeconds,
   unlinkIfPresent,
   writeFileAtomic,
+  quotedProcessDetail,
 } from "@poppet/io";
-import { quotedProcessDetail } from "@poppet/io";
 import { Effect, Schema } from "effect";
 
 import { UpdateError } from "#src/commands/update/errors";

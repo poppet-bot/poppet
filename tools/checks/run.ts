@@ -154,5 +154,3 @@ if (mode === "lint") {
   process.stderr.write("Usage: bun tools/checks/run.ts <lint|typecheck|static|check>\n");
   process.exitCode = 1;
 }
-
-export {};
